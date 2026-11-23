@@ -6,7 +6,7 @@
 
 [Figma「Ecloud 首版产品说明」](https://www.figma.com/design/LbCyJ0BI2CUGKzjw5fBTgD/LT-%E5%AF%B9%E6%8E%A5-UI?node-id=411-8103)
 
-用户最新确认首版免登录，和现有体验一致。浏览、保存和上传走自动游客会话。云盘能力属于首版必做，当前等待云盘接口。
+用户确认浏览、保存和上传沿用自动游客会话。现有分享读取和文档提供的视频上传已按客户端契约接入。云盘保存、目录、用量和有效权限仍待服务端提供。
 
 ## 产品约定
 
@@ -45,8 +45,8 @@
 | --- | --- | --- |
 | 链接进入列表 | 已有搜索结果、文件夹浏览和 URL Scheme 基础；真实匿名契约与分享域名关联待确认。 | `Glamo/App/GlamoApp.swift`、`Glamo/Features/LinkedVideoView.swift`、`Glamo/Features/SavedLibraryViews.swift` |
 | 游客身份与云盘 | `APIClient` 已有自动游客会话、视频资源读取及购买服务。云盘文件归属、列表、保存和上传等待后端契约。 | `Glamo/Core/APIClient.swift`、`Glamo/Core/LessonContracts.swift` |
-| 保存与本地上传 | 收藏会建立离线下载任务，系统导入建立本机副本。云端保存和上传待接入。 | `Glamo/Core/VideoLibraryParity.swift`、`Glamo/Core/LibraryStore.swift`、`Glamo/Core/OfflineVideoCache.swift` |
-| 预览与格式 | 当前主要处理视频与音频文件，以及观看和收藏额度。云盘图片预览及首版预览权限待接入。 | `Glamo/Features/LinkedVideoView.swift`、`Glamo/Features/DriveBrowser.swift` |
+| 保存与本地上传 | 已导入的 MP4、MOV、WebM 可从文件菜单上传。分片合并并取得服务端文件 ID 后显示完成，结果未确认时提醒用户。短链云盘保存等待后端。 | `Glamo/Core/CloudVideoUpload.swift`、`Glamo/Features/DriveBrowser.swift` |
+| 预览与格式 | 已解析的分享链接先显示列表，当前游客的 Plus 权益经验证后，可使用接口提供的视频地址预览。图片和保存后预览等待服务端权限及地址。 | `Glamo/Features/LinkedVideoView.swift`、`Glamo/Features/SavedLibraryViews.swift` |
 | 额度与重置 | `QuotaStore` 统计观看／收藏次数，并按设备本地 05:00 重置；这套机制不是首版容量账本。 | `Glamo/Core/QuotaStore.swift`、`Glamo/Features/MembershipView.swift` |
 | 容量与锁定 | 没有服务端用量、临时容量、锁定状态和 72 小时清理结果。现有设备占用不能显示为云端用量。 | 待云盘接口映射后接入文件列表、空间卡、更多菜单及播放器。 |
 | 广告 | 开屏、激励和插页均配置 Google 官方 iOS 测试位。网络文件夹返回已接预载插页检查，云端保存成功后的触发依赖保存接口。 | `Glamo/Core/RewardedAds.swift`、`Glamo/Features/SavedLibraryViews.swift` |
@@ -65,7 +65,8 @@
 ### 1. 接游客身份、链接资源和云盘
 
 - [x] 已核对首版说明和目前接口能力，保留现有本机媒体。
-- [ ] 按后端契约接入现有游客身份、列表与分页、保存、上传、下载和删除。确认会话过期自动恢复、重装或换机的文件归属及恢复购买后的权益。
+- [x] 沿用游客身份读取分享详情和目录，接入文档的分片上传和文件登记，传输页显示上传进度及结果。
+- [ ] 联调上传接口及文件 ID 响应。接入真实云盘列表、分享保存、下载和删除，确认会话续期及恢复购买后的权益。
 - [ ] 将搜索与外部链接路由汇合到资源列表，通过游客会话直接保存。首版只接收已有分享链接。
 - [ ] 云端文件使用服务端稳定 ID 和来源标记；原本机索引保持独立。
 - 验收涵盖免登录浏览和直接保存、会话到期后恢复，以及服务端确认上传或保存成功后刷新文件列表。
@@ -90,7 +91,7 @@
 
 - [x] 已配置 Google 官方 iOS 插页测试位并接入网络文件夹返回，沿用 UMP 的广告可请求状态。
 - [ ] 正式切换时接入独立插页广告位及服务端配置。
-- [ ] 在真实保存成功与播放器返回文件夹后触发判断，共用 2 分钟最小间隔；预加载一条，无可用广告立即跳过。
+- [ ] 真实分享保存成功后接入同一个插页判断入口。与播放器返回文件夹共用 2 分钟最小间隔，其他操作继续直接完成。
 - [ ] 在广告占用、后台切换、订阅生效和页面退出时保持操作结果和原播放／返回状态。
 - 验收：两种触发交替发生仍共用间隔；广告不展示不影响保存、返回或后续播放。
 

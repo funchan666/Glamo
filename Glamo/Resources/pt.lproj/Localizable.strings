@@ -716,3 +716,17 @@
 "Preview unsaved shared photos and videos" = "Prévia de fotos e vídeos compartilhados sem salvar";
 "Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "O armazenamento na nuvem e a prévia de arquivos compartilhados sem salvar estarão disponíveis quando o drive na nuvem for lançado.";
 "Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "O Plus remove os anúncios. Quando o drive na nuvem for lançado, você terá até 10 TB de armazenamento e poderá ver fotos e vídeos compartilhados sem precisar salvá-los.";
+
+// Cloud transfers.
+"Upload to Ecloud" = "Enviar ao Ecloud";
+"Uploading to Ecloud…" = "Enviando ao Ecloud…";
+"Uploaded to Ecloud" = "Enviado ao Ecloud";
+"Couldn’t upload to Ecloud" = "Não foi possível enviar ao Ecloud";
+"Cloud saving isn’t available yet." = "A opção de salvar na nuvem ainda não está disponível.";
+"Uploads" = "Envios";
+"No uploads yet" = "Ainda não há envios";
+"Upload a video from the file options." = "Envie um vídeo pelas opções do ficheiro.";
+"Ecloud couldn’t confirm this upload." = "O Ecloud não conseguiu confirmar este envio.";
+"Choose a nonempty video file that fits the upload limit." = "Selecione um vídeo que não esteja vazio e que respeite o limite de envio.";
+"This file changed during upload. Please try again." = "Este ficheiro mudou durante o envio. Tente novamente.";
+"Ecloud returned invalid upload details. Please try again." = "O Ecloud retornou dados de envio inválidos. Tente novamente.";

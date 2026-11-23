@@ -15,6 +15,7 @@ struct GlamoApp: App {
     @StateObject private var commerce: CommerceStore
     @StateObject private var ads: RewardedAds
     @StateObject private var accountAccess = AccountAccessFlow()
+    @StateObject private var cloudUploads = CloudUploadStore()
     init() {
         let api = APIClient()
         let quota = QuotaStore()
@@ -29,7 +30,7 @@ struct GlamoApp: App {
         WindowGroup {
             GlamoStartupHost().environmentObject(api).environmentObject(library)
                 .environmentObject(quota).environmentObject(commerce).environmentObject(ads)
-                .environmentObject(accountAccess)
+                .environmentObject(accountAccess).environmentObject(cloudUploads)
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))

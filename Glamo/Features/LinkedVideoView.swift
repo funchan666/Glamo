@@ -32,6 +32,7 @@ private final class FeedStore: ObservableObject {
     @Published var error: String?
     @Published private(set) var emptySearch: BrowserLessonSearch?
     @Published private(set) var resolvedFolder: DriveCollection?
+    @Published private(set) var resolvedShareOwner: String?
     private var feedID: String?
     private var cursor: String?
     private var roundVideoIDs = Set<String>()
@@ -42,7 +43,7 @@ private final class FeedStore: ObservableObject {
     private var collectionPage = 1
 
     var playbackContinuation: SearchPlaybackContinuation? {
-        guard resolvedFolder == nil, !entries.contains(where: { $0.clip.isDirect == true }) else { return nil }
+        guard resolvedShareOwner == nil, !entries.contains(where: { $0.clip.isDirect == true }) else { return nil }
         return SearchPlaybackContinuation(query: query, feedID: feedID, cursor: cursor, hasMore: hasMore)
     }
 
@@ -64,32 +65,41 @@ private final class FeedStore: ObservableObject {
     }
 
     func loadResults(api: APIClient, search: String, refresh: Bool) async {
-        guard refresh || !loading else { return }
+        guard refresh || !loading, let owner = api.session?.userId.value else { return }
         let request = UUID()
         resultsRequest = request
-        let owner = api.session?.userId.value
-        await load(api: api, search: refresh ? search : nil, allowsNewRounds: false)
+        let inputURL = URL(string: search.trimmingCharacters(in: .whitespacesAndNewlines))
+        let explicitShare = inputURL.flatMap { url in
+            url.scheme?.lowercased() == "glamo" ? DriveCollection.incomingLinkID(url) : nil
+        }
+        if refresh, explicitShare != nil {
+            resetSearch(search)
+        } else {
+            await load(api: api, search: refresh ? search : nil, allowsNewRounds: false)
+        }
         guard refresh, resultsRequest == request, !Task.isCancelled, api.session?.userId.value == owner,
-              entries.isEmpty, let link = sharedLinkID(search) else { return }
+              entries.isEmpty, let link = explicitShare ?? sharedLinkID(search) else { return }
         let token = generation
         loading = true
         defer { if generation == token { loading = false } }
         do {
             let resource = try await api.sharedResource(link: link)
             try Task.checkCancellation()
-            guard generation == token, api.session?.userId.value == owner else { return }
+            guard generation == token, resultsRequest == request, api.session?.userId.value == owner else { return }
             if resource.isFolder {
                 resolvedFolder = resource
                 hasMore = false
             } else if let clip = resource.clip {
                 install([clip])
             }
+            resolvedShareOwner = owner
             emptySearch = nil
             error = nil
         } catch is CancellationError { }
         catch {
-            // An unmatched share keeps the search response and its existing
-            // recovery action; a fallback must not erase a useful search error.
+            if explicitShare != nil, generation == token, resultsRequest == request, api.session?.userId.value == owner {
+                self.error = error.localizedDescription
+            }
         }
     }
 
@@ -143,11 +153,7 @@ private final class FeedStore: ObservableObject {
 
     func load(api: APIClient, search: String? = nil, allowsNewRounds: Bool = true) async {
         if let search {
-            generation = UUID()
-            entries = []; feedID = nil; cursor = nil; hasMore = true; loading = false
-            query = search; requestQuery = search; roundVideoIDs = []
-            emptySearch = nil
-            resolvedFolder = nil
+            resetSearch(search)
             if let url = WebAddress.media(search.trimmingCharacters(in: .whitespacesAndNewlines)),
                ["mp4", "mov", "m4v", "m3u8"].contains(url.pathExtension.lowercased()) {
                 let id = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -204,6 +210,16 @@ private final class FeedStore: ObservableObject {
             if current == generation, !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
+
+    private func resetSearch(_ search: String) {
+        generation = UUID()
+        entries = []; feedID = nil; cursor = nil; hasMore = true; loading = false
+        query = search; requestQuery = search; roundVideoIDs = []
+        emptySearch = nil
+        resolvedFolder = nil
+        resolvedShareOwner = nil
+        error = nil
+    }
 }
 
 struct VideoSearchResultsView: View {
@@ -230,17 +246,23 @@ struct VideoSearchResultsView: View {
                         LazyVStack(alignment: .leading, spacing: 14) {
                             if api.session == nil {
                                 ConnectionPanel()
+                            } else if let shareOwner = results.resolvedShareOwner, shareOwner != api.session?.userId.value {
+                                AccountLoadingIndicator(title: "Opening link…").frame(maxWidth: .infinity)
                             } else if results.entries.isEmpty, results.resolvedFolder == nil {
                                 emptyResults(in: contentSpace.size)
                                     .frame(minHeight: max(0, contentSpace.size.height - 36))
                             } else {
-                                if let folder = results.resolvedFolder {
-                                    DriveCollectionRows(collections: [folder], fileListStyle: true)
+                                if results.resolvedShareOwner != nil { SharedCloudSavingNotice() }
+                                Group {
+                                    if let folder = results.resolvedFolder {
+                                        DriveCollectionRows(collections: [folder], fileListStyle: true)
+                                    }
+                                    if !results.entries.isEmpty {
+                                        DriveRemoteVideoRows(clips: results.entries.map(\.clip),
+                                                             searchContinuation: results.playbackContinuation, fileListStyle: true)
+                                    }
                                 }
-                                if !results.entries.isEmpty {
-                                    DriveRemoteVideoRows(clips: results.entries.map(\.clip),
-                                                         searchContinuation: results.playbackContinuation, fileListStyle: true)
-                                }
+                                .environment(\.sharedPreviewOwner, results.resolvedShareOwner)
                                 if let error = results.error {
                                     ErrorNote(message: error)
                                     ActionButton(title: "Try again", primary: false) { loadMore() }
@@ -351,8 +373,10 @@ struct VideoSearchResultsView: View {
 struct LinkedVideoView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.pauseLocalPlayback) private var pauseLocalPlayback
+    @Environment(\.sharedPreviewOwner) private var sharedOwner
     private let morePageID = "recommendation-tail"
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var library: LibraryStore
     @StateObject private var feed = FeedStore()
     @StateObject private var players = PlaybackPool()
@@ -374,8 +398,10 @@ struct LinkedVideoView: View {
     @State private var recordedQuery: String?
     @State private var openedBrowserSearchID: UUID?
     @State private var browserSearch: PolicyDocument?
+    private var canPlay: Bool { commerce.canPlaySharedPreview(owner: sharedOwner) }
+
     var body: some View {
-        let showingClips = (initialClips != nil || api.session != nil) && !feed.entries.isEmpty
+        let showingClips = canPlay && (initialClips != nil || api.session != nil) && !feed.entries.isEmpty
         ZStack(alignment: .top) {
             if api.session == nil && initialClips == nil {
                 VStack(spacing: 0) {
@@ -453,15 +479,22 @@ struct LinkedVideoView: View {
             .modifier(PlayerPagingAccess(entries: feed.entries, selectedID: $activeID,
                                          watchOptionsPresented: $watchOptionsPresented, tailID: morePageID, players: players))
             .onAppear {
+                guard canPlay else { return }
                 visible = true
                 pauseLocalPlayback()
-                players.resolveURL = { library.playbackURL(for: $0) }
-                players.checkpoint = { clip, player in
-                    library.recordRemotePlayback(clip, seconds: player.timeline.elapsed, duration: player.timeline.duration)
+                if sharedOwner == nil {
+                    players.resolveURL = { library.playbackURL(for: $0) }
+                    players.checkpoint = { clip, player in
+                        library.recordRemotePlayback(clip, seconds: player.timeline.elapsed, duration: player.timeline.duration)
+                    }
+                } else {
+                    players.resolveURL = { $0.playbackURL }
+                    players.checkpoint = nil
                 }
                 players.update(entries: feed.entries, selectedID: activeID)
             }
             .task(id: api.session?.userId.value) {
+                guard canPlay else { return }
                 if let initialClips {
                     guard feed.entries.isEmpty else { return }
                     feed.install(initialClips)
@@ -482,12 +515,12 @@ struct LinkedVideoView: View {
                 loadedFeedOwner = owner
             }
             .onChange(of: activeID) { _, id in
-                guard initialClips == nil || initialCollection != nil || initialSearchPage != nil, visible, api.session != nil,
+                guard canPlay, initialClips == nil || initialCollection != nil || initialSearchPage != nil, visible, api.session != nil,
                       id == morePageID || feed.isNearEnd(id) else { return }
                 Task { guard visible else { return }; await loadMore() }
             }
             .onChange(of: feed.entries) { previous, entries in
-                guard visible else { return }
+                guard visible, canPlay else { return }
                 if activeID == morePageID, entries.count > previous.count {
                     activeID = entries[previous.count].id
                 } else if !entries.contains(where: { $0.id == activeID }) { activeID = entries.first?.id }
@@ -519,7 +552,11 @@ struct LinkedVideoView: View {
             .onChange(of: feed.emptySearch) { _, _ in openPendingBrowserSearch() }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { players.suspend() }
+                else if !canPlay { exitPlayer() }
                 else { openPendingBrowserSearch() }
+            }
+            .onChange(of: canPlay, initial: true) { _, allowed in
+                if !allowed { exitPlayer() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in players.trimMemory() }
     }
@@ -579,6 +616,7 @@ struct LinkedVideoView: View {
         }
     }
     private func loadMore() async {
+        guard canPlay else { return }
         if let initialCollection { await feed.loadCollection(initialCollection, api: api) }
         else { await feed.load(api: api, allowsNewRounds: initialSearchPage == nil) }
     }
@@ -603,6 +641,7 @@ private struct PlayerPagingAccess: ViewModifier {
     @EnvironmentObject private var quota: QuotaStore
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var library: LibraryStore
+    @Environment(\.sharedPreviewOwner) private var sharedOwner
     @State private var admittedID: String?
     @State private var requestedID: String?
     @State private var showingMembership = false
@@ -640,10 +679,11 @@ private struct PlayerPagingAccess: ViewModifier {
     }
     private func canWatch(_ id: String) -> Bool {
         guard let clip = entries.first(where: { $0.id == id })?.clip else { return false }
+        if sharedOwner != nil { return commerce.canPlaySharedPreview(owner: sharedOwner) }
         return !library.requiresWatchAllowance(clip) || quota.mayWatch(clip.id, premium: commerce.premium)
     }
     private func admit(_ id: String?) {
-        guard !watchOptionsPresented, let id else { return }
+        guard !watchOptionsPresented, let id, commerce.canPlaySharedPreview(owner: sharedOwner) else { return }
         if let admittedID, !entries.contains(where: { $0.id == admittedID }) { self.admittedID = nil }
         let isTail = id == tailID
         if canWatch(id) || (isTail && !quota.canRequestReward(for: .watch, premium: commerce.premium)) {
@@ -730,6 +770,7 @@ private struct ClipPage: View {
     @EnvironmentObject private var ads: RewardedAds
     @Environment(\.scenePhase) private var phase
     @Environment(\.playbackGatePresented) private var pagingGate
+    @Environment(\.sharedPreviewOwner) private var sharedOwner
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     let clip: LessonClip
@@ -767,7 +808,11 @@ private struct ClipPage: View {
     @State private var collectMembership = false
     @State private var resumedURL: URL?
     @State private var resumeAfterCollection = false
-    private var currentClip: LessonClip { library.favorites.first { $0.id == clip.id } ?? clip }
+    private var currentClip: LessonClip {
+        guard sharedOwner == nil else { return clip }
+        return library.favorites.first { $0.id == clip.id } ?? clip
+    }
+    private var requiresWatchAllowance: Bool { sharedOwner == nil && library.requiresWatchAllowance(clip) }
     @AccessibilityFocusState private var focusedAction: FocusedAction?
     var body: some View {
         ZStack {
@@ -782,7 +827,8 @@ private struct ClipPage: View {
                     .allowsHitTesting(false)
             }
             Color.clear.contentShape(Rectangle()).onTapGesture {
-                guard active, phase == .active, !ads.isPresenting else { return }
+                guard active, phase == .active, !ads.isPresenting,
+                      commerce.canPlaySharedPreview(owner: sharedOwner) else { return }
                 if allowed, firstFrameReady { playback.toggle() }
             }
             // Only the video backdrop owns this gesture; controls and the
@@ -822,8 +868,12 @@ private struct ClipPage: View {
                 }
             }
             .onChange(of: playback.isPlaying) { _, playing in
+                if playing, !commerce.canPlaySharedPreview(owner: sharedOwner) {
+                    playback.pause()
+                    return
+                }
                 if playing, active, visible, !recorded {
-                    recorded = !library.requiresWatchAllowance(clip) || quota.recordWatch(clip.id, premium: commerce.premium)
+                    recorded = !requiresWatchAllowance || quota.recordWatch(clip.id, premium: commerce.premium)
                     if !recorded { playback.pause(); allowed = false }
                 }
                 if playing, active, recorded { didStartPlaying() }
@@ -836,7 +886,7 @@ private struct ClipPage: View {
                 if scrubbing { hasFinished = false }
             }
             .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
-                guard active, visible, playback.isPlaying, library.requiresWatchAllowance(clip) else { return }
+                guard active, visible, playback.isPlaying, requiresWatchAllowance else { return }
                 if !quota.recordWatch(clip.id, premium: commerce.premium) { playback.pause(); allowed = false }
             }
             .onChange(of: phase) { _, state in
@@ -846,12 +896,13 @@ private struct ClipPage: View {
                 if presenting { interruptPlayback() } else { resumeIfNeeded() }
             }
             .onReceive(Timer.publish(every: 8, on: .main, in: .common).autoconnect()) { _ in
+                if !commerce.canPlaySharedPreview(owner: sharedOwner) { playback.pause(); return }
                 if active, visible, playback.isPlaying { checkpoint() }
             }
             .onChange(of: playback.error) { _, error in
-                if let error, let record = library.savedVideo(clip.id), record.state == .ready,
+                if sharedOwner == nil, let error, let record = library.savedVideo(clip.id), record.state == .ready,
                    playback.loadedURL == library.offlineURL(for: record) { library.offline.invalidate(clip.id, message: error) }
-                if error != nil, recorded, library.requiresWatchAllowance(clip) {
+                if error != nil, recorded, requiresWatchAllowance {
                     quota.refundFailedWatch(clip.id)
                     recorded = false
                 }
@@ -951,21 +1002,25 @@ private struct ClipPage: View {
                 .frame(maxWidth: .infinity)
                 .shadow(color: .black.opacity(0.65), radius: 3, y: 1)
                 .accessibilityLabel(currentClip.title)
-            Button {
-                if options {
-                    closeOptions()
-                } else {
-                    resumeAfterSheet = playback.intendsPlayback
-                    playback.pause()
-                    fileManagement = true
+            if sharedOwner == nil {
+                Button {
+                    if options {
+                        closeOptions()
+                    } else {
+                        resumeAfterSheet = playback.intendsPlayback
+                        playback.pause()
+                        fileManagement = true
+                    }
+                } label: {
+                    Glyph(symbol: .driveMore, size: 19, tint: .white)
                 }
-            } label: {
-                Glyph(symbol: .driveMore, size: 19, tint: .white)
+                .buttonStyle(DriveVideoButtonStyle())
+                .accessibilityLabel("Playback options")
+                .accessibilityFocused($focusedAction, equals: .more)
+                .accessibilityIdentifier("player.options")
+            } else {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
-            .buttonStyle(DriveVideoButtonStyle())
-            .accessibilityLabel("Playback options")
-            .accessibilityFocused($focusedAction, equals: .more)
-            .accessibilityIdentifier("player.options")
         }
         .frame(maxWidth: 1000)
         .frame(maxWidth: .infinity)
@@ -1191,7 +1246,7 @@ private struct ClipPage: View {
 
     private var canControlPlayback: Bool {
         active && visible && allowed && phase == .active && !ads.isPresenting &&
-            !pagingGate && !options && !editor
+            !pagingGate && !options && !editor && commerce.canPlaySharedPreview(owner: sharedOwner)
     }
 
     private func openOptions(_ page: OptionsPage) {
@@ -1268,15 +1323,16 @@ private struct ClipPage: View {
     private func activate(reload: Bool = false) {
         guard active, visible, phase == .active, !ads.isPresenting, !pagingGate,
               !options, !editor, !fileManagement, !collectOptions else { return }
+        guard commerce.canPlaySharedPreview(owner: sharedOwner) else { playback.pause(); return }
         recorded = false
         accessChecked = true
-        allowed = !library.requiresWatchAllowance(clip) || quota.mayWatch(clip.id, premium: commerce.premium)
+        allowed = !requiresWatchAllowance || quota.mayWatch(clip.id, premium: commerce.premium)
         if !allowed {
             playback.pause()
             // Paging owns automatic prompts; this page retains the explicit reward action.
             return
         }
-        let source = library.playbackURL(for: clip)
+        let source = sharedOwner == nil ? library.playbackURL(for: clip) : clip.playbackURL
         if playback.loadedURL != source || reload {
             firstFrameReady = false
             preferredResolution = .zero
@@ -1285,7 +1341,7 @@ private struct ClipPage: View {
         if resumedURL != source || reload {
             resumedURL = source
             playback.setSpeed(PlaybackPreferences.shared.speed)
-            if PlaybackPreferences.shared.resume,
+            if sharedOwner == nil, PlaybackPreferences.shared.resume,
                let position = library.remotePlayback.first(where: { $0.id == clip.id })?.viewing,
                position.seconds > 0, position.seconds < position.duration - 1 { playback.seek(position.seconds) }
         }
@@ -1309,6 +1365,7 @@ private struct ClipPage: View {
         activate()
     }
     private func save() {
+        guard sharedOwner == nil else { return }
         favoriteError = nil
         if !library.isSaved(clip), !quota.mayCollect(premium: commerce.premium) {
             resumeAfterCollection = playback.intendsPlayback || resumeAfterSheet
@@ -1339,7 +1396,7 @@ private struct ClipPage: View {
         }
     }
     private func checkpoint() {
-        guard recorded, playback.error == nil else { return }
+        guard sharedOwner == nil, recorded, playback.error == nil else { return }
         library.recordRemotePlayback(clip, seconds: playback.timeline.elapsed, duration: playback.timeline.duration)
     }
 }
@@ -1353,6 +1410,7 @@ private struct LinkedVideoQueue: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.sharedPreviewOwner) private var sharedOwner
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -1379,9 +1437,9 @@ private struct LinkedVideoQueue: View {
 
     private func row(_ entry: PlaybackQueueEntry) -> some View {
         let current = entry.id == currentID
-        let clip = library.favorites.first(where: { $0.id == entry.clip.id }) ?? entry.clip
-        let duration = [current ? currentDuration : nil, library.savedVideo(clip.id)?.duration, clip.duration,
-                        library.remotePlayback.first(where: { $0.id == clip.id })?.viewing.duration]
+        let clip = sharedOwner == nil ? library.favorites.first(where: { $0.id == entry.clip.id }) ?? entry.clip : entry.clip
+        let duration = [current ? currentDuration : nil, sharedOwner == nil ? library.savedVideo(clip.id)?.duration : nil, clip.duration,
+                        sharedOwner == nil ? library.remotePlayback.first(where: { $0.id == clip.id })?.viewing.duration : nil]
             .compactMap { $0 }.first { $0.isFinite && $0 > 0 }
         return Button { select(entry.id) } label: {
             HStack(spacing: 10) {

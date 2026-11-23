@@ -716,3 +716,17 @@
 "Preview unsaved shared photos and videos" = "共有された未保存の写真と動画をプレビュー";
 "Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "クラウドストレージと共有された未保存のファイルのプレビューは、クラウドドライブの提供開始後に利用できます。";
 "Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "Plusでは広告が表示されません。クラウドドライブの提供開始後は、最大10 TBのストレージと共有された未保存の写真や動画のプレビューが利用できます。";
+
+// Cloud transfers.
+"Upload to Ecloud" = "Ecloudにアップロード";
+"Uploading to Ecloud…" = "Ecloudにアップロード中…";
+"Uploaded to Ecloud" = "Ecloudにアップロード済み";
+"Couldn’t upload to Ecloud" = "Ecloudにアップロードできませんでした";
+"Cloud saving isn’t available yet." = "クラウドへの保存はまだ利用できません。";
+"Uploads" = "アップロード";
+"No uploads yet" = "アップロードはまだありません";
+"Upload a video from the file options." = "ファイルの操作メニューから動画をアップロードしてください。";
+"Ecloud couldn’t confirm this upload." = "Ecloudでこのアップロードを確認できませんでした。";
+"Choose a nonempty video file that fits the upload limit." = "空ではなく、アップロードの上限を超えない動画ファイルを選んでください。";
+"This file changed during upload. Please try again." = "アップロード中にファイルが変更されました。もう一度お試しください。";
+"Ecloud returned invalid upload details. Please try again." = "Ecloudから無効なアップロード情報が返されました。もう一度お試しください。";

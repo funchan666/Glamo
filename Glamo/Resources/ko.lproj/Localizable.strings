@@ -716,3 +716,17 @@
 "Preview unsaved shared photos and videos" = "저장하지 않은 공유 사진과 동영상 미리보기";
 "Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "클라우드 저장 공간과 공유 파일 미리보기는 클라우드 드라이브가 출시되면 이용할 수 있어요.";
 "Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "Plus는 광고를 제거해요. 클라우드 드라이브 출시 후에는 최대 10TB의 저장 공간을 이용하고 저장하지 않은 공유 사진과 동영상을 미리 볼 수 있어요.";
+
+// Cloud transfers.
+"Upload to Ecloud" = "Ecloud에 업로드";
+"Uploading to Ecloud…" = "Ecloud에 업로드 중…";
+"Uploaded to Ecloud" = "Ecloud에 업로드했어요";
+"Couldn’t upload to Ecloud" = "Ecloud에 업로드하지 못했어요";
+"Cloud saving isn’t available yet." = "클라우드에 저장하는 기능은 아직 이용할 수 없어요.";
+"Uploads" = "업로드";
+"No uploads yet" = "아직 업로드 기록이 없어요";
+"Upload a video from the file options." = "파일 옵션에서 동영상을 업로드하세요.";
+"Ecloud couldn’t confirm this upload." = "Ecloud에서 이 업로드를 확인하지 못했어요.";
+"Choose a nonempty video file that fits the upload limit." = "비어 있지 않고 업로드 용량 제한을 넘지 않는 동영상 파일을 선택하세요.";
+"This file changed during upload. Please try again." = "업로드 중에 파일이 변경됐어요. 다시 시도해 주세요.";
+"Ecloud returned invalid upload details. Please try again." = "Ecloud에서 잘못된 업로드 정보를 보냈어요. 다시 시도해 주세요.";

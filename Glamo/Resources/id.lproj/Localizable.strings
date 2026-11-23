@@ -716,3 +716,17 @@
 "Preview unsaved shared photos and videos" = "Pratinjau foto dan video yang dibagikan sebelum disimpan";
 "Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "Penyimpanan cloud dan pratinjau file yang dibagikan sebelum disimpan akan tersedia saat layanan cloud diluncurkan.";
 "Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "Plus menghapus iklan. Saat layanan cloud diluncurkan, kamu akan mendapat penyimpanan hingga 10 TB dan bisa melihat foto serta video yang dibagikan sebelum menyimpannya.";
+
+// Cloud transfers.
+"Upload to Ecloud" = "Unggah ke Ecloud";
+"Uploading to Ecloud…" = "Mengunggah ke Ecloud…";
+"Uploaded to Ecloud" = "Diunggah ke Ecloud";
+"Couldn’t upload to Ecloud" = "Gagal mengunggah ke Ecloud";
+"Cloud saving isn’t available yet." = "Fitur simpan ke cloud belum tersedia.";
+"Uploads" = "Unggahan";
+"No uploads yet" = "Belum ada unggahan";
+"Upload a video from the file options." = "Unggah video dari opsi file.";
+"Ecloud couldn’t confirm this upload." = "Ecloud tidak dapat mengonfirmasi unggahan ini.";
+"Choose a nonempty video file that fits the upload limit." = "Pilih file video yang tidak kosong dan ukurannya tidak melebihi batas unggahan.";
+"This file changed during upload. Please try again." = "File ini berubah saat diunggah. Coba lagi.";
+"Ecloud returned invalid upload details. Please try again." = "Data unggahan dari Ecloud tidak valid. Coba lagi.";

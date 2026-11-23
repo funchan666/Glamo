@@ -716,3 +716,17 @@
 "Preview unsaved shared photos and videos" = "Preview unsaved shared photos and videos";
 "Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "Cloud storage and previews of unsaved shared files will be available when the cloud drive launches.";
 "Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches.";
+
+// Cloud transfers.
+"Upload to Ecloud" = "Upload to Ecloud";
+"Uploading to Ecloud…" = "Uploading to Ecloud…";
+"Uploaded to Ecloud" = "Uploaded to Ecloud";
+"Couldn’t upload to Ecloud" = "Couldn’t upload to Ecloud";
+"Cloud saving isn’t available yet." = "Cloud saving isn’t available yet.";
+"Uploads" = "Uploads";
+"No uploads yet" = "No uploads yet";
+"Upload a video from the file options." = "Upload a video from the file options.";
+"Ecloud couldn’t confirm this upload." = "Ecloud couldn’t confirm this upload.";
+"Choose a nonempty video file that fits the upload limit." = "Choose a nonempty video file that fits the upload limit.";
+"This file changed during upload. Please try again." = "This file changed during upload. Please try again.";
+"Ecloud returned invalid upload details. Please try again." = "Ecloud returned invalid upload details. Please try again.";

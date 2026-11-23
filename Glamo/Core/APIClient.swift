@@ -4,6 +4,11 @@ import Security
 import UIKit
 import OSLog
 
+private struct CloudUploadStatus: Decodable {
+    let code: Int
+    let msg: String?
+}
+
 struct GlamoConfiguration {
     let apiBaseURL: URL?
     let bundleID: String // Installed identity: signing and background transfers.
@@ -259,6 +264,15 @@ final class APIClient: ObservableObject {
     func rights() async throws -> UserRights {
         try await perform("/app-api/member/user/get")
     }
+
+    func cloudUploadRequest<Value: Decodable>(_ path: String, owner: ServiceID, method: String = "GET",
+                                              query: [String: String] = [:], body: Data? = nil) async throws -> Value {
+        var parameters = query
+        parameters["t"] = String(Int64(Date().timeIntervalSince1970 * 1_000)) + String(Int.random(in: 100...999))
+        return try await perform(path, method: method, query: parameters, body: body,
+                                 retry: method == "GET", expectedOwner: owner)
+    }
+
     // Payment requests use the immutable order owner. They never silently rebind to a renewed guest.
     func paymentRequest(path: String, body: [String: Any], owner: VisitorSession) async throws -> Data {
         guard configuration.isReady, let base = configuration.apiBaseURL else { throw GlamoError.configuration }
@@ -280,9 +294,11 @@ final class APIClient: ObservableObject {
 
     private func perform<Value: Decodable>(_ path: String, method: String = "GET", query: [String: String] = [:],
                                            body: Data? = nil, authenticated: Bool = true, retry: Bool = true,
-                                           missingDataMessage: String? = nil, emptyDataValue: Value? = nil) async throws -> Value {
+                                           missingDataMessage: String? = nil, emptyDataValue: Value? = nil,
+                                           expectedOwner: ServiceID? = nil) async throws -> Value {
         guard configuration.isReady, let base = configuration.apiBaseURL,
               var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw GlamoError.configuration }
+        if let expectedOwner, session?.userId != expectedOwner { throw GlamoError.unauthorized }
         var effectiveQuery = query
         // A renewed visitor can have a different user ID.
         if authenticated, effectiveQuery["userId"] != nil { effectiveQuery["userId"] = session?.userId.value }
@@ -307,22 +323,28 @@ final class APIClient: ObservableObject {
             request.setValue("Bearer \(usedToken)", forHTTPHeaderField: "Authorization")
         }
         let generation = sessionGeneration
-        let (data, response) = try await send(request)
+        let (data, response) = try await send(request, delegate: expectedOwner == nil ? nil : RejectCloudUploadRedirects())
         try Task.checkCancellation()
         if authenticated, generation != sessionGeneration { throw CancellationError() }
+        if let expectedOwner, session?.userId != expectedOwner { throw GlamoError.unauthorized }
         guard let response = response as? HTTPURLResponse else { throw GlamoError.invalidResponse }
         #if DEBUG
         // Never log tokens, passwords, query values, user IDs or response bodies.
         diagnostics.debug("\(method, privacy: .public) \(path, privacy: .public) HTTP \(response.statusCode)")
         #endif
-        if response.statusCode == 401, authenticated {
+        let uploadStatus = expectedOwner == nil ? nil : try? JSONDecoder().decode(CloudUploadStatus.self, from: data)
+        if authenticated, response.statusCode == 401 || ((200..<300).contains(response.statusCode) && uploadStatus?.code == 401) {
             guard retry else { throw GlamoError.unauthorized }
             if session?.accessToken == usedToken { try await signIn() }
             return try await perform(path, method: method, query: query, body: body, authenticated: true, retry: false,
-                                     missingDataMessage: missingDataMessage, emptyDataValue: emptyDataValue)
+                                     missingDataMessage: missingDataMessage, emptyDataValue: emptyDataValue,
+                                     expectedOwner: expectedOwner)
         }
         guard (200..<300).contains(response.statusCode) else {
             throw GlamoError.service("The service is unavailable (\(response.statusCode)). Please try again.")
+        }
+        if method == "POST", let uploadStatus, uploadStatus.code != 0 {
+            throw CloudVideoUploadError.recordRejected(uploadStatus.msg?.nilIfBlank)
         }
         let result: APIEnvelope<Value>
         do { result = try JSONDecoder().decode(APIEnvelope<Value>.self, from: data) }
@@ -343,8 +365,8 @@ final class APIClient: ObservableObject {
         return value
     }
 
-    private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-        do { return try await transport.data(for: request) }
+    private func send(_ request: URLRequest, delegate: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) {
+        do { return try await transport.data(for: request, delegate: delegate) }
         catch {
             #if DEBUG
             let code = (error as NSError).code

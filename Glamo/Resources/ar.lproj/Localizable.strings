@@ -716,3 +716,17 @@
 "Preview unsaved shared photos and videos" = "معاينة الصور والفيديوهات المشتركة قبل حفظها";
 "Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "تتوفر مساحة التخزين السحابي ومعاينة الملفات المشتركة قبل حفظها عند إطلاق خدمة التخزين السحابي.";
 "Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "يزيل Plus الإعلانات. ستتوفر مساحة تخزين تصل إلى 10 تيرابايت ومعاينة الصور والفيديوهات المشتركة قبل حفظها عند إطلاق خدمة التخزين السحابي.";
+
+// Cloud transfers.
+"Upload to Ecloud" = "الرفع إلى Ecloud";
+"Uploading to Ecloud…" = "جارٍ الرفع إلى Ecloud…";
+"Uploaded to Ecloud" = "تم الرفع إلى Ecloud";
+"Couldn’t upload to Ecloud" = "تعذّر الرفع إلى Ecloud";
+"Cloud saving isn’t available yet." = "الحفظ في السحابة غير متاح بعد.";
+"Uploads" = "عمليات الرفع";
+"No uploads yet" = "لا توجد عمليات رفع بعد";
+"Upload a video from the file options." = "ارفع فيديو من خيارات الملف.";
+"Ecloud couldn’t confirm this upload." = "تعذّر على Ecloud تأكيد عملية الرفع.";
+"Choose a nonempty video file that fits the upload limit." = "اختر ملف فيديو غير فارغ ولا يتجاوز الحد الأقصى للرفع.";
+"This file changed during upload. Please try again." = "تغيّر هذا الملف أثناء الرفع. حاول مجددًا.";
+"Ecloud returned invalid upload details. Please try again." = "أرسل Ecloud بيانات رفع غير صالحة. حاول مجددًا.";
