@@ -95,7 +95,7 @@ struct DriveFloatingDialog<Content: View>: View {
                 .frame(width: width)
                 .environment(\.driveFloatingPresentation, true)
                 .clipShape(shape)
-                .glamoGlass(in: shape, tint: .white)
+                .glamoGlass(in: shape)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(margins)
             }
@@ -109,19 +109,17 @@ struct DriveDialogButtonStyle: ButtonStyle {
     var primary = false
     var destructive = false
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
         let isPrimary = primary && !destructive
-        let deleteInk = contrast == .increased ? GlamoStyle.danger : Color(red: 241 / 255, green: 84 / 255, blue: 87 / 255)
-        let neutralInk = Color(red: 37 / 255, green: 38 / 255, blue: 42 / 255)
         return configuration.label
             .driveFont(20, relativeTo: .body, weight: .semibold)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).padding(.vertical, 9)
             .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(destructive ? deleteInk : isPrimary ? .white : neutralInk)
-            .background(isPrimary ? DriveStyle.accent : Color(white: 195 / 255), in: Capsule())
+            .foregroundStyle(destructive ? GlamoStyle.danger : isPrimary ? GlamoStyle.onAccent : GlamoStyle.ink)
+            .glamoGlass(in: Capsule(), tint: isPrimary ? DriveStyle.link : GlamoStyle.raised,
+                        interactive: enabled, prominent: isPrimary)
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
             .contentShape(Capsule())
     }
@@ -163,8 +161,10 @@ struct DrivePrimaryButtonStyle: ButtonStyle {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16).padding(.vertical, 8)
             .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? 48 : 44)
-            .foregroundStyle(Color.white)
-            .background(DriveStyle.accent, in: RoundedRectangle(cornerRadius: radius))
+            .foregroundStyle(isEnabled ? GlamoStyle.onAccent : GlamoStyle.secondary)
+            .glamoGlass(in: RoundedRectangle(cornerRadius: radius),
+                        tint: isEnabled ? DriveStyle.link : GlamoStyle.raised,
+                        interactive: isEnabled, prominent: isEnabled)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
             .contentShape(Rectangle())
     }
@@ -178,6 +178,7 @@ struct DriveEmptyActionStyle: ButtonStyle {
             .foregroundStyle(DriveStyle.link)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+            .glamoGlass(in: Capsule(), interactive: enabled)
             .opacity(enabled ? (configuration.isPressed ? 0.65 : 1) : 0.45)
             .contentShape(Rectangle())
     }
@@ -257,24 +258,7 @@ struct Glyph: View {
     }
 }
 
-// MARK: - Control surfaces (flat fills; no decorative drawing)
-
-struct GlamSurface: View {
-    enum Tone { case accent, raised, surface }
-    let tone: Tone
-    var radius: CGFloat = 14
-    private var fill: Color {
-        switch tone {
-        case .accent: GlamoStyle.accent
-        case .raised: GlamoStyle.raised
-        case .surface: GlamoStyle.surface
-        }
-    }
-    var body: some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill)
-            .allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
+// MARK: - Control surfaces
 
 struct IconButton: View {
     let symbol: GlamoGlyph
@@ -290,7 +274,7 @@ struct IconButton: View {
                 .frame(minWidth: 44, minHeight: 44)
             Group {
                 if selected {
-                    glyph.background(GlamoStyle.accent, in: Circle())
+                    glyph.glamoGlass(in: Circle(), tint: DriveStyle.link, interactive: true, prominent: true)
                 } else if glass {
                     glyph.glamoGlass(in: Circle(), interactive: true, mediaBackdrop: true)
                 } else {
@@ -304,23 +288,29 @@ struct IconButton: View {
 
 private struct GlamoGlass<S: InsettableShape>: ViewModifier {
     let shape: S
-    let tint: Color
+    let tint: Color?
     let interactive: Bool
     let mediaBackdrop: Bool
+    let prominent: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if reduceTransparency {
-            content.background(tint, in: shape)
-                .overlay { shape.strokeBorder(GlamoStyle.line).allowsHitTesting(false) }
-        } else if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.tint(tint.opacity(mediaBackdrop ? 0.28 : 0.22))
+        let fallbackTint = tint ?? GlamoStyle.surface
+        if #available(iOS 26.0, *), !reduceTransparency {
+            let strength = prominent ? 1.0 : (mediaBackdrop ? 0.28 : 0.22)
+            content.glassEffect(.regular.tint(tint?.opacity(strength))
                 .interactive(interactive && !reduceMotion), in: shape)
+        } else if reduceTransparency || prominent {
+            content.background(fallbackTint, in: shape)
+                .overlay {
+                    shape.strokeBorder(prominent ? Color.white.opacity(0.26) : GlamoStyle.line)
+                        .allowsHitTesting(false)
+                }
         } else {
             content.background {
                 shape.fill(.regularMaterial)
-                    .overlay { shape.fill(tint.opacity(mediaBackdrop ? 0.52 : 0.36)) }
+                    .overlay { shape.fill(fallbackTint.opacity(mediaBackdrop ? 0.52 : 0.36)) }
                     .overlay { shape.strokeBorder(GlamoStyle.surface.opacity(0.82)) }
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -336,17 +326,24 @@ struct PressStyle: ButtonStyle {
 }
 
 struct CompactActionStyle: ButtonStyle {
+    var embedded = false
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let label = configuration.label
             .font(.glam(.footnote, weight: .semibold))
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14).padding(.vertical, 8)
             .frame(minWidth: 44, minHeight: 44)
             .foregroundStyle(isEnabled ? GlamoStyle.ink : GlamoStyle.secondary)
-            .glamoGlass(in: Capsule(), tint: GlamoStyle.paper, interactive: isEnabled)
-            .contentShape(.interaction, Rectangle())
-            .opacity(configuration.isPressed ? 0.88 : 1)
+        return Group {
+            if embedded {
+                label.background(GlamoStyle.paperMuted.opacity(0.66), in: Capsule())
+            } else {
+                label.glamoGlass(in: Capsule(), tint: GlamoStyle.paper, interactive: isEnabled)
+            }
+        }
+        .contentShape(.interaction, Rectangle())
+        .opacity(configuration.isPressed ? 0.88 : 1)
     }
 }
 
@@ -364,9 +361,8 @@ struct GlamoActionStyle: ButtonStyle {
         Group {
             if primary {
                 label.foregroundStyle(isEnabled ? GlamoStyle.onAccent : GlamoStyle.secondary)
-                    .background(isEnabled ? GlamoStyle.accent : GlamoStyle.raised, in: Capsule())
-                    .overlay { Capsule().strokeBorder(GlamoStyle.onAccent.opacity(0.26)).allowsHitTesting(false) }
-                    .shadow(color: isEnabled ? GlamoStyle.accent.opacity(0.18) : .clear, radius: 8, y: 4)
+                    .glamoGlass(in: Capsule(), tint: isEnabled ? DriveStyle.link : GlamoStyle.raised,
+                                interactive: isEnabled, prominent: isEnabled)
             } else {
                 label.foregroundStyle(isEnabled ? GlamoStyle.ink : GlamoStyle.secondary)
                     .glamoGlass(in: Capsule(), tint: GlamoStyle.paper, interactive: isEnabled,
@@ -501,7 +497,7 @@ extension View {
     }
 
     func driveGlassCard(radius: CGFloat = DriveStyle.cardRadius) -> some View {
-        glamoGlass(in: RoundedRectangle(cornerRadius: radius), tint: .white)
+        glamoGlass(in: RoundedRectangle(cornerRadius: radius))
     }
 
     func driveScreenBackground() -> some View {
@@ -510,13 +506,14 @@ extension View {
             .preferredColorScheme(.light)
     }
 
-    func glamoCard(radius: CGFloat = 22, fill: Color = GlamoStyle.surface, border: Color = GlamoStyle.line) -> some View {
+    func glamoCard(radius: CGFloat = 22, fill: Color? = nil) -> some View {
         glamoGlass(in: RoundedRectangle(cornerRadius: radius), tint: fill)
     }
 
-    func glamoGlass<S: InsettableShape>(in shape: S, tint: Color = GlamoStyle.surface,
-                                     interactive: Bool = false, mediaBackdrop: Bool = false) -> some View {
-        modifier(GlamoGlass(shape: shape, tint: tint, interactive: interactive, mediaBackdrop: mediaBackdrop))
+    func glamoGlass<S: InsettableShape>(in shape: S, tint: Color? = nil, interactive: Bool = false,
+                                      mediaBackdrop: Bool = false, prominent: Bool = false) -> some View {
+        modifier(GlamoGlass(shape: shape, tint: tint, interactive: interactive,
+                            mediaBackdrop: mediaBackdrop, prominent: prominent))
     }
 
     func keyboardInputRegion(_ scope: String) -> some View {
@@ -633,8 +630,9 @@ struct ChipFilter: View {
                             .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 16).padding(.vertical, 10)
                             .frame(minHeight: 44)
-                            .foregroundStyle(selected == value ? GlamoStyle.accent : GlamoStyle.ink)
-                            .background(selected == value ? GlamoStyle.paperMuted : GlamoStyle.surface, in: Capsule())
+                            .foregroundStyle(selected == value ? DriveStyle.link : GlamoStyle.ink)
+                            .glamoGlass(in: Capsule(), tint: selected == value ? GlamoStyle.paperMuted : nil,
+                                        interactive: true)
                             .overlay { Capsule().strokeBorder(selected == value ? GlamoStyle.accent : GlamoStyle.line).allowsHitTesting(false) }
                             .contentShape(Rectangle())
                     }.buttonStyle(PressStyle())

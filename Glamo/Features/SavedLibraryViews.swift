@@ -1103,15 +1103,21 @@ struct PlaybackSettingsSheet: View {
                             LocalizedText("Default playback speed").font(.glam(.headline))
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
                                 ForEach(PlaybackPreferences.rates, id: \.self) { rate in
+                                    let selected = preferences.speed == rate
+                                    let shape = RoundedRectangle(cornerRadius: 14)
                                     Button { preferences.speed = rate } label: {
                                         VStack(spacing: 4) {
                                             Text(verbatim: driveRateText(rate, locale: locale))
-                                            if preferences.speed == rate { LocalizedText("Selected").font(.glam(.caption)) }
+                                            if selected { LocalizedText("Selected").font(.glam(.caption)) }
                                         }.font(.glam(.subheadline, weight: .semibold))
                                             .frame(maxWidth: .infinity, minHeight: 56)
-                                            .foregroundStyle(preferences.speed == rate ? .white : DriveStyle.ink)
-                                            .background(preferences.speed == rate ? DriveStyle.accent : .white, in: RoundedRectangle(cornerRadius: 14))
-                                    }.buttonStyle(PressStyle()).accessibilityAddTraits(preferences.speed == rate ? .isSelected : [])
+                                            .foregroundStyle(selected ? .white : DriveStyle.ink)
+                                            .glamoGlass(in: shape, tint: selected ? DriveStyle.link : GlamoStyle.surface,
+                                                        interactive: true, prominent: selected)
+                                            .contentShape(shape)
+                                    }
+                                    .buttonStyle(PressStyle())
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
                                 }
                             }
                         }

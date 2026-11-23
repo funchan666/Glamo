@@ -254,10 +254,22 @@ struct EditorWorkspace: View {
                             let availableVideos = library.movies.filter { !$0.isAudio }
                             if !availableVideos.isEmpty {
                                 SectionLabel(title: "Video files")
-                                ForEach(availableVideos) { movie in
-                                    Button { choose(movie) } label: { LocalMediaLabel(movie: movie) }
-                                        .buttonStyle(PressStyle()).disabled(library.importingVideo)
+                                VStack(spacing: 0) {
+                                    ForEach(availableVideos) { movie in
+                                        if movie.id != availableVideos.first?.id {
+                                            Divider().overlay(GlamoStyle.line).padding(.horizontal, 14)
+                                        }
+                                        Button { choose(movie) } label: {
+                                            LocalMediaLabel(movie: movie)
+                                                .padding(.horizontal, 14).padding(.vertical, 6)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(PressStyle())
+                                        .disabled(library.importingVideo)
+                                    }
                                 }
+                                .padding(.vertical, 4)
+                                .driveGlassCard(radius: 20)
                             }
                         }
                     }
@@ -373,7 +385,7 @@ struct EditorWorkspace: View {
                 openTask?.cancel()
                 editor.close()
             }
-            .buttonStyle(CompactActionStyle()).disabled(library.importingVideo || exportShareTask != nil)
+            .buttonStyle(CompactActionStyle(embedded: true)).disabled(library.importingVideo || exportShareTask != nil)
         }
     }
 
@@ -387,7 +399,7 @@ struct EditorWorkspace: View {
     @ViewBuilder private var applyPreviewButton: some View {
         if !exportOnly, !departure.running {
             Button("Preview changes") { Task { await editor.applyPreview() } }
-                .buttonStyle(CompactActionStyle()).disabled(previewOrExportDisabled)
+                .buttonStyle(CompactActionStyle(embedded: true)).disabled(previewOrExportDisabled)
         }
     }
 
@@ -447,6 +459,10 @@ struct EditorWorkspace: View {
             SectionLabel(title: "Export").accessibilityAddTraits(.isHeader)
             if departure.running {
                 exportProgress
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glamoGlass(in: RoundedRectangle(cornerRadius: 20), tint: GlamoStyle.paperMuted,
+                                mediaBackdrop: true)
             } else {
                 VStack(spacing: 8) {
                     if initialTool != .audio {
@@ -454,12 +470,13 @@ struct EditorWorkspace: View {
                             exportOption(audio: false, title: movie.title)
                             if tool == "Export" { exportQuality }
                         }
-                        .background(GlamoStyle.paperMuted, in: RoundedRectangle(cornerRadius: 12))
+                        .glamoGlass(in: RoundedRectangle(cornerRadius: 16), tint: GlamoStyle.paperMuted)
                     }
                     if initialTool == .studio || initialTool == .audio {
                         exportOption(audio: true, title: movie.title)
-                            .background(initialTool == .audio ? GlamoStyle.paperMuted : GlamoStyle.paper,
-                                        in: RoundedRectangle(cornerRadius: 12))
+                            .glamoGlass(in: RoundedRectangle(cornerRadius: 16),
+                                        tint: initialTool == .audio ? GlamoStyle.paperMuted : GlamoStyle.paper,
+                                        interactive: !previewOrExportDisabled && exportShareTask == nil)
                     }
                 }
             }
@@ -469,11 +486,7 @@ struct EditorWorkspace: View {
                 .font(.glam(.footnote)).foregroundStyle(GlamoStyle.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glamoGlass(in: RoundedRectangle(cornerRadius: 20),
-                    tint: departure.running ? GlamoStyle.paperMuted : GlamoStyle.surface,
-                    mediaBackdrop: departure.running)
     }
 
     private var exportProgress: some View {
@@ -1016,7 +1029,7 @@ struct PreviewButton: View {
         IconButton(symbol: playback.isPlaying ? .pause : .play,
                    label: playback.isPlaying ? "Pause preview" : "Play preview",
                    tint: GlamoStyle.onAccent) { playback.toggle() }
-            .background(GlamoStyle.accent, in: Circle())
+            .glamoGlass(in: Circle(), tint: DriveStyle.link, interactive: true, prominent: true)
     }
 }
 struct FlowChoices: View {

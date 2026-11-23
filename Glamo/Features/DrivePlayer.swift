@@ -460,7 +460,7 @@ private struct DrivePlayerQueue: View {
         let locateButton = Button(action: locateCurrent) {
             LocalizedText("Locate current file")
         }
-        .buttonStyle(CompactActionStyle())
+        .buttonStyle(CompactActionStyle(embedded: true))
 
         return VStack(alignment: .leading, spacing: 8) {
             Button { isExpanded.toggle() } label: {
@@ -725,7 +725,7 @@ struct DrivePlaybackActivityNotice: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: 340, alignment: .leading)
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 18), shade: 0.66))
+        .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 18), shade: 0.66, regular: true))
         .accessibilityElement(children: .combine)
         .allowsHitTesting(false)
         .opacity(revealed ? 1 : 0).accessibilityHidden(!revealed)
@@ -777,31 +777,32 @@ private struct DriveTransport: View {
                                             showsInlineTimes: true, overVideo: cinema)
         if cinema {
             control.padding(.horizontal, 14)
-                .modifier(DriveVideoGlass(shape: Capsule().inset(by: 5), shade: 0.32))
+                .modifier(DriveVideoGlass(shape: Capsule().inset(by: 5), shade: 0.32, regular: true))
         } else {
             control.padding(.horizontal, 10).padding(.top, 8)
-                .background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
     private var videoActions: some View {
         let layout = stacksVideoActions ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
                                         : AnyLayout(HStackLayout(spacing: 6))
-        return layout {
-            if previous != nil || next != nil {
+        return DriveVideoControlGroup {
+            layout {
+                if previous != nil || next != nil {
+                    HStack(spacing: 4) {
+                        fileButton(previous, forward: false).fixedSize()
+                        fileButton(next, forward: true).fixedSize()
+                    }
+                }
+                if !compactRail && !stacksVideoActions { Spacer(minLength: 0) }
                 HStack(spacing: 4) {
-                    fileButton(previous, forward: false).fixedSize()
-                    fileButton(next, forward: true).fixedSize()
+                    DriveSpeedButton(playback: playback, compact: true, showingVideoRates: showingVideoRates).fixedSize()
+                    Button(action: toggleCinema) {
+                        Glyph(symbol: .driveExpand, size: 17, tint: .white)
+                    }
+                    .buttonStyle(DriveVideoButtonStyle())
+                    .accessibilityLabel("Exit full screen")
                 }
-            }
-            if !compactRail && !stacksVideoActions { Spacer(minLength: 0) }
-            HStack(spacing: 4) {
-                DriveSpeedButton(playback: playback, compact: true, showingVideoRates: showingVideoRates).fixedSize()
-                Button(action: toggleCinema) {
-                    Glyph(symbol: .driveExpand, size: 17, tint: .white)
-                }
-                .buttonStyle(DriveVideoButtonStyle())
-                .accessibilityLabel("Exit full screen")
             }
         }
         .frame(maxWidth: compactRail ? nil : .infinity, alignment: .trailing)
@@ -840,7 +841,7 @@ private struct DriveTransport: View {
                 .foregroundStyle(tint)
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
-                .background(file == nil ? GlamoStyle.surface : GlamoStyle.paperMuted,
+                .background(file == nil ? GlamoStyle.surface.opacity(0.36) : GlamoStyle.paperMuted.opacity(0.66),
                             in: RoundedRectangle(cornerRadius: 12))
                 .contentShape(Rectangle())
             }
@@ -872,7 +873,7 @@ private struct DriveTransport: View {
             .foregroundStyle(GlamoStyle.accent)
             .padding(.horizontal, 11).padding(.vertical, 6)
             .frame(minWidth: 44, minHeight: 44)
-            .background(GlamoStyle.paperMuted, in: RoundedRectangle(cornerRadius: 12))
+            .background(GlamoStyle.paperMuted.opacity(0.66), in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -892,6 +893,17 @@ struct DrivePlaybackControls: View {
     }
 
     var body: some View {
+        Group {
+            if overVideo {
+                DriveVideoControlGroup { controls }
+            } else {
+                controls
+            }
+        }
+        .environment(\.layoutDirection, overVideo ? .leftToRight : layoutDirection)
+    }
+
+    private var controls: some View {
         ViewThatFits(in: .horizontal) {
             row(skipSize: overVideo ? (compact ? 44 : 52) : nil,
                 playSize: overVideo ? (compact ? 56 : 66) : nil,
@@ -904,7 +916,6 @@ struct DrivePlaybackControls: View {
                 }
             }
         }
-        .environment(\.layoutDirection, overVideo ? .leftToRight : layoutDirection)
     }
 
     private func row(skipSize: CGFloat?, playSize: CGFloat?, spacing: CGFloat) -> some View {
@@ -956,7 +967,8 @@ private struct DrivePlayButton: View {
                 .accessibilityLabel(LocalizedStringKey(label))
             } else {
                 IconButton(symbol: symbol, label: label, tint: GlamoStyle.onAccent) { playback.toggle() }
-                    .background(playback.error == nil ? GlamoStyle.accent : GlamoStyle.controlLine, in: Circle())
+                    .glamoGlass(in: Circle(), tint: playback.error == nil ? DriveStyle.link : GlamoStyle.controlLine,
+                                interactive: playback.error == nil, prominent: true)
             }
         }
         .disabled(playback.error != nil)
@@ -984,12 +996,25 @@ struct DriveVideoButtonStyle: ButtonStyle {
     }
 }
 
+struct DriveVideoControlGroup<Content: View>: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            GlassEffectContainer(spacing: 2) { content() }
+        } else {
+            content()
+        }
+    }
+}
+
 struct DriveVideoGlass<Surface: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let shape: Surface
     var prominent = false
-    var shade = 0.25
+    var shade = 0.35
     var regular = false
     var interactive = false
 
@@ -1003,6 +1028,7 @@ struct DriveVideoGlass<Surface: InsettableShape>: ViewModifier {
             content.glassEffect(glass.tint(prominent ? .white.opacity(0.16) : nil)
                 .interactive(interactive && !reduceMotion), in: shape)
                 .background(.black.opacity(shade), in: shape)
+                .environment(\.colorScheme, .dark)
         } else {
             content.background {
                 shape.fill(.ultraThinMaterial)
@@ -1054,7 +1080,7 @@ struct DriveSpeedButton: View {
                 }
                 .padding(.horizontal, compact ? 6 : 11).padding(.vertical, 6)
                 .frame(minWidth: 44, minHeight: 44)
-                .background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: 12))
+                .background(GlamoStyle.surface.opacity(0.44), in: RoundedRectangle(cornerRadius: 12))
                 .contentShape(Rectangle())
             }
         }
@@ -1109,7 +1135,7 @@ struct DriveSpeedButton: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                IconButton(symbol: .close, label: "Close", tint: GlamoStyle.secondary, glass: true) { showingRates = false }
+                IconButton(symbol: .close, label: "Close", tint: GlamoStyle.secondary) { showingRates = false }
             }
             Divider().overlay(GlamoStyle.line).allowsHitTesting(false)
             DriveSpeedChoices(playback: playback, columns: columns) { showingRates = false }
@@ -1397,7 +1423,7 @@ struct DriveVideoWindow: View {
                 .font(.glam(.caption, weight: .semibold)).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .padding(.horizontal, 10).padding(.vertical, 5)
-                .modifier(DriveVideoGlass(shape: Capsule(), shade: 0.65))
+                .modifier(DriveVideoGlass(shape: Capsule(), shade: 0.65, regular: true))
                 .padding(.horizontal, 12)
         }
     }
@@ -1408,10 +1434,12 @@ struct DriveVideoWindow: View {
                                   canResume: phase == .active, scrubbing: $scrubbing, overVideo: true)
                 .id(movie.id)
                 .padding(.horizontal, 9)
-            ViewThatFits(in: .horizontal) {
-                transportButtons(showsResolution: true)
-                transportButtons(showsResolution: false)
-                transportButtons(showsResolution: false, showsRateText: false)
+            DriveVideoControlGroup {
+                ViewThatFits(in: .horizontal) {
+                    transportButtons(showsResolution: true)
+                    transportButtons(showsResolution: false)
+                    transportButtons(showsResolution: false, showsRateText: false)
+                }
             }
         }
         .padding(.horizontal, 4).padding(.bottom, 3)
@@ -1549,7 +1577,7 @@ struct DriveMiniPlayer: View {
                 .foregroundStyle(GlamoStyle.accent)
                 .padding(.horizontal, 7).padding(.vertical, 4)
                 .frame(minWidth: 44, minHeight: 44)
-                .background(GlamoStyle.paperMuted, in: RoundedRectangle(cornerRadius: 10))
+                .background(GlamoStyle.paperMuted.opacity(0.66), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
             }
             .frame(minHeight: 44).contentShape(Rectangle())

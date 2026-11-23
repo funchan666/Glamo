@@ -738,7 +738,7 @@ private struct PlayerSwipeHint: View {
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(maxWidth: 320)
-                    .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 16), shade: 0.54))
+                    .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 16), shade: 0.54, regular: true))
                     .accessibilityElement(children: .combine)
                     .transition(.opacity)
                 }
@@ -1058,16 +1058,18 @@ private struct ClipPage: View {
 
     private func playerFooter(fitsByDefault: Bool) -> some View {
         VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Button { openOptions(.actions) } label: {
-                    Glyph(symbol: .driveSettings, size: 17, tint: .white)
+            DriveVideoControlGroup {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button { openOptions(.actions) } label: {
+                        Glyph(symbol: .driveSettings, size: 17, tint: .white)
+                    }
+                    .buttonStyle(DriveVideoButtonStyle())
+                    .accessibilityLabel("Playback options")
+                    .accessibilityFocused($focusedAction, equals: .quality)
+                    .accessibilityValue(Text(verbatim: driveRateText(playback.speed, locale: locale)))
+                    fitButton(fitsByDefault: fitsByDefault)
                 }
-                .buttonStyle(DriveVideoButtonStyle())
-                .accessibilityLabel("Playback options")
-                .accessibilityFocused($focusedAction, equals: .quality)
-                .accessibilityValue(Text(verbatim: driveRateText(playback.speed, locale: locale)))
-                fitButton(fitsByDefault: fitsByDefault)
             }
             PlayerProgressControl(playback: playback, timeline: playback.timeline,
                                   enabled: allowed && firstFrameReady,
@@ -1075,7 +1077,7 @@ private struct ClipPage: View {
                                   scrubbing: $scrubbing, tint: DriveStyle.accent,
                                   showsInlineTimes: true, overVideo: true)
                 .padding(.horizontal, 12)
-                .modifier(DriveVideoGlass(shape: Capsule().inset(by: 5), shade: 0.32))
+                .modifier(DriveVideoGlass(shape: Capsule().inset(by: 5), shade: 0.32, regular: true))
         }
         .frame(maxWidth: 1000).frame(maxWidth: .infinity)
     }
@@ -1220,13 +1222,15 @@ private struct ClipPage: View {
                 LocalizedText(actionTitle).font(.glam(.subheadline, weight: .semibold))
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(DriveStyle.link, in: RoundedRectangle(cornerRadius: 14))
+                    .foregroundStyle(.white)
+                    .glamoGlass(in: RoundedRectangle(cornerRadius: 14), tint: DriveStyle.link,
+                                interactive: true, prominent: true)
                     .contentShape(Rectangle())
             }.buttonStyle(PressStyle())
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(16).frame(maxWidth: 360)
-        .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 22), shade: 0.66))
+        .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 22), shade: 0.66, regular: true))
     }
 
     private func saveFeedback(_ message: String) -> some View {
@@ -1236,12 +1240,14 @@ private struct ClipPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { favoriteError = nil } label: {
                 Glyph(symbol: .close, size: 14, tint: .white)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(DriveVideoButtonStyle())
+            .buttonStyle(PressStyle())
             .accessibilityLabel("Dismiss message")
         }
         .padding(10)
-        .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 18), shade: 0.66))
+        .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 18), shade: 0.66, regular: true))
     }
 
     private var canControlPlayback: Bool {
@@ -1422,7 +1428,12 @@ private struct LinkedVideoQueue: View {
                             .font(.glam(.caption)).foregroundStyle(.white.opacity(0.82))
                         Button { scroll.scrollTo(currentID, anchor: .center) } label: {
                             LocalizedText("Locate current file")
-                        }.buttonStyle(CompactActionStyle())
+                                .font(.glam(.footnote, weight: .semibold))
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .background(.white.opacity(0.14), in: Capsule())
+                                .contentShape(Rectangle())
+                        }.buttonStyle(PressStyle())
                     }
                     LazyVStack(spacing: 4) {
                         ForEach(entries) { entry in
@@ -1518,7 +1529,10 @@ private struct LinkedVideoQualityPicker: View {
                 Button { refreshID = UUID() } label: {
                     LocalizedText("Retry").font(.glam(.subheadline, weight: .semibold))
                         .padding(.horizontal, 14).padding(.vertical, 8)
-                }.buttonStyle(DriveVideoButtonStyle(prominent: true))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .background(.white.opacity(0.14), in: Capsule())
+                        .contentShape(Rectangle())
+                }.buttonStyle(PressStyle())
             }
             .fixedSize(horizontal: false, vertical: true).padding(8)
         } else {

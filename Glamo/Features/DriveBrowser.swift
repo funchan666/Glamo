@@ -237,7 +237,7 @@ struct DriveBrowser: View {
                     DriveWorkspaceHeader(title: "All Files") {
                         DriveHeaderToolGroup {
                             IconButton(symbol: .search, label: "Search files and folders", tint: DriveStyle.ink, action: search)
-                            addFilesButton
+                            addFilesButton()
                         }
                         DriveProfileButton(action: profile)
                     }
@@ -335,12 +335,12 @@ struct DriveBrowser: View {
     private func fileListToolbar(canUseGrid: Bool, includesLibraryActions: Bool = false,
                                  videos: [PracticeRecording]? = nil) -> some View {
         let controls = HStack(spacing: 4) {
-            if folder != nil || includesLibraryActions { addFilesButton }
+            if folder != nil || includesLibraryActions { addFilesButton(glass: true) }
             if includesLibraryActions { newFolderButton }
             if canUseGrid {
                 IconButton(symbol: prefersGrid ? .driveList : .driveGrid,
                            label: prefersGrid ? "List view" : "Grid view", tint: DriveStyle.secondary,
-                           glyphSize: 17) {
+                           glass: true, glyphSize: 17) {
                     if usesVideoWindow { usesVideoGrid.toggle() }
                     else { useGrid.toggle() }
                 }
@@ -391,7 +391,8 @@ struct DriveBrowser: View {
             .foregroundStyle(DriveStyle.secondary)
             .padding(.horizontal, 10)
             .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            .glamoGlass(in: Capsule(), tint: GlamoStyle.surface, interactive: true)
+            .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Sort by")
@@ -452,8 +453,9 @@ struct DriveBrowser: View {
         choosingImportSource = true
     }
 
-    private var addFilesButton: some View {
-        IconButton(symbol: .driveAdd, label: "Add files", tint: DriveStyle.ink, action: openImportSources)
+    private func addFilesButton(glass: Bool = false) -> some View {
+        IconButton(symbol: .driveAdd, label: "Add files", tint: DriveStyle.ink, glass: glass,
+                   action: openImportSources)
             .disabled(library.importingVideo || showImporter || showPhotoPicker)
             .accessibilityIdentifier("drive.import")
     }
@@ -565,7 +567,7 @@ struct DriveBrowser: View {
                 if !compact, !searchTerm.isEmpty {
                     IconButton(symbol: .search, label: "Search videos", tint: .white, glyphSize: 17,
                                action: submitSearch)
-                        .background(DriveStyle.link, in: Circle())
+                        .glamoGlass(in: Circle(), tint: DriveStyle.link, interactive: canSubmitSearch, prominent: true)
                         .disabled(!canSubmitSearch)
                         .accessibilityIdentifier("drive.search.submit")
                 }
@@ -633,8 +635,9 @@ struct DriveBrowser: View {
         Button(action: pasteSearch) {
             LocalizedText("Paste").font(.glam(.footnote, weight: .semibold))
                 .foregroundStyle(DriveStyle.link).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8).frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+                .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+                .glamoGlass(in: Capsule(), tint: GlamoStyle.surface, interactive: !library.importingVideo)
+                .contentShape(Capsule())
         }
         .buttonStyle(PressStyle()).disabled(library.importingVideo)
         .accessibilityIdentifier("home.pasteLink")
@@ -688,7 +691,9 @@ struct DriveBrowser: View {
             LocalizedText("Clear")
                 .driveFont(18, relativeTo: .subheadline)
                 .foregroundStyle(GlamoStyle.danger)
+                .padding(.horizontal, 10)
                 .frame(minWidth: 44, minHeight: 44)
+                .glamoGlass(in: Capsule(), tint: GlamoStyle.surface, interactive: true)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -812,7 +817,7 @@ struct DriveBrowser: View {
         let more = Group {
             if tile {
                 IconButton(symbol: .driveMore, label: "Folder options", tint: DriveStyle.secondary,
-                           glass: true, glyphSize: 14) { options = .folder(entry) }
+                           glyphSize: 14) { options = .folder(entry) }
             } else {
                 DriveListOptionsButton(item: .folder(entry), pausePlayback: pausePlayback) {
                     options = .folder(entry)
@@ -885,7 +890,10 @@ struct DriveBrowser: View {
                 Glyph(symbol: .back, size: 10, tint: GlamoStyle.accent)
                     .rotationEffect(.degrees(showingAllVideos ? 90 : -90))
             }.foregroundStyle(GlamoStyle.accent)
-                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                .padding(.horizontal, 10)
+                .frame(minWidth: 44, minHeight: 44)
+                .glamoGlass(in: Capsule(), tint: GlamoStyle.surface, interactive: true)
+                .contentShape(Capsule())
         }.buttonStyle(PressStyle())
     }
 
@@ -1037,8 +1045,8 @@ struct DriveFileCell: View {
 
     private var playMark: some View {
         Glyph(symbol: .play, size: 14, tint: .white)
-                            .frame(width: 32, height: 32)
-            .background(.black.opacity(0.66), in: Circle())
+            .frame(width: 32, height: 32)
+            .modifier(DriveVideoGlass(shape: Circle(), shade: 0.66))
             .allowsHitTesting(false)
     }
 }
@@ -1167,8 +1175,9 @@ private struct DriveBrowserFileCard: View {
         DriveFileMetadata(movie: movie, detail: detail, showsDuration: false, showsDate: videoPreview)
     }
 
+    @ViewBuilder
     private var previewLabel: some View {
-        HStack(spacing: 5) {
+        let label = HStack(spacing: 5) {
             if !videoPreview { Glyph(symbol: .play, size: 12, tint: GlamoStyle.onAccent) }
             if let time {
                 Text(verbatim: time)
@@ -1177,8 +1186,13 @@ private struct DriveBrowserFileCard: View {
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(GlamoStyle.ink.opacity(0.88), in: Capsule())
-        .allowsHitTesting(false)
+        if videoPreview {
+            label.background(GlamoStyle.ink.opacity(0.88), in: Capsule())
+                .allowsHitTesting(false)
+        } else {
+            label.modifier(DriveVideoGlass(shape: Capsule(), shade: 0.66))
+                .allowsHitTesting(false)
+        }
     }
 
     private var moreButton: some View {
@@ -1821,22 +1835,20 @@ struct DriveActivityView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(DriveActivityFilter.allCases, id: \.self) { choice in
+                        let selected = filter == choice
                         Button { filter = choice } label: {
-                            let label = LocalizedText(choice.rawValue)
+                            LocalizedText(choice.rawValue)
                                 .driveFont(15, relativeTo: .subheadline, weight: .medium)
                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                 .frame(minWidth: 44, minHeight: 44)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(filter == choice ? .white : DriveStyle.ink)
-                            if filter == choice {
-                                label.background(DriveStyle.ink, in: Capsule()).contentShape(Capsule())
-                            } else {
-                                label.glamoGlass(in: Capsule(), tint: GlamoStyle.surface, interactive: true)
-                                    .contentShape(Capsule())
-                            }
+                                .foregroundStyle(selected ? .white : DriveStyle.ink)
+                                .glamoGlass(in: Capsule(), tint: selected ? DriveStyle.ink : GlamoStyle.surface,
+                                            interactive: true, prominent: selected)
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(PressStyle())
-                        .accessibilityAddTraits(filter == choice ? .isSelected : [])
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
@@ -2032,6 +2044,7 @@ private struct DriveProfileButton: View {
         Button(action: action) {
             DriveProfileAvatar(size: 36)
                 .frame(width: 44, height: 44)
+                .glamoGlass(in: Circle(), tint: GlamoStyle.surface, interactive: true)
                 .contentShape(Rectangle())
         }.buttonStyle(PressStyle()).accessibilityLabel("Profile")
     }
@@ -2692,7 +2705,7 @@ private struct DriveNameForm: View {
                     .driveFont(14, relativeTo: .body)
                     .foregroundStyle(DriveStyle.ink).tint(DriveStyle.accent)
                     .padding(.horizontal, 12).padding(.vertical, 11).frame(minHeight: 44)
-                    .background(Color.white.opacity(0.64), in: RoundedRectangle(cornerRadius: 10))
+                    .glamoGlass(in: RoundedRectangle(cornerRadius: 10), tint: GlamoStyle.surface)
                     .overlay {
                         RoundedRectangle(cornerRadius: 10).strokeBorder(validationMessage != nil ? GlamoStyle.danger
                             : nameFocused ? DriveStyle.accent : GlamoStyle.line).allowsHitTesting(false)

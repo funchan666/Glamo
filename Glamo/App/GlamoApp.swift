@@ -418,20 +418,18 @@ private struct GlamoTabDock: View {
                     let index = CGFloat(selection.rawValue)
                     let visualIndex = layoutDirection == .rightToLeft ? count - 1 - index : index
 
-                    // Move the tint over a single glass surface without refracting the labels.
-                    Capsule()
-                        .fill(reduceTransparency ? GlamoStyle.paperMuted : DriveStyle.accent.opacity(0.12))
-                        .frame(width: width, height: container.size.height)
+                    // The lens moves independently of the labels and samples the page behind the dock.
+                    selectionLens(width: width, height: container.size.height)
                         .position(x: width / 2 + visualIndex * (width + itemSpacing),
                                   y: container.size.height / 2)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: selection)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.34), value: selection)
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
             .padding(4)
             .frame(maxWidth: DriveStyle.tabWidth)
             .background {
-                dockGlass.allowsHitTesting(false).accessibilityHidden(true)
+                dockOutline.allowsHitTesting(false).accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity)
     }
@@ -452,6 +450,7 @@ private struct GlamoTabDock: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(selected ? DriveStyle.link : DriveStyle.ink)
+                    .shadow(color: selected ? .clear : .white.opacity(0.7), radius: 1)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 5)
                     .frame(minWidth: 44, maxWidth: .infinity, minHeight: compact ? 44 : 56)
@@ -466,18 +465,33 @@ private struct GlamoTabDock: View {
     }
 
     @ViewBuilder
-    private var dockGlass: some View {
+    private func selectionLens(width: CGFloat, height: CGFloat) -> some View {
+        let shape = Capsule()
+        let surface = Color.clear.frame(width: width, height: height)
         if reduceTransparency {
-            Capsule().fill(GlamoStyle.paper)
-                .overlay { Capsule().strokeBorder(GlamoStyle.line) }
+            surface.background(GlamoStyle.paperMuted, in: shape)
+                .overlay { shape.strokeBorder(DriveStyle.link.opacity(0.28)) }
         } else if #available(iOS 26.0, *) {
-            Color.clear
-                .glassEffect(.regular, in: Capsule())
+            surface.glassEffect(.regular.tint(DriveStyle.accent.opacity(0.24)), in: shape)
+                .overlay {
+                    shape.strokeBorder(LinearGradient(
+                        colors: [.white.opacity(0.84), DriveStyle.link.opacity(0.20)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ))
+                }
         } else {
-            Capsule().fill(.ultraThinMaterial)
-                .overlay { Capsule().strokeBorder(.white.opacity(0.72)) }
+            surface.background(.ultraThinMaterial, in: shape)
+                .overlay { shape.fill(DriveStyle.accent.opacity(0.12)) }
+                .overlay { shape.strokeBorder(.white.opacity(0.72)) }
                 .shadow(color: DriveStyle.ink.opacity(0.12), radius: 7, y: 3)
         }
+    }
+
+    private var dockOutline: some View {
+        Capsule().strokeBorder(LinearGradient(
+            colors: [.white.opacity(0.9), DriveStyle.secondary.opacity(reduceTransparency ? 0.42 : 0.18)],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        ))
     }
 }
 

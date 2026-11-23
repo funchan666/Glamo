@@ -138,10 +138,11 @@ struct LanguagePicker: View {
                                 LocalizedText("Follow system").font(.glam(.body, weight: .medium))
                                 Spacer(minLength: 8)
                                 if languageCode == AppLanguage.systemSelection {
-                                    LocalizedText("Selected").font(.glam(.caption, weight: .semibold)).foregroundStyle(GlamoStyle.accent)
+                                    LocalizedText("Selected").font(.glam(.caption, weight: .semibold)).foregroundStyle(DriveStyle.link)
                                 }
                             }.padding(20).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                                .background { GlamSurface(tone: languageCode == AppLanguage.systemSelection ? .raised : .surface) }
+                                .background(languageCode == AppLanguage.systemSelection
+                                            ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
                                 .contentShape(Rectangle())
                         }.buttonStyle(PressStyle())
                             .accessibilityAddTraits(languageCode == AppLanguage.systemSelection ? .isSelected : [])
@@ -156,10 +157,11 @@ struct LanguagePicker: View {
                                     Spacer(minLength: 8)
                                     if languageCode == language.rawValue {
                                         LocalizedText("Selected").font(.glam(.caption, weight: .semibold))
-                                            .foregroundStyle(GlamoStyle.accent)
+                                            .foregroundStyle(DriveStyle.link)
                                     }
                                 }.padding(20).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                                    .background(languageCode == language.rawValue ? GlamoStyle.raised : Color.clear)
+                                    .background(languageCode == language.rawValue
+                                                ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
                                     .contentShape(Rectangle())
                             }.buttonStyle(PressStyle())
                                 .accessibilityAddTraits(languageCode == language.rawValue ? .isSelected : [])
