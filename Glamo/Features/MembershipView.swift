@@ -54,7 +54,8 @@ struct MembershipView: View {
                     .frame(maxWidth: pageWidth).frame(maxWidth: .infinity)
                     .background(DriveStyle.background, ignoresSafeAreaEdges: [.horizontal, .top])
                 ScrollViewReader { scroll in
-                    ScrollView {
+                    let footer = bottomBar(pageWidth: pageWidth, compact: paneHeight < 470 && paneWidth >= 300)
+                    let content = ScrollView {
                         VStack(alignment: .leading, spacing: compact ? 12 : 24) {
                             membershipHeader
                             layout {
@@ -80,8 +81,19 @@ struct MembershipView: View {
                         .frame(maxWidth: pageWidth).frame(maxWidth: .infinity)
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        bottomBar(pageWidth: pageWidth, compact: paneHeight < 470 && paneWidth >= 300)
+
+                    Group {
+                        if #available(iOS 26.0, *) {
+                            content.safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                        } else {
+                            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                                footer
+                                    .background(DriveStyle.background, ignoresSafeAreaEdges: [.horizontal, .bottom])
+                                    .overlay(alignment: .top) {
+                                        GlamoStyle.line.frame(height: 1).allowsHitTesting(false).accessibilityHidden(true)
+                                    }
+                            }
+                        }
                     }
                     .onChange(of: feedback) { _, value in
                         if value != nil { scroll.scrollTo("membership.purchaseFeedback", anchor: .bottom) }
@@ -162,7 +174,6 @@ struct MembershipView: View {
                     AccountLoadingIndicator(title: "Loading prices…")
                         .frame(maxWidth: .infinity)
                         .padding(12)
-                        .driveGlassCard()
                 }
                 if let error = commerce.plansError {
                     ErrorNote(message: error)
@@ -182,19 +193,19 @@ struct MembershipView: View {
                 ErrorNote(message: error)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if let message = commerce.message {
-                Group {
-                    if commerce.busy && message == "Restoring purchases…" {
-                        AccountLoadingIndicator(title: message)
-                    } else {
-                        LocalizedText(message)
-                            .driveFont(15, relativeTo: .subheadline, weight: .medium)
-                            .foregroundStyle(DriveStyle.link)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                if commerce.busy && message == "Restoring purchases…" {
+                    AccountLoadingIndicator(title: message)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    LocalizedText(message)
+                        .driveFont(15, relativeTo: .subheadline, weight: .medium)
+                        .foregroundStyle(DriveStyle.link)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .driveGlassCard()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .driveGlassCard()
             }
         }
     }
@@ -286,7 +297,8 @@ struct MembershipView: View {
             .padding(.horizontal, 16).padding(.vertical, 11)
             .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
             .foregroundStyle(DriveStyle.ink)
-            .glamoGlass(in: shape, tint: .white)
+            .glamoGlass(in: shape, tint: selected ? GlamoStyle.paperMuted : .white,
+                        interactive: !interactionLocked)
             .overlay {
                 if selected {
                     shape.strokeBorder(DriveStyle.accent, lineWidth: 2)
@@ -323,17 +335,13 @@ struct MembershipView: View {
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .foregroundStyle(DriveStyle.ink)
-                    .glamoGlass(in: Capsule(), tint: .white, interactive: true)
+                    .glamoGlass(in: Capsule(), tint: .white, interactive: !purchasing && !ads.isPresenting)
                     .contentShape(Capsule())
             }.buttonStyle(PressStyle()).disabled(purchasing || ads.isPresenting)
         }
         .padding(.horizontal, 16)
         .padding(.top, compact ? 10 : 20).padding(.bottom, compact ? 6 : 10)
         .frame(maxWidth: pageWidth).frame(maxWidth: .infinity)
-        .background(DriveStyle.background, ignoresSafeAreaEdges: [.horizontal, .bottom])
-        .overlay(alignment: .top) {
-            GlamoStyle.line.frame(height: 1).allowsHitTesting(false).accessibilityHidden(true)
-        }
     }
 
     private var purchaseAction: some View {
@@ -469,6 +477,7 @@ struct AccountView: View {
     }
 
     private func identityCard(accountID: String?) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DriveStyle.cardRadius)
         let name = Group {
             if let accountID { LocalizedText("User %@", accountID) }
             else { Text(verbatim: "Ecloud") }
@@ -513,8 +522,8 @@ struct AccountView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .foregroundStyle(DriveStyle.ink)
-        .driveGlassCard()
-        .contentShape(RoundedRectangle(cornerRadius: DriveStyle.cardRadius))
+        .glamoGlass(in: shape, tint: .white, interactive: accountID != nil)
+        .contentShape(shape)
     }
 
     private var localBytes: Int64? {
@@ -617,7 +626,7 @@ struct AccountView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .frame(minHeight: 26)
-                .background(DriveStyle.accent, in: Capsule())
+                .glamoGlass(in: Capsule(), tint: DriveStyle.link, interactive: true, prominent: true)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }.buttonStyle(PressStyle()).accessibilityIdentifier("account.membership")

@@ -151,13 +151,16 @@ struct PolicyBrowser: View {
             SheetHeading { dismiss() }
             if webSearch {
                 HStack(spacing: 12) {
-                    IconButton(symbol: .back, label: "Back", glass: true) { state.goBack() }
+                    IconButton(symbol: .back, label: "Back") { state.goBack() }
                         .disabled(!state.canGoBack)
                     Text(verbatim: state.currentURL?.host ?? document.url.host ?? "")
                         .font(.glam(.footnote)).foregroundStyle(GlamoStyle.secondary)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                }.padding(.horizontal, 16).padding(.bottom, 8)
+                }
+                .padding(.trailing, 14)
+                .glamoGlass(in: Capsule(), tint: GlamoStyle.surface)
+                .padding(.horizontal, 16).padding(.bottom, 8)
             }
             ZStack {
                 PolicyWebView(url: document.url, state: state, webSearch: webSearch)

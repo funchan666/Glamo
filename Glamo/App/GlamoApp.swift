@@ -231,7 +231,7 @@ struct GlamoRootView: View {
             }
             .overlay(alignment: .bottom) {
                 if isMainPage {
-                    // Content can pass behind the hollow dock; only its end padding
+                    // Content can pass behind the floating dock; only its end padding
                     // clears the measured footer, including the optional mini player.
                     footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         dockOverlayHeight = $0
@@ -411,28 +411,29 @@ private struct GlamoTabDock: View {
 
     var body: some View {
         buttons
-        .background {
-            GeometryReader { container in
-                let count = CGFloat(GlamoTab.allCases.count)
-                let width = max(0, (container.size.width - itemSpacing * (count - 1)) / count)
-                let index = CGFloat(selection.rawValue)
-                let visualIndex = layoutDirection == .rightToLeft ? count - 1 - index : index
+            .background {
+                GeometryReader { container in
+                    let count = CGFloat(GlamoTab.allCases.count)
+                    let width = max(0, (container.size.width - itemSpacing * (count - 1)) / count)
+                    let index = CGFloat(selection.rawValue)
+                    let visualIndex = layoutDirection == .rightToLeft ? count - 1 - index : index
 
-                // Only this independent backdrop moves; labels never enter a glass morph.
-                selectedGlass
-                    .frame(width: width, height: container.size.height)
-                    .position(x: width / 2 + visualIndex * (width + itemSpacing),
-                              y: container.size.height / 2)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: selection)
+                    // Move the tint over a single glass surface without refracting the labels.
+                    Capsule()
+                        .fill(reduceTransparency ? GlamoStyle.paperMuted : DriveStyle.accent.opacity(0.12))
+                        .frame(width: width, height: container.size.height)
+                        .position(x: width / 2 + visualIndex * (width + itemSpacing),
+                                  y: container.size.height / 2)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: selection)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
             }
-            .allowsHitTesting(false).accessibilityHidden(true)
-        }
-        .padding(4)
-        .frame(maxWidth: DriveStyle.tabWidth)
-        .background {
-            dockRim.allowsHitTesting(false).accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity)
+            .padding(4)
+            .frame(maxWidth: DriveStyle.tabWidth)
+            .background {
+                dockGlass.allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity)
     }
 
     private var buttons: some View {
@@ -450,8 +451,7 @@ private struct GlamoTabDock: View {
                             .lineLimit(2).minimumScaleFactor(0.8)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .foregroundStyle(selected ? GlamoStyle.accent : DriveStyle.ink)
-                    .shadow(color: .white.opacity(selected ? 0 : 0.64), radius: 1)
+                    .foregroundStyle(selected ? DriveStyle.link : DriveStyle.ink)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 5)
                     .frame(minWidth: 44, maxWidth: .infinity, minHeight: compact ? 44 : 56)
@@ -466,29 +466,19 @@ private struct GlamoTabDock: View {
     }
 
     @ViewBuilder
-    private var selectedGlass: some View {
+    private var dockGlass: some View {
         if reduceTransparency {
-            Capsule().fill(GlamoStyle.paperMuted)
+            Capsule().fill(GlamoStyle.paper)
+                .overlay { Capsule().strokeBorder(GlamoStyle.line) }
         } else if #available(iOS 26.0, *) {
             Color.clear
-                .glassEffect(.clear.tint(.white.opacity(0.10)), in: Capsule())
+                .glassEffect(.regular, in: Capsule())
         } else {
             Capsule().fill(.ultraThinMaterial)
                 .overlay { Capsule().strokeBorder(.white.opacity(0.72)) }
                 .shadow(color: DriveStyle.ink.opacity(0.12), radius: 7, y: 3)
         }
     }
-
-    private var dockRim: some View {
-        Capsule().strokeBorder(
-            LinearGradient(colors: [
-                .white.opacity(reduceTransparency ? 0.95 : 0.85),
-                DriveStyle.secondary.opacity(reduceTransparency ? 0.42 : 0.14),
-                .white.opacity(0.65)
-            ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-            .shadow(color: DriveStyle.ink.opacity(0.10), radius: 6, y: 3)
-    }
-
 }
 
 // A network recovery surface, not a second login or consent gate.
