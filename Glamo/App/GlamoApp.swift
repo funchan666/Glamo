@@ -408,6 +408,7 @@ private struct GlamoTabDock: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.layoutDirection) private var layoutDirection
     private let itemSpacing: CGFloat = 3
+    private let slideDuration: TimeInterval = 0.34
 
     var body: some View {
         buttons
@@ -419,10 +420,10 @@ private struct GlamoTabDock: View {
                     let visualIndex = layoutDirection == .rightToLeft ? count - 1 - index : index
 
                     // The lens moves independently of the labels and samples the page behind the dock.
-                    selectionLens(width: width, height: container.size.height)
+                    movingSelectionLens(width: width, height: container.size.height)
                         .position(x: width / 2 + visualIndex * (width + itemSpacing),
                                   y: container.size.height / 2)
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.34), value: selection)
+                        .animation(reduceMotion ? nil : .smooth(duration: slideDuration), value: selection)
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -465,19 +466,40 @@ private struct GlamoTabDock: View {
     }
 
     @ViewBuilder
-    private func selectionLens(width: CGFloat, height: CGFloat) -> some View {
+    private func movingSelectionLens(width: CGFloat, height: CGFloat) -> some View {
+        if #available(iOS 26.0, *), !reduceMotion, !reduceTransparency {
+            let stretchDuration: TimeInterval = 0.12
+            KeyframeAnimator(initialValue: CGFloat.zero, trigger: selection) { value in
+                let stretch = min(max(value, 0), 1)
+                selectionLens(width: width + min(width * 0.08, 8) * stretch,
+                              height: height - min(height * 0.05, 3) * stretch,
+                              emphasis: Double(stretch))
+            } keyframes: { _ in
+                KeyframeTrack {
+                    CubicKeyframe(CGFloat(1), duration: stretchDuration)
+                    CubicKeyframe(CGFloat.zero, duration: slideDuration - stretchDuration)
+                }
+            }
+        } else {
+            selectionLens(width: width, height: height)
+        }
+    }
+
+    @ViewBuilder
+    private func selectionLens(width: CGFloat, height: CGFloat, emphasis: Double = 0) -> some View {
         let shape = Capsule()
         let surface = Color.clear.frame(width: width, height: height)
         if reduceTransparency {
             surface.background(GlamoStyle.paperMuted, in: shape)
                 .overlay { shape.strokeBorder(DriveStyle.link.opacity(0.28)) }
         } else if #available(iOS 26.0, *) {
-            surface.glassEffect(.regular.tint(DriveStyle.accent.opacity(0.24)), in: shape)
+            surface.glassEffect(.regular.tint(DriveStyle.accent.opacity(0.16 - 0.07 * emphasis)), in: shape)
                 .overlay {
                     shape.strokeBorder(LinearGradient(
-                        colors: [.white.opacity(0.84), DriveStyle.link.opacity(0.20)],
+                        colors: [.white.opacity(0.88 + 0.12 * emphasis), DriveStyle.link.opacity(0.26 + 0.13 * emphasis)],
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     ))
+                    .shadow(color: DriveStyle.link.opacity(0.16), radius: 3, y: 2)
                 }
         } else {
             surface.background(.ultraThinMaterial, in: shape)
