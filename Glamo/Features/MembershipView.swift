@@ -143,7 +143,7 @@ struct MembershipView: View {
     }
 
     private var cloudAvailability: some View {
-        LocalizedText("Cloud storage and previews of unsaved shared files will be available when the cloud drive launches.")
+        LocalizedText("10 TB of cloud storage is coming soon.")
             .driveFont(12, relativeTo: .caption)
             .foregroundStyle(DriveStyle.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -434,6 +434,16 @@ struct AccountView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     identity
                     VStack(spacing: 0) {
+                        if let base = commerce.release?.cloudStoragePolicy?.baseGB, !commerce.premium {
+                            HStack {
+                                LocalizedText("Cloud drive").driveFont(16, relativeTo: .subheadline, weight: .medium)
+                                Spacer(minLength: 8)
+                                LocalizedText("Free plan · %@ GB", base.formatted(.number.locale(locale)))
+                                    .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 44)
+                            Divider().overlay(GlamoStyle.line).padding(.horizontal, 16)
+                        }
                         librarySummary
                         Divider().overlay(GlamoStyle.line).padding(.horizontal, 16)
                         plusEntry
@@ -553,7 +563,7 @@ struct AccountView: View {
     private var librarySummary: some View {
         let count = library.movies.count + library.folders.count + library.favorites.count
         let size = localBytes
-        let heading = LocalizedText("File storage").driveFont(16, relativeTo: .subheadline, weight: .medium)
+        let heading = LocalizedText("On this device").driveFont(16, relativeTo: .subheadline, weight: .medium)
         let usage = Group {
             if let size { Text(verbatim: size.formatted(.byteCount(style: .file).locale(locale))) }
             else { LocalizedText("Calculating…") }

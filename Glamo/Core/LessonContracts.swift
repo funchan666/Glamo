@@ -32,9 +32,14 @@ struct ReleaseConfiguration: Decodable {
     struct LandingLinks: Decodable { let us: [String]? }
     var NB01: Bool?
     var ios: IOSBillingConfiguration?
-    var quotaConfig: QuotaConfiguration?
+    var cloudStoragePolicy: CloudStoragePolicy?
     var adList: [AdConfiguration]?
     var lcList: LandingLinks?
+
+    private enum CodingKeys: String, CodingKey {
+        case NB01, ios, adList, lcList
+        case cloudStoragePolicy = "quotaConfig"
+    }
 }
 struct LessonFeedPage: Decodable {
     let feedId: String?
@@ -141,6 +146,27 @@ struct IOSBillingConfiguration: Codable {
         return fields
     }
 }
+// Release configuration describes available storage plans, never an account's balance.
+struct CloudStoragePolicy: Decodable {
+    let baseGB: Int?
+    let rewardGB: Int?
+    let dailyRewardLimit: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case baseGB = "favoriteBaseLimit"
+        case rewardGB = "firstAdRewardWatchCount"
+        case dailyRewardLimit = "dailyWatchLimit"
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        baseGB = try box.decodeQuotaCount(forKey: .baseGB)
+        rewardGB = try box.decodeQuotaCount(forKey: .rewardGB)
+        dailyRewardLimit = try box.decodeQuotaCount(forKey: .dailyRewardLimit)
+    }
+}
+
+// Legacy allowances are independent of Ecloud's getV2 quotaConfig wire format.
 struct QuotaConfiguration: Decodable {
     let dailyWatchLimit: Int?
     let firstAdRewardWatchCount: Int?
@@ -155,19 +181,12 @@ struct QuotaConfiguration: Decodable {
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        func number(_ key: CodingKeys) throws -> Int? {
-            guard let value = try box.decodeMediaNumber(forKey: key) else { return nil }
-            guard value >= 0, value < Double(Int.max), value.rounded(.towardZero) == value else {
-                throw DecodingError.dataCorruptedError(forKey: key, in: box, debugDescription: "Expected a nonnegative quota.")
-            }
-            return Int(value)
-        }
-        dailyWatchLimit = try number(.dailyWatchLimit)
-        firstAdRewardWatchCount = try number(.firstAdRewardWatchCount)
-        secondAdRewardWatchCount = try number(.secondAdRewardWatchCount)
-        thirdAdRewardWatchCount = try number(.thirdAdRewardWatchCount)
-        favoriteBaseLimit = try number(.favoriteBaseLimit)
-        unlimitedAfterAdCount = try number(.unlimitedAfterAdCount)
+        dailyWatchLimit = try box.decodeQuotaCount(forKey: .dailyWatchLimit)
+        firstAdRewardWatchCount = try box.decodeQuotaCount(forKey: .firstAdRewardWatchCount)
+        secondAdRewardWatchCount = try box.decodeQuotaCount(forKey: .secondAdRewardWatchCount)
+        thirdAdRewardWatchCount = try box.decodeQuotaCount(forKey: .thirdAdRewardWatchCount)
+        favoriteBaseLimit = try box.decodeQuotaCount(forKey: .favoriteBaseLimit)
+        unlimitedAfterAdCount = try box.decodeQuotaCount(forKey: .unlimitedAfterAdCount)
     }
 }
 struct AdConfiguration: Decodable {
@@ -187,6 +206,14 @@ struct AdConfiguration: Decodable {
 }
 
 private extension KeyedDecodingContainer {
+    func decodeQuotaCount(forKey key: Key) throws -> Int? {
+        guard let value = try decodeMediaNumber(forKey: key) else { return nil }
+        guard value >= 0, value < Double(Int.max), value.rounded(.towardZero) == value else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Expected a nonnegative quota.")
+        }
+        return Int(value)
+    }
+
     // The ad service sends the interval as a JSON number or a numeric string.
     func decodeMediaNumber(forKey key: Key) throws -> Double? {
         guard contains(key) else { return nil }
@@ -271,19 +298,23 @@ extension ReleaseConfiguration {
 struct UserRights: Decodable {
     let rightExpireTime: ServiceID?
     var expiration: Date? {
-        guard let raw = rightExpireTime?.value else { return nil }
+        guard let raw = rightExpireTime?.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank else { return nil }
         if let number = Double(raw), number.isFinite {
             return Date(timeIntervalSince1970: number > 10_000_000_000 ? number / 1000 : number)
         }
-        let formatter = ISO8601DateFormatter()
-        if let value = formatter.date(from: raw) { return value }
-        formatter.formatOptions.insert(.withFractionalSeconds)
-        if let date = formatter.date(from: raw) { return date }
+        if raw.dropFirst(10).contains(where: { "Zz+-".contains($0) }) {
+            let formatter = ISO8601DateFormatter()
+            if let value = formatter.date(from: raw) { return value }
+            formatter.formatOptions.insert(.withFractionalSeconds)
+            return formatter.date(from: raw)
+        }
         let localFormat = DateFormatter()
         localFormat.locale = Locale(identifier: "en_US_POSIX")
         localFormat.timeZone = .current
-        localFormat.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return localFormat.date(from: raw)
+        // Both Flow spellings without an offset retain the existing local-time convention.
+        let wallClock = raw.replacingOccurrences(of: "T", with: " ")
+        localFormat.dateFormat = wallClock.contains(".") ? "yyyy-MM-dd HH:mm:ss.SSS" : "yyyy-MM-dd HH:mm:ss"
+        return localFormat.date(from: wallClock)
     }
 }
 struct CommerceConfiguration: Decodable {

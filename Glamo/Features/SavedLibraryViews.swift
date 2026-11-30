@@ -3,8 +3,13 @@ import Photos
 @preconcurrency import AVFoundation
 
 private struct LocalPlaybackPauseKey: EnvironmentKey { static let defaultValue: () -> Void = {} }
+private struct OwnedCloudPlaybackKey: EnvironmentKey { static let defaultValue = false }
 private struct SharedPreviewOwnerKey: EnvironmentKey { static let defaultValue: String? = nil }
 extension EnvironmentValues {
+    var ownedCloudPlayback: Bool {
+        get { self[OwnedCloudPlaybackKey.self] }
+        set { self[OwnedCloudPlaybackKey.self] = newValue }
+    }
     var pauseLocalPlayback: () -> Void {
         get { self[LocalPlaybackPauseKey.self] }
         set { self[LocalPlaybackPauseKey.self] = newValue }
@@ -16,18 +21,111 @@ extension EnvironmentValues {
 }
 
 extension CommerceStore {
-    func canPlaySharedPreview(owner: String?) -> Bool {
-        guard let owner else { return true }
-        return api.session?.userId.value == owner && hasVerifiedMembership
+    func canPlaySharedPreview(owner: String?, owned: Bool = false) -> Bool {
+        guard let owner else { return !owned }
+        return api.session?.userId.value == owner && (owned || hasVerifiedMembership)
     }
 }
 
-struct SharedCloudSavingNotice: View {
+@MainActor
+struct SharedCloudSaveButton: View {
+    let link: String
+    let owner: String
+    var overVideo = false
+    var showsLabel = false
+    var didSave: (CloudDriveNode) -> Void = { _ in }
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var ads: RewardedAds
+    @EnvironmentObject private var commerce: CommerceStore
+    @Environment(\.scenePhase) private var phase
+    @State private var request: UUID?
+    @State private var savedSnapshot: Lookup?
+    @State private var failure: String?
+    @State private var showFailure = false
+    private struct SaveKey: Hashable { let owner: String; let link: String }
+    private static var active = Set<SaveKey>()
+    private struct Lookup: Equatable {
+        let key: SaveKey
+        let revision: UInt
+    }
+
+    private var currentLookup: Lookup? {
+        guard api.session?.userId.value == owner else { return nil }
+        return Lookup(key: SaveKey(owner: owner, link: link), revision: api.cloudDriveRevision)
+    }
+
+    private var saved: Bool { savedSnapshot != nil && savedSnapshot == currentLookup }
+    private var title: String { saved ? "Saved to Ecloud" : "Save to Ecloud" }
+
     var body: some View {
-        LocalizedText("Cloud saving isn’t available yet.")
-            .driveFont(14, relativeTo: .subheadline)
-            .foregroundStyle(DriveStyle.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        Button(action: save) {
+            HStack(spacing: 6) {
+                if request != nil {
+                    ProgressView().controlSize(.small)
+                } else {
+                    AssetMask(name: saved ? "PlayerSaved" : "PlayerSave", tint: overVideo ? .white : DriveStyle.link)
+                        .frame(width: 19, height: 19)
+                }
+                if showsLabel { LocalizedText(title).driveFont(14, relativeTo: .subheadline, weight: .semibold) }
+            }
+            .padding(.horizontal, showsLabel ? 12 : 0)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .foregroundStyle(overVideo ? .white : DriveStyle.link)
+        .glamoGlass(in: Capsule(), interactive: true, mediaBackdrop: overVideo)
+        .disabled(request != nil || saved || api.session?.userId.value != owner)
+        .accessibilityLabel(LocalizedStringKey(title))
+        .fullScreenCover(isPresented: $showFailure) {
+            AccountDecisionDialog(title: "Save to Ecloud", message: failure ?? "", confirmTitle: "OK") { showFailure = false }
+        }
+        .task(id: currentLookup) {
+            guard let snapshot = currentLookup, request == nil else { return }
+            do {
+                let node = try await api.findCloudNode(link: snapshot.key.link, owner: ServiceID(snapshot.key.owner))
+                guard !Task.isCancelled, request == nil, currentLookup == snapshot else { return }
+                savedSnapshot = node == nil ? nil : snapshot
+            } catch {
+                // A failed status lookup does not establish ownership. An explicit
+                // save always checks again before submitting a mutation.
+            }
+        }
+        .onDisappear { request = nil; savedSnapshot = nil }
+    }
+
+    private func save() {
+        let key = SaveKey(owner: owner, link: link)
+        guard request == nil, api.session?.userId.value == owner, Self.active.insert(key).inserted else { return }
+        let token = UUID()
+        request = token
+        failure = nil
+        ads.preloadInterstitial(commerce: commerce)
+        Task { @MainActor in
+            defer {
+                Self.active.remove(key)
+                if request == token { request = nil }
+            }
+            do {
+                let existing = try await api.findCloudNode(link: link, owner: ServiceID(owner))
+                guard request == token, api.session?.userId.value == owner else { return }
+                let node: CloudDriveNode
+                if let existing {
+                    node = existing
+                } else {
+                    node = try await api.bindCloudLink(link, parentID: 0, owner: ServiceID(owner))
+                }
+                guard request == token, api.session?.userId.value == owner else { return }
+                savedSnapshot = currentLookup
+                if existing == nil, phase == .active { ads.presentInterstitialIfReady(commerce: commerce) }
+                didSave(node)
+            } catch is CancellationError { }
+            catch {
+                guard request == token, api.session?.userId.value == owner else { return }
+                failure = error.localizedDescription
+                showFailure = true
+            }
+        }
     }
 }
 
@@ -256,9 +354,6 @@ struct DriveRemoteVideoRows: View {
     let clips: [LessonClip]
     var viewingHistory = false
     var playbackQueue: [LessonClip]? = nil
-    var collection: DriveCollection? = nil
-    var nextPage = 1
-    var hasMore = false
     var searchContinuation: SearchPlaybackContinuation? = nil
     var fileListStyle = false
     var hasCard = true
@@ -267,13 +362,10 @@ struct DriveRemoteVideoRows: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
-    @EnvironmentObject private var ads: RewardedAds
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sharedPreviewOwner) private var sharedOwner
     @State private var playing: RemotePlaybackRequest?
-    @State private var playedFolderVideo = false
 
     private var canPlay: Bool { commerce.canPlaySharedPreview(owner: sharedOwner) }
 
@@ -283,20 +375,13 @@ struct DriveRemoteVideoRows: View {
             else { rowStack }
         }
         .foregroundStyle(DriveStyle.ink)
-        .fullScreenCover(item: $playing, onDismiss: returnFromPlayer) { request in
-            LinkedVideoView(search: searchContinuation?.query ?? "", initialClips: request.clips, selectedClipID: request.selectedID,
-                            initialCollection: collection, collectionNextPage: nextPage, collectionHasMore: hasMore,
-                            initialSearchPage: searchContinuation, onPlaybackStarted: {
-                                if collection != nil { playedFolderVideo = true }
-                            })
+        .fullScreenCover(item: $playing) { request in
+            LinkedVideoView(search: searchContinuation?.query ?? "", initialClips: request.clips,
+                            selectedClipID: request.selectedID, initialSearchPage: searchContinuation)
                 .environment(\.sharedPreviewOwner, sharedOwner)
-                .task {
-                    if collection != nil, scenePhase == .active { ads.preloadInterstitial(commerce: commerce) }
-                }
         }
         .onChange(of: api.session?.userId.value) { _, owner in
             if let sharedOwner, owner != sharedOwner {
-                playedFolderVideo = false
                 playing = nil
             }
         }
@@ -304,12 +389,6 @@ struct DriveRemoteVideoRows: View {
 
     private var rowStack: some View {
         LazyVStack(spacing: 0) { rows }
-    }
-
-    private func returnFromPlayer() {
-        defer { playedFolderVideo = false }
-        guard collection != nil, playedFolderVideo, scenePhase == .active, canPlay else { return }
-        ads.presentInterstitialIfReady(commerce: commerce)
     }
 
     private var rows: some View {
@@ -690,69 +769,190 @@ private struct DriveRemoteDownloadOption: View {
     }
 }
 
-struct DriveCollectionRows: View {
-    let collections: [DriveCollection]
-    var fileListStyle = false
-    var openFolder: ((DriveCollection) -> Void)? = nil
-    var hasCard = true
-    @Environment(\.sharedPreviewOwner) private var sharedOwner
+private struct SharedFlowResourceRow: View {
+    let item: DriveCollection
+    let owner: String
+    let openFolder: (CloudDriveNode?) -> Void
+    let openPreview: (CloudDriveNode?) -> Void
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
-    @State private var opened: DriveCollection?
-    @State private var playing: RemotePlaybackRequest?
+    @State private var check: UUID?
+    @State private var hint: String?
 
-    private var canPlay: Bool { commerce.canPlaySharedPreview(owner: sharedOwner) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                if item.isFolder {
+                    DriveRemoteFolderRow(folder: item) {
+                        guard api.session?.userId.value == owner, check == nil else { return }
+                        if item.externalLinks != nil { check = UUID() } else { openFolder(nil) }
+                    }
+                } else if let clip = item.clip {
+                    DriveRemoteVideoRow(clip: clip, play: preview)
+                } else {
+                    CloudResourceFileRow(item: item, action: preview)
+                }
+                if check != nil {
+                    ProgressView().controlSize(.small)
+                        .frame(width: 44, height: 44).padding(.trailing, 8)
+                        .accessibilityLabel("Loading…")
+                } else if let link = item.externalLinks {
+                    SharedCloudSaveButton(link: link, owner: owner) { _ in hint = nil }
+                        .padding(.trailing, 8)
+                }
+            }
+            if let hint {
+                LocalizedText(hint).driveFont(13, relativeTo: .caption)
+                    .foregroundStyle(DriveStyle.secondary)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+        }
+        .task(id: check) {
+            guard let token = check, let link = item.externalLinks else { return }
+            defer { if check == token { check = nil } }
+            do {
+                let node = try await api.findCloudNode(link: link, owner: ServiceID(owner))
+                guard !Task.isCancelled, check == token, api.session?.userId.value == owner else { return }
+                if item.isFolder { openFolder(node) }
+                else if let node { openPreview(node) }
+                else { hint = "Save this file to Ecloud to preview it." }
+            } catch is CancellationError { }
+            catch {
+                guard !Task.isCancelled, check == token, api.session?.userId.value == owner else { return }
+                if item.isFolder { openFolder(nil) }
+                else { hint = error.localizedDescription }
+            }
+        }
+        .onDisappear { check = nil }
+    }
+
+    private func preview() {
+        guard api.session?.userId.value == owner, check == nil else { return }
+        hint = nil
+        if item.mediaKind == nil, item.fileURL != nil {
+            hint = "Preview unavailable for this file."
+            return
+        }
+        if commerce.hasVerifiedMembership { openPreview(nil) }
+        else if item.externalLinks != nil { check = UUID() }
+        else { hint = "Preview unavailable for this file." }
+    }
+}
+
+struct DriveCollectionRows: View {
+    let collections: [DriveCollection]
+    var openFolder: ((DriveCollection) -> Void)? = nil
+    var hasCard = true
+    var parent: DriveCollection? = nil
+    var nextPage = 1
+    var hasMore = false
+    @Environment(\.sharedPreviewOwner) private var sharedOwner
+    @EnvironmentObject private var api: APIClient
+    var body: some View {
+        if let owner = sharedOwner ?? api.session?.userId.value, api.session?.userId.value == owner {
+            SharedDriveList(collections: collections, owner: owner, openFolder: openFolder, hasCard: hasCard,
+                            parent: parent, nextPage: nextPage, hasMore: hasMore)
+                .environment(\.sharedPreviewOwner, owner)
+                .id(owner)
+        } else { ConnectionPanel() }
+    }
+}
+
+private struct SharedDriveList: View {
+    let collections: [DriveCollection]
+    let owner: String
+    let openFolder: ((DriveCollection) -> Void)?
+    let hasCard: Bool
+    let parent: DriveCollection?
+    let nextPage: Int
+    let hasMore: Bool
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var ads: RewardedAds
+    @EnvironmentObject private var commerce: CommerceStore
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var opened: DriveCollection?
+    @State private var savedFolder: CloudDriveNode?
+    @State private var playing: SharedPlayback?
+    @State private var preview: SharedPreview?
+    @State private var playedFolderVideo = false
+
+    private struct SharedPreview: Identifiable {
+        let item: DriveCollection
+        let owner: String
+        let owned: Bool
+        var id: String { item.id }
+    }
+
+    private struct SharedPlayback: Identifiable {
+        let id = UUID()
+        let owner: String
+        let clips: [LessonClip]
+        let selected: String
+        let owned: Bool
+    }
 
     var body: some View {
         Group {
             if hasCard { rows.driveGlassCard() }
             else { rows }
         }
-        .foregroundStyle(DriveStyle.ink)
         .fullScreenCover(item: $opened) {
-            DriveCollectionBrowser(initial: $0).environment(\.sharedPreviewOwner, sharedOwner)
+            DriveCollectionBrowser(initial: $0).environment(\.sharedPreviewOwner, owner)
         }
-        .fullScreenCover(item: $playing) {
-            LinkedVideoView(search: "", initialClips: $0.clips, selectedClipID: $0.selectedID)
-                .environment(\.sharedPreviewOwner, sharedOwner)
+        .fullScreenCover(item: $savedFolder) { folder in
+            CloudFolderPage(node: folder, owner: ServiceID(owner))
         }
+        .fullScreenCover(item: $preview, onDismiss: { returnedToFolder() }) { request in
+            CloudResourcePreview(item: request.item, owner: request.owner, owned: request.owned,
+                                 onPlaybackStarted: { if parent != nil { playedFolderVideo = true } })
+                .task {
+                    if parent != nil, scenePhase == .active { ads.preloadInterstitial(commerce: commerce) }
+                }
+        }
+        .fullScreenCover(item: $playing, onDismiss: { returnedToFolder() }) { request in
+            LinkedVideoView(search: "", initialClips: request.clips, selectedClipID: request.selected,
+                            initialCollection: request.owned ? nil : parent,
+                            collectionNextPage: nextPage, collectionHasMore: !request.owned && hasMore,
+                            onPlaybackStarted: { if parent != nil { playedFolderVideo = true } })
+                .environment(\.sharedPreviewOwner, request.owner)
+                .environment(\.ownedCloudPlayback, request.owned)
+                .task {
+                    if parent != nil, scenePhase == .active { ads.preloadInterstitial(commerce: commerce) }
+                }
+        }
+    }
+
+    private func returnedToFolder() {
+        defer { playedFolderVideo = false }
+        guard playedFolderVideo, api.session?.userId.value == owner, scenePhase == .active else { return }
+        ads.presentInterstitialIfReady(commerce: commerce)
     }
 
     private var rows: some View {
-        VStack(spacing: 0) {
-            ForEach(collections) { collection in
-                if collection.id != collections.first?.id {
-                    DriveRowSeparator()
-                }
-                if fileListStyle || sharedOwner != nil, collection.isFolder {
-                    DriveRemoteFolderRow(folder: collection) { open(collection) }
-                } else if fileListStyle || sharedOwner != nil, let clip = collection.clip {
-                    DriveRemoteVideoRow(clip: clip, play: canPlay ? { open(collection) } : nil)
-                } else {
-                    Button { open(collection) } label: {
-                        HStack(spacing: 12) {
-                            if collection.isFolder {
-                                DriveRemoteFolderCover(url: collection.coverURL)
-                            } else {
-                                Glyph(symbol: .play, size: 26, tint: DriveStyle.accent)
-                            }
-                            Text(verbatim: collection.title).font(.glam(.subheadline, weight: .medium))
-                                .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                            Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary).rotationEffect(.degrees(180))
-                        }.multilineTextAlignment(.leading).padding(14).frame(minHeight: 60).contentShape(Rectangle())
-                    }.buttonStyle(PressStyle())
+        LazyVStack(spacing: 0) {
+            ForEach(collections) { item in
+                if item.id != collections.first?.id { DriveRowSeparator() }
+                SharedFlowResourceRow(item: item, owner: owner, openFolder: { saved in
+                    if let saved { savedFolder = saved }
+                    else if let openFolder { openFolder(item) } else { opened = item }
+                }) { ownedNode in
+                    guard api.session?.userId.value == owner else { return }
+                    if var clip = item.clip {
+                        if let ownedNode, let url = ownedNode.playbackURL {
+                            clip = LessonClip(id: clip.id, title: ownedNode.name, playbackURL: url, coverURL: clip.coverURL,
+                                              shortLink: item.externalLinks, channel: clip.channel,
+                                              duration: clip.duration, byteCount: clip.byteCount)
+                        }
+                        let queue = ownedNode == nil ? collections.compactMap(\.clip) : [clip]
+                        playedFolderVideo = false
+                        playing = SharedPlayback(owner: owner, clips: queue, selected: clip.id, owned: ownedNode != nil)
+                    } else {
+                        playedFolderVideo = false
+                        preview = SharedPreview(item: item, owner: owner, owned: ownedNode != nil)
+                    }
                 }
             }
         }
-    }
-
-    private func open(_ collection: DriveCollection) {
-        if let sharedOwner, api.session?.userId.value != sharedOwner { return }
-        if let clip = collection.clip {
-            guard canPlay else { return }
-            playing = .init(clips: [clip], selectedID: clip.id)
-        } else if let openFolder { openFolder(collection) }
-        else { opened = collection }
     }
 }
 
@@ -806,15 +1006,8 @@ struct IncomingSharedResourceView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         if api.session == nil { ConnectionPanel() }
                         else if let resource, let resourceOwner, resourceOwner == api.session?.userId.value {
-                            SharedCloudSavingNotice()
-                            Group {
-                                if let clip = resource.clip {
-                                    DriveRemoteVideoRows(clips: [clip], fileListStyle: true)
-                                } else {
-                                    DriveCollectionRows(collections: [resource], fileListStyle: true)
-                                }
-                            }
-                            .environment(\.sharedPreviewOwner, resourceOwner)
+                            DriveCollectionRows(collections: [resource])
+                                .environment(\.sharedPreviewOwner, resourceOwner)
                         } else if let error {
                             ErrorNote(message: error)
                             ActionButton(title: "Try again") { retry = UUID() }
@@ -835,7 +1028,7 @@ struct IncomingSharedResourceView: View {
             guard let owner = api.session?.userId.value, owner != resourceOwner || resource == nil else { return }
             error = nil
             do {
-                let item = try await api.sharedResource(link: link)
+                let item = try await api.sharedResource(link: link, owner: ServiceID(owner))
                 try Task.checkCancellation()
                 guard owner == api.session?.userId.value else { return }
                 resource = item
@@ -859,7 +1052,15 @@ private struct DriveCollectionContents: View {
     @EnvironmentObject private var api: APIClient
     @Environment(\.sharedPreviewOwner) private var sharedOwner
     @StateObject private var store = DriveCollectionStore()
+    @State private var savedFolder: CloudDriveNode?
+
     var body: some View {
+        if let savedFolder, let sharedOwner {
+            CloudFolderPage(node: savedFolder, owner: ServiceID(sharedOwner))
+        } else { sharedContents }
+    }
+
+    private var sharedContents: some View {
         GeometryReader { container in
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -882,22 +1083,13 @@ private struct DriveCollectionContents: View {
                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        if sharedOwner != nil { SharedCloudSavingNotice() }
-                        let folders = store.items.filter(\.isFolder)
-                        let clips = store.items.compactMap(\.clip)
-                        if !folders.isEmpty || !clips.isEmpty {
-                            VStack(spacing: 0) {
-                                if !folders.isEmpty {
-                                    DriveCollectionRows(collections: folders, fileListStyle: true,
-                                                        openFolder: openFolder, hasCard: false)
-                                }
-                                if !clips.isEmpty {
-                                    if !folders.isEmpty { DriveRowSeparator() }
-                                    DriveRemoteVideoRows(clips: clips, collection: collection, nextPage: store.page,
-                                                         hasMore: store.hasMore, fileListStyle: true, hasCard: false)
-                                }
-                            }
-                            .driveGlassCard()
+                        if let owner = sharedOwner, let link = collection.externalLinks {
+                            SharedCloudSaveButton(link: link, owner: owner, showsLabel: true) { savedFolder = $0 }
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                        if !store.items.isEmpty {
+                            DriveCollectionRows(collections: store.items, openFolder: openFolder,
+                                                parent: collection, nextPage: store.page, hasMore: store.hasMore)
                         }
                         if store.loading { AccountLoadingIndicator(title: "Loading videos…").frame(maxWidth: .infinity) }
                         if let error = store.error {

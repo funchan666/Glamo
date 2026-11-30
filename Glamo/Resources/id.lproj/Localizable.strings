@@ -714,15 +714,12 @@
 "Up to 10 TB of cloud storage" = "Penyimpanan cloud hingga 10 TB";
 "Ad-free" = "Bebas iklan";
 "Preview unsaved shared photos and videos" = "Pratinjau foto dan video yang dibagikan sebelum disimpan";
-"Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "Penyimpanan cloud dan pratinjau file yang dibagikan sebelum disimpan akan tersedia saat layanan cloud diluncurkan.";
-"Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "Plus menghapus iklan. Saat layanan cloud diluncurkan, kamu akan mendapat penyimpanan hingga 10 TB dan bisa melihat foto serta video yang dibagikan sebelum menyimpannya.";
 
 // Cloud transfers.
 "Upload to Ecloud" = "Unggah ke Ecloud";
 "Uploading to Ecloud…" = "Mengunggah ke Ecloud…";
 "Uploaded to Ecloud" = "Diunggah ke Ecloud";
 "Couldn’t upload to Ecloud" = "Gagal mengunggah ke Ecloud";
-"Cloud saving isn’t available yet." = "Fitur simpan ke cloud belum tersedia.";
 "Uploads" = "Unggahan";
 "No uploads yet" = "Belum ada unggahan";
 "Upload a video from the file options." = "Unggah video dari opsi file.";
@@ -730,3 +727,28 @@
 "Choose a nonempty video file that fits the upload limit." = "Pilih file video yang tidak kosong dan ukurannya tidak melebihi batas unggahan.";
 "This file changed during upload. Please try again." = "File ini berubah saat diunggah. Coba lagi.";
 "Ecloud returned invalid upload details. Please try again." = "Data unggahan dari Ecloud tidak valid. Coba lagi.";
+
+// Cloud files and previews.
+"Cloud drive" = "Drive cloud";
+"Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "Hapus folder ini beserta seluruh isinya dari drive cloud kamu? File asli yang dibagikan akan tetap tersedia.";
+"Remove this file from your cloud drive? The shared original will stay available." = "Hapus file ini dari drive cloud kamu? File asli yang dibagikan akan tetap tersedia.";
+"Use original name" = "Pulihkan nama asli";
+"Preview unavailable for this file." = "Pratinjau tidak tersedia untuk file ini.";
+"Save files here from a shared link." = "Simpan file dari tautan yang dibagikan di sini.";
+"Download file" = "Unduh file";
+"Save to Ecloud" = "Simpan ke Ecloud";
+"Saved to Ecloud" = "Tersimpan di Ecloud";
+"Save this file to Ecloud to preview it." = "Simpan file ini ke Ecloud untuk melihat pratinjaunya.";
+"Couldn’t load image" = "Gagal memuat gambar";
+"No download address is available for this file." = "Tautan unduhan untuk file ini tidak tersedia.";
+"This file is no longer in your cloud drive." = "File ini sudah tidak ada di drive cloud kamu.";
+"Free plan · %@ GB" = "Paket gratis · %@ GB";
+"10 TB of cloud storage is coming soon." = "Penyimpanan cloud 10 TB akan segera tersedia.";
+"Plus removes ads and lets you preview shared photos and videos before saving them." = "Dengan Plus, kamu bisa menggunakan aplikasi tanpa iklan dan melihat pratinjau foto serta video yang dibagikan sebelum menyimpannya.";
+
+// Ecloud service messages.
+"目标父节点不是当前用户的文件夹" = "Folder ini tidak bisa digunakan sebagai tujuan.";
+"Flow 资源不存在或短链不匹配" = "Tautan ini tidak mengarah ke file atau folder yang tersedia.";
+"Ecloud 节点不存在" = "Item ini sudah tidak tersedia di drive cloud kamu.";
+"资源正在同步，请稍后再试" = "Item ini sedang disinkronkan. Coba lagi sebentar.";
+"该目录正在初始化，请稍后重试" = "Folder ini sedang disiapkan. Coba lagi sebentar.";

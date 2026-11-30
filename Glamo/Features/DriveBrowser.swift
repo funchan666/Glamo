@@ -36,6 +36,9 @@ struct DriveBrowser: View {
     @State private var showPhotoPicker = false
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showNewFolder = false
+    @State private var showsCloudFiles = true
+    @State private var creatingCloudFolder = false
+    @State private var cloudRefresh = 0
     @State private var options: DriveItem?
     @State private var showingDeviceSpace = false
     @State private var usesVideoGrid = true
@@ -188,8 +191,19 @@ struct DriveBrowser: View {
                         if needsSearchConnection, api.session == nil { ConnectionPanel() }
                         importStatus
                         if !searchTerm.isEmpty {
-                            if hasItems { itemList(folders: folders, movies: movies) }
-                            else {
+                            let cloudSearch = !searchTerm.contains("://") && api.session != nil
+                            if cloudSearch, let owner = api.session?.userId {
+                                LocalizedText("Cloud drive").driveFont(17, relativeTo: .headline, weight: .semibold)
+                                CloudDriveListing(owner: owner, parentID: nil, keyword: searchTerm,
+                                                  showsEmptyState: !hasItems)
+                                    .id(CloudDriveSearchScope(owner: owner, text: searchTerm))
+                            }
+                            if hasItems {
+                                if cloudSearch {
+                                    LocalizedText("On this device").driveFont(17, relativeTo: .headline, weight: .semibold)
+                                }
+                                itemList(folders: folders, movies: movies)
+                            } else if !cloudSearch {
                                 noSearchResults(in: contentSpace.size)
                                     .frame(minHeight: max(0, contentSpace.size.height - 36))
                             }
@@ -248,8 +262,17 @@ struct DriveBrowser: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    if folder == nil { storageSelector }
                     importStatus
-                    if hasItems {
+                    if folder == nil && showsCloudFiles {
+                        if let owner = api.session?.userId {
+                            CloudDriveListing(owner: owner, parentID: 0, refresh: cloudRefresh, canUseGrid: canUseGrid)
+                                .id(owner)
+                                .driveDialog(isPresented: $creatingCloudFolder) {
+                                    CloudDriveEditor(owner: owner, parentID: 0, node: nil)
+                                }
+                        } else { ConnectionPanel() }
+                    } else if hasItems {
                         fileListToolbar(canUseGrid: canUseGrid, videos: videos).padding(.top, 4)
                         if prefersGrid && canUseGrid {
                             if !folders.isEmpty { folderShelf(folders, tile: true) }
@@ -278,12 +301,40 @@ struct DriveBrowser: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .refreshable {
+                cloudRefresh &+= 1
                 if api.session != nil {
                     await commerce.refresh()
                     if let release = commerce.release { await library.refreshPackageCollections(release.lcList?.us ?? [], api: api) }
                 }
             }
         }
+    }
+
+    private var storageSelector: some View {
+        HStack(spacing: 4) {
+            storageButton("Cloud drive", cloud: true)
+            storageButton("On this device", cloud: false)
+        }
+        .padding(3)
+        .glamoGlass(in: RoundedRectangle(cornerRadius: 19))
+        .padding(.bottom, 4)
+    }
+
+    private func storageButton(_ title: String, cloud: Bool) -> some View {
+        let selected = showsCloudFiles == cloud
+        return Button { showsCloudFiles = cloud } label: {
+            LocalizedText(title)
+                .driveFont(15, relativeTo: .subheadline, weight: selected ? .semibold : .regular)
+                .foregroundStyle(selected ? DriveStyle.link : DriveStyle.secondary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 6).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? DriveStyle.accent.opacity(0.12) : .clear,
+                            in: RoundedRectangle(cornerRadius: 16))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func filesFolderHeader(_ folder: VideoFolder) -> some View {
@@ -326,7 +377,7 @@ struct DriveBrowser: View {
             }
             if !collections.isEmpty {
                 if !localItems.isEmpty || !savedItems.isEmpty { DriveRowSeparator() }
-                DriveCollectionRows(collections: collections, fileListStyle: true, hasCard: false)
+                DriveCollectionRows(collections: collections, hasCard: false)
             }
         }
         .driveGlassCard()
@@ -475,7 +526,8 @@ struct DriveBrowser: View {
 
     private var importSources: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SheetHeading(title: "Import videos", inset: false) { choosingImportSource = false }
+            SheetHeading(title: addingInCloud ? "Add files" : "Import videos", inset: false) { choosingImportSource = false }
+            if addingInCloud { LocalizedText("On this device").driveFont(14, relativeTo: .subheadline) }
             importSourceButton(.files, title: "Import from Files", detail: "Select one or more videos.",
                                glyph: .driveFolder, tint: GlamoStyle.paper)
                 .accessibilityIdentifier("video.importFiles")
@@ -484,15 +536,21 @@ struct DriveBrowser: View {
                 .accessibilityIdentifier("video.importPhotos")
             if case .files = surface {
                 Divider().overlay(DriveStyle.separator)
+                if addingInCloud { LocalizedText("Cloud drive").driveFont(14, relativeTo: .subheadline) }
                 Button { chooseImportSource(.newFolder) } label: {
                     HStack(spacing: 12) {
                         Glyph(symbol: .driveAdd, size: 20, tint: DriveStyle.accent).frame(width: 42)
                         LocalizedText("New folder").driveFont(16, relativeTo: .subheadline)
                         Spacer(minLength: 0)
                     }.frame(minHeight: 48).contentShape(Rectangle())
-                }.buttonStyle(PressStyle())
+                }.buttonStyle(PressStyle()).disabled(addingInCloud && api.session == nil)
             }
         }.padding(16).foregroundStyle(DriveStyle.ink)
+    }
+
+    private var addingInCloud: Bool {
+        if case .files = surface { return showsCloudFiles && currentFolderID == nil }
+        return false
     }
 
     private func importSourceButton(_ source: ImportSource, title: String, detail: String,
@@ -531,9 +589,14 @@ struct DriveBrowser: View {
         let source = importSource
         importSource = nil
         switch source {
-        case .files: showImporter = true
-        case .photos: showPhotoPicker = true
-        case .newFolder: showNewFolder = true
+        case .files:
+            if addingInCloud { showsCloudFiles = false }
+            showImporter = true
+        case .photos:
+            if addingInCloud { showsCloudFiles = false }
+            showPhotoPicker = true
+        case .newFolder:
+            if addingInCloud { creatingCloudFolder = true } else { showNewFolder = true }
         case nil: break
         }
     }

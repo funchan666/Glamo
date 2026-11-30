@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import UniformTypeIdentifiers
 
 // Landing-page endpoints use numeric or string IDs and sizes. Keep that wire
 // representation separate from the persisted, user-owned library.
@@ -10,6 +11,7 @@ enum LandingValue: Decodable {
         if box.decodeNil() { self = .null }
         else if let value = try? box.decode(Bool.self) { self = .flag(value) }
         else if let value = try? box.decode(String.self) { self = .text(value) }
+        else if let value = try? box.decode(Int64.self) { self = .text(String(value)) }
         else if let value = try? box.decode(Double.self) { self = .number(value) }
         else if let value = try? box.decode([String: Self].self) { self = .object(value) }
         else { self = .array(try box.decode([Self].self)) }
@@ -21,7 +23,6 @@ enum LandingValue: Decodable {
         default: ""
         }
     }
-    var number: Double { Double(text) ?? 0 }
     var object: [String: Self] { if case .object(let value) = self { return value }; return [:] }
     var flag: Bool? { if case .flag(let value) = self { return value }; return nil }
 }
@@ -34,6 +35,15 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     let clip: LessonClip?
     var sort: String = "1"
     var addedAt: Date? = nil
+    var externalLinks: String?
+    enum MediaKind: String, Codable { case image, video }
+    var mediaKind: MediaKind?
+    var previewImageURL: URL?
+    var fileURL: URL?
+    var byteCount: Int64?
+
+    var isImage: Bool { mediaKind == .image }
+
     static func linkID(_ input: String) -> String {
         var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if let range = value.range(of: #"\]\([^)]+\)"#, options: .regularExpression) {
@@ -67,24 +77,76 @@ struct LandingResource: Decodable {
         guard !id.isEmpty else { return nil }
         let name = disk["name"]?.text.nilIfBlank ?? fields["folderName"]?.text.nilIfBlank
             ?? extra["channelName"]?.text.nilIfBlank ?? L10n.text("Untitled clip")
-        let cover = folder
-            ? (WebAddress.media(fields["shortCover"]?.text) ?? WebAddress.media(disk["shortCover"]?.text))
-            : WebAddress.media(disk["coverImage"]?.text)
+        let cover = WebAddress.media(disk["coverImage"]?.text)
+            ?? WebAddress.media(fields["shortCover"]?.text) ?? WebAddress.media(disk["shortCover"]?.text)
+            ?? WebAddress.media(fields["cover"]?.text)
+        let sourceLink = link.nilIfBlank ?? requestedID?.nilIfBlank
+        let file = WebAddress.media(disk["fileUrl"]?.text)
+        let original = WebAddress.media(disk["originUrl"]?.text)
+        let stream = WebAddress.media(disk["m3u8Url"]?.text)
+        let preview = WebAddress.media(disk["previewUrl"]?.text)
+        let bytes = disk["fileSize"].flatMap { Int64($0.text) }.flatMap { $0 >= 0 ? $0 : nil }
+        let kind = Self.mediaKind(mime: disk["mimeType"]?.text, name: name, file: file ?? original,
+                                  stream: stream, preview: preview)
         var clip: LessonClip?
-        if !folder {
-            let originalURL = WebAddress.media(disk["originUrl"]?.text)
-            guard let source = WebAddress.media(disk["fileUrl"]?.text)
-                ?? WebAddress.media(disk["m3u8Url"]?.text) ?? originalURL else { return nil }
-            let bytes = disk["fileSize"].flatMap { Int64($0.text) }
+        if !folder, kind == .video, let source = stream ?? file ?? original {
             clip = LessonClip(id: id, title: name, playbackURL: source, coverURL: cover,
-                              shortLink: link.nilIfBlank ?? id, channel: extra["externalLinks"]?.text ?? "",
-                              duration: disk["length"]?.number, originalURL: originalURL,
-                              byteCount: bytes.flatMap { $0 > 0 ? $0 : nil })
+                              shortLink: sourceLink, channel: extra["externalLinks"]?.text ?? "",
+                              duration: Self.duration(disk["length"]?.text), originalURL: original ?? file,
+                              byteCount: bytes)
         }
-        let stamp = disk["createTime"]?.number ?? 0
         return DriveCollection(id: id, title: name, coverURL: cover, isFolder: folder, clip: clip,
                                sort: inheritedSort ?? extra["sortOrder"]?.text.nilIfBlank ?? "1",
-                               addedAt: stamp > 0 ? Date(timeIntervalSince1970: stamp / 1000) : nil)
+                               addedAt: Self.creationDate(disk["createTime"]?.text),
+                               externalLinks: sourceLink, mediaKind: kind,
+                               previewImageURL: kind == .image ? preview ?? file ?? original : nil,
+                               fileURL: [file, original].compactMap { $0 }.first { $0.pathExtension.lowercased() != "m3u8" },
+                               byteCount: bytes)
+    }
+
+    private static func mediaKind(mime: String?, name: String, file: URL?, stream: URL?, preview: URL?) -> DriveCollection.MediaKind? {
+        let mime = mime?.lowercased().components(separatedBy: ";").first ?? ""
+        if mime.hasPrefix("image/") { return .image }
+        if mime.hasPrefix("video/") || mime.contains("mpegurl") { return .video }
+        guard mime.isEmpty || mime == "application/octet-stream" else { return nil }
+        if stream != nil { return .video }
+        // An image preview of a PDF or movie doesn't change the file's media type.
+        for ext in [(name as NSString).pathExtension, file?.pathExtension, preview?.pathExtension] {
+            guard let ext = ext?.nilIfBlank, let type = UTType(filenameExtension: ext), !type.isDynamic else { continue }
+            if type.conforms(to: .image) { return .image }
+            if type.conforms(to: .movie) { return .video }
+            return nil
+        }
+        return nil
+    }
+
+    private static func duration(_ value: String?) -> Double? {
+        guard let value else { return nil }
+        let parts = value.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count) else { return nil }
+        var seconds = 0.0
+        for (index, part) in parts.enumerated() {
+            guard let amount = Double(part), amount.isFinite, amount >= 0,
+                  index == 0 || amount < 60 else { return nil }
+            seconds = seconds * 60 + amount
+        }
+        return seconds.isFinite && seconds > 0 ? seconds : nil
+    }
+
+    private static func creationDate(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        if let value = Double(raw), value.isFinite, value > 0 {
+            return Date(timeIntervalSince1970: value > 10_000_000_000 ? value / 1000 : value)
+        }
+        let iso = ISO8601DateFormatter()
+        if let date = iso.date(from: raw) { return date }
+        iso.formatOptions.insert(.withFractionalSeconds)
+        if let date = iso.date(from: raw) { return date }
+        // Flow also sends wall-clock strings with no time-zone suffix.
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return formatter.date(from: raw)
     }
 }
 

@@ -31,7 +31,7 @@ private final class FeedStore: ObservableObject {
     @Published private(set) var hasMore = true
     @Published var error: String?
     @Published private(set) var emptySearch: BrowserLessonSearch?
-    @Published private(set) var resolvedFolder: DriveCollection?
+    @Published private(set) var resolvedShare: DriveCollection?
     @Published private(set) var resolvedShareOwner: String?
     private var feedID: String?
     private var cursor: String?
@@ -68,36 +68,25 @@ private final class FeedStore: ObservableObject {
         guard refresh || !loading, let owner = api.session?.userId.value else { return }
         let request = UUID()
         resultsRequest = request
-        let inputURL = URL(string: search.trimmingCharacters(in: .whitespacesAndNewlines))
-        let explicitShare = inputURL.flatMap { url in
-            url.scheme?.lowercased() == "glamo" ? DriveCollection.incomingLinkID(url) : nil
-        }
-        if refresh, explicitShare != nil {
-            resetSearch(search)
-        } else {
+        guard refresh, let link = sharedLinkID(search) else {
             await load(api: api, search: refresh ? search : nil, allowsNewRounds: false)
+            return
         }
-        guard refresh, resultsRequest == request, !Task.isCancelled, api.session?.userId.value == owner,
-              entries.isEmpty, let link = explicitShare ?? sharedLinkID(search) else { return }
+
+        resetSearch(search)
         let token = generation
         loading = true
+        hasMore = false
         defer { if generation == token { loading = false } }
         do {
-            let resource = try await api.sharedResource(link: link)
+            let resource = try await api.sharedResource(link: link, owner: ServiceID(owner))
             try Task.checkCancellation()
             guard generation == token, resultsRequest == request, api.session?.userId.value == owner else { return }
-            if resource.isFolder {
-                resolvedFolder = resource
-                hasMore = false
-            } else if let clip = resource.clip {
-                install([clip])
-            }
             resolvedShareOwner = owner
-            emptySearch = nil
-            error = nil
+            resolvedShare = resource
         } catch is CancellationError { }
         catch {
-            if explicitShare != nil, generation == token, resultsRequest == request, api.session?.userId.value == owner {
+            if generation == token, resultsRequest == request, api.session?.userId.value == owner {
                 self.error = error.localizedDescription
             }
         }
@@ -106,7 +95,10 @@ private final class FeedStore: ObservableObject {
     private func sharedLinkID(_ search: String) -> String? {
         let input = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: input), let id = DriveCollection.incomingLinkID(url) { return id }
-        if WebAddress.media(input) != nil { return DriveCollection.linkID(input).nilIfBlank }
+        if let url = WebAddress.media(input) {
+            if ["mp4", "mov", "m4v", "m3u8"].contains(url.pathExtension.lowercased()) { return nil }
+            return url.path.split(separator: "/").last.map(String.init)
+        }
         if input.range(of: #"^[A-Za-z0-9]{6}$"#, options: .regularExpression) != nil { return input }
         return nil
     }
@@ -216,7 +208,7 @@ private final class FeedStore: ObservableObject {
         entries = []; feedID = nil; cursor = nil; hasMore = true; loading = false
         query = search; requestQuery = search; roundVideoIDs = []
         emptySearch = nil
-        resolvedFolder = nil
+        resolvedShare = nil
         resolvedShareOwner = nil
         error = nil
     }
@@ -248,14 +240,13 @@ struct VideoSearchResultsView: View {
                                 ConnectionPanel()
                             } else if let shareOwner = results.resolvedShareOwner, shareOwner != api.session?.userId.value {
                                 AccountLoadingIndicator(title: "Opening link…").frame(maxWidth: .infinity)
-                            } else if results.entries.isEmpty, results.resolvedFolder == nil {
+                            } else if results.entries.isEmpty, results.resolvedShare == nil {
                                 emptyResults(in: contentSpace.size)
                                     .frame(minHeight: max(0, contentSpace.size.height - 36))
                             } else {
-                                if results.resolvedShareOwner != nil { SharedCloudSavingNotice() }
                                 Group {
-                                    if let folder = results.resolvedFolder {
-                                        DriveCollectionRows(collections: [folder], fileListStyle: true)
+                                    if let resource = results.resolvedShare {
+                                        DriveCollectionRows(collections: [resource])
                                     }
                                     if !results.entries.isEmpty {
                                         DriveRemoteVideoRows(clips: results.entries.map(\.clip),
@@ -297,10 +288,11 @@ struct VideoSearchResultsView: View {
             recordedResult = true
             onSearchResult(search, clip)
         }
-        .onChange(of: results.resolvedFolder) { _, folder in
-            guard !recordedResult, let folder else { return }
+        .onChange(of: results.resolvedShare) { _, resource in
+            guard !recordedResult, let resource else { return }
             recordedResult = true
-            library.record(link: search, title: folder.title)
+            if let clip = resource.clip { onSearchResult(search, clip) }
+            else { library.record(link: search, title: resource.title) }
         }
         .onDisappear { results.invalidatePendingLoad() }
         .fullScreenCover(item: $browserSearch) { PolicyBrowser(document: $0, webSearch: true) }
@@ -320,7 +312,7 @@ struct VideoSearchResultsView: View {
                 .accessibilityElement(children: .combine)
                 IconButton(symbol: .close, label: "Close", tint: DriveStyle.ink, glass: true) { dismiss() }
             }
-            if !results.entries.isEmpty || results.resolvedFolder != nil {
+            if !results.entries.isEmpty || results.resolvedShare != nil {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { resultTitle.fixedSize(); Spacer(minLength: 0); resultCount.fixedSize() }
                     VStack(alignment: .leading, spacing: 4) { resultTitle; resultCount }
@@ -335,7 +327,7 @@ struct VideoSearchResultsView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
     private var resultCount: some View {
-        let count = results.entries.count + (results.resolvedFolder == nil ? 0 : 1)
+        let count = results.entries.count + (results.resolvedShare == nil ? 0 : 1)
         return LocalizedText(count == 1 ? "%@ item" : "%@ items", count.formatted(.number.locale(locale)))
             .font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary).monospacedDigit()
     }
@@ -374,6 +366,7 @@ struct LinkedVideoView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.pauseLocalPlayback) private var pauseLocalPlayback
     @Environment(\.sharedPreviewOwner) private var sharedOwner
+    @Environment(\.ownedCloudPlayback) private var ownedCloudPlayback
     private let morePageID = "recommendation-tail"
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
@@ -390,15 +383,22 @@ struct LinkedVideoView: View {
     var initialSearchPage: SearchPlaybackContinuation? = nil
     var onSearchResult: (String, LessonClip) -> Void = { _, _ in }
     var onPlaybackStarted: () -> Void = {}
+    var authorizeCloudClip: (@MainActor (LessonClip) async throws -> LessonClip)? = nil
     @State private var visible = false
     @State private var loadedFeedOwner: String?
     @State private var watchOptionsPresented = false
     @State private var nestedPresentationActive = false
     @State private var activeID: String?
+    @State private var authorizedEntry: PlaybackQueueEntry?
+    @State private var authorizationError: String?
+    @State private var authorizationAttempt = 0
     @State private var recordedQuery: String?
     @State private var openedBrowserSearchID: UUID?
     @State private var browserSearch: PolicyDocument?
-    private var canPlay: Bool { commerce.canPlaySharedPreview(owner: sharedOwner) }
+    private var canPlay: Bool {
+        (!ownedCloudPlayback || initialClips != nil)
+            && commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback)
+    }
 
     var body: some View {
         let showingClips = canPlay && (initialClips != nil || api.session != nil) && !feed.entries.isEmpty
@@ -419,9 +419,10 @@ struct LinkedVideoView: View {
                         ScrollView(.vertical) {
                             LazyVStack(spacing: 0) {
                                 ForEach(feed.entries) { entry in
-                                    let clip = entry.clip
+                                    let clip = displayedClip(for: entry)
                                     Group {
-                                        if let playback = players.controllers[entry.id] {
+                                        if let playback = players.controllers[entry.id],
+                                           authorizeCloudClip == nil || (authorizedEntry?.id == entry.id && activeID == entry.id) {
                                             ClipPage(clip: clip, active: activeID == entry.id,
                                                      controlInsets: container.safeAreaInsets, playback: playback,
                                                      didStartPlaying: {
@@ -440,12 +441,7 @@ struct LinkedVideoView: View {
                                                          activeID = chosen
                                                      })
                                         } else {
-                                            PlayerPoster(url: clip.coverURL)
-                                                .overlay(alignment: .topLeading) {
-                                                    PlayerExitButton(action: exitPlayer)
-                                                        .padding(.horizontal, 16).padding(.top, 8)
-                                                        .padding(container.safeAreaInsets)
-                                                }
+                                            queuePoster(entry, safeInsets: container.safeAreaInsets)
                                         }
                                     }.frame(width: geometry.size.width, height: geometry.size.height).clipped().id(entry.id)
                                 }
@@ -468,7 +464,11 @@ struct LinkedVideoView: View {
                             }.scrollTargetLayout()
                         }.scrollTargetBehavior(.paging).scrollPosition(id: $activeID, anchor: .top).scrollIndicators(.hidden)
                             .onChange(of: activeID) { _, id in
-                                players.update(entries: feed.entries, selectedID: id)
+                                if authorizeCloudClip != nil, authorizedEntry?.id != id {
+                                    authorizedEntry = nil
+                                    authorizationError = nil
+                                }
+                                updatePlayerPool(selection: id)
                             }
                     }.ignoresSafeArea(.container, edges: .all)
                 }
@@ -491,15 +491,18 @@ struct LinkedVideoView: View {
                     players.resolveURL = { $0.playbackURL }
                     players.checkpoint = nil
                 }
-                players.update(entries: feed.entries, selectedID: activeID)
+                updatePlayerPool(selection: activeID)
+            }
+            .task(id: AuthorizationRequest(id: activeID, retry: authorizationAttempt, visible: visible)) {
+                await authorizeSelection()
             }
             .task(id: api.session?.userId.value) {
                 guard canPlay else { return }
                 if let initialClips {
                     guard feed.entries.isEmpty else { return }
                     feed.install(initialClips)
-                    if initialCollection != nil { feed.configureCollection(nextPage: collectionNextPage, hasMore: collectionHasMore) }
-                    if let initialSearchPage { feed.configureSearch(initialSearchPage) }
+                    if !ownedCloudPlayback, initialCollection != nil { feed.configureCollection(nextPage: collectionNextPage, hasMore: collectionHasMore) }
+                    if !ownedCloudPlayback, let initialSearchPage { feed.configureSearch(initialSearchPage) }
                     activeID = feed.entries.first(where: { $0.clip.id == selectedClipID })?.id ?? feed.entries.first?.id
                     return
                 }
@@ -524,7 +527,7 @@ struct LinkedVideoView: View {
                 if activeID == morePageID, entries.count > previous.count {
                     activeID = entries[previous.count].id
                 } else if !entries.contains(where: { $0.id == activeID }) { activeID = entries.first?.id }
-                players.update(entries: feed.entries, selectedID: activeID)
+                updatePlayerPool(selection: activeID)
                 if initialClips == nil, let first = entries.first?.clip, recordedQuery != feed.query {
                     recordedQuery = feed.query
                     onSearchResult(feed.query, first)
@@ -542,6 +545,7 @@ struct LinkedVideoView: View {
                     return
                 }
                 visible = false
+                authorizedEntry = nil
                 loadedFeedOwner = nil
                 feed.invalidatePendingLoad()
                 players.releaseAll()
@@ -559,6 +563,76 @@ struct LinkedVideoView: View {
                 if !allowed { exitPlayer() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in players.trimMemory() }
+    }
+
+    private func displayedClip(for entry: PlaybackQueueEntry) -> LessonClip {
+        if let authorizedEntry, authorizedEntry.id == entry.id { return authorizedEntry.clip }
+        return entry.clip
+    }
+
+    private func queuePoster(_ entry: PlaybackQueueEntry, safeInsets: EdgeInsets) -> some View {
+        PlayerPoster(url: entry.clip.coverURL)
+            .overlay {
+                if authorizeCloudClip != nil && activeID == entry.id {
+                    if let authorizationError {
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                LocalizedText(authorizationError)
+                                ActionButton(title: "Try again") { authorizationAttempt += 1 }
+                                if let next = nextClipAction(after: entry.id) {
+                                    ActionButton(title: "Next file", primary: false, action: next)
+                                }
+                            }
+                            .padding(16).frame(maxWidth: 340)
+                            .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 18))
+                            .frame(maxWidth: .infinity)
+                        }
+                        .scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center)
+                        .padding(.horizontal, 20).padding(.top, 58).padding(safeInsets)
+                    } else {
+                        ProgressView().tint(.white).accessibilityLabel("Loading…")
+                    }
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                PlayerExitButton(action: exitPlayer)
+                    .padding(.horizontal, 16).padding(.top, 8).padding(safeInsets)
+            }
+    }
+
+    private struct AuthorizationRequest: Equatable {
+        let id: String?
+        let retry: Int
+        let visible: Bool
+    }
+
+    private func updatePlayerPool(selection: String?) {
+        if authorizeCloudClip == nil {
+            players.update(entries: feed.entries, selectedID: selection)
+        } else if let authorizedEntry, authorizedEntry.id == selection {
+            // Passing only the verified selection prevents automatic media preloading for neighbours.
+            players.update(entries: [authorizedEntry], selectedID: selection)
+        } else {
+            players.releaseAll()
+        }
+    }
+
+    private func authorizeSelection() async {
+        guard let authorizeCloudClip else { return }
+        authorizedEntry = nil
+        authorizationError = nil
+        players.releaseAll()
+        guard visible, canPlay, let activeID, let entry = feed.entries.first(where: { $0.id == activeID }) else { return }
+        do {
+            let clip = try await authorizeCloudClip(entry.clip)
+            try Task.checkCancellation()
+            guard visible, canPlay, self.activeID == activeID else { return }
+            let verified = PlaybackQueueEntry(id: activeID, clip: clip)
+            authorizedEntry = verified
+            players.update(entries: [verified], selectedID: activeID)
+        } catch {
+            if !Task.isCancelled, visible, canPlay, self.activeID == activeID { authorizationError = error.localizedDescription }
+        }
     }
     @ViewBuilder private var feedStatus: some View {
         if loadedFeedOwner != api.session?.userId.value || feed.loading {
@@ -616,7 +690,7 @@ struct LinkedVideoView: View {
         }
     }
     private func loadMore() async {
-        guard canPlay else { return }
+        guard canPlay, !ownedCloudPlayback else { return }
         if let initialCollection { await feed.loadCollection(initialCollection, api: api) }
         else { await feed.load(api: api, allowsNewRounds: initialSearchPage == nil) }
     }
@@ -642,6 +716,7 @@ private struct PlayerPagingAccess: ViewModifier {
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.sharedPreviewOwner) private var sharedOwner
+    @Environment(\.ownedCloudPlayback) private var ownedCloudPlayback
     @State private var admittedID: String?
     @State private var requestedID: String?
     @State private var showingMembership = false
@@ -679,11 +754,11 @@ private struct PlayerPagingAccess: ViewModifier {
     }
     private func canWatch(_ id: String) -> Bool {
         guard let clip = entries.first(where: { $0.id == id })?.clip else { return false }
-        if sharedOwner != nil { return commerce.canPlaySharedPreview(owner: sharedOwner) }
+        if sharedOwner != nil { return commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback) }
         return !library.requiresWatchAllowance(clip) || quota.mayWatch(clip.id, premium: commerce.premium)
     }
     private func admit(_ id: String?) {
-        guard !watchOptionsPresented, let id, commerce.canPlaySharedPreview(owner: sharedOwner) else { return }
+        guard !watchOptionsPresented, let id, commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback) else { return }
         if let admittedID, !entries.contains(where: { $0.id == admittedID }) { self.admittedID = nil }
         let isTail = id == tailID
         if canWatch(id) || (isTail && !quota.canRequestReward(for: .watch, premium: commerce.premium)) {
@@ -771,6 +846,7 @@ private struct ClipPage: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.playbackGatePresented) private var pagingGate
     @Environment(\.sharedPreviewOwner) private var sharedOwner
+    @Environment(\.ownedCloudPlayback) private var ownedCloudPlayback
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     let clip: LessonClip
@@ -828,7 +904,7 @@ private struct ClipPage: View {
             }
             Color.clear.contentShape(Rectangle()).onTapGesture {
                 guard active, phase == .active, !ads.isPresenting,
-                      commerce.canPlaySharedPreview(owner: sharedOwner) else { return }
+                      commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback) else { return }
                 if allowed, firstFrameReady { playback.toggle() }
             }
             // Only the video backdrop owns this gesture; controls and the
@@ -868,7 +944,7 @@ private struct ClipPage: View {
                 }
             }
             .onChange(of: playback.isPlaying) { _, playing in
-                if playing, !commerce.canPlaySharedPreview(owner: sharedOwner) {
+                if playing, !commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback) {
                     playback.pause()
                     return
                 }
@@ -896,7 +972,7 @@ private struct ClipPage: View {
                 if presenting { interruptPlayback() } else { resumeIfNeeded() }
             }
             .onReceive(Timer.publish(every: 8, on: .main, in: .common).autoconnect()) { _ in
-                if !commerce.canPlaySharedPreview(owner: sharedOwner) { playback.pause(); return }
+                if !commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback) { playback.pause(); return }
                 if active, visible, playback.isPlaying { checkpoint() }
             }
             .onChange(of: playback.error) { _, error in
@@ -1018,6 +1094,8 @@ private struct ClipPage: View {
                 .accessibilityLabel("Playback options")
                 .accessibilityFocused($focusedAction, equals: .more)
                 .accessibilityIdentifier("player.options")
+            } else if let sharedOwner, !ownedCloudPlayback, let link = clip.shortLink?.nilIfBlank {
+                SharedCloudSaveButton(link: link, owner: sharedOwner, overVideo: true)
             } else {
                 Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
@@ -1252,7 +1330,7 @@ private struct ClipPage: View {
 
     private var canControlPlayback: Bool {
         active && visible && allowed && phase == .active && !ads.isPresenting &&
-            !pagingGate && !options && !editor && commerce.canPlaySharedPreview(owner: sharedOwner)
+            !pagingGate && !options && !editor && commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback)
     }
 
     private func openOptions(_ page: OptionsPage) {
@@ -1329,7 +1407,7 @@ private struct ClipPage: View {
     private func activate(reload: Bool = false) {
         guard active, visible, phase == .active, !ads.isPresenting, !pagingGate,
               !options, !editor, !fileManagement, !collectOptions else { return }
-        guard commerce.canPlaySharedPreview(owner: sharedOwner) else { playback.pause(); return }
+        guard commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback) else { playback.pause(); return }
         recorded = false
         accessChecked = true
         allowed = !requiresWatchAllowance || quota.mayWatch(clip.id, premium: commerce.premium)

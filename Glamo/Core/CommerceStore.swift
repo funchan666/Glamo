@@ -99,7 +99,7 @@ final class CommerceStore: NSObject, ObservableObject {
         rightsVerified = false
         let userID = api.session?.userId.value
         if ownerID != userID { expiration = nil; release = nil; releaseConfigurationError = nil; ownerID = userID }
-        quota.configure(userID: userID, policy: policy, remote: release?.quotaConfig)
+        quota.configure(userID: userID, policy: policy, remote: nil)
         guard userID != nil else { return }
         error = nil
         // Independent requests share the authenticated session, not each other's latency.
@@ -110,7 +110,6 @@ final class CommerceStore: NSObject, ObservableObject {
             guard refreshID == id, api.session?.userId.value == userID else { return }
             release = configuration
             releaseConfigurationError = nil
-            quota.configure(userID: userID, policy: policy, remote: configuration.quotaConfig)
         } catch {
             if refreshID == id, api.session?.userId.value == userID {
                 releaseConfigurationError = error.localizedDescription
@@ -330,7 +329,7 @@ final class CommerceStore: NSObject, ObservableObject {
                 "verificationData": failure.receipt, "purchaseID": record.orderID,
                 "status": failure.status, "transactionId": failure.transactionID
             ].merging(record.billing.verificationFields) { _, value in value }
-            _ = try await api.paymentRequest(path: "/app-api/flow/rights-order/buySuccess", body: body, owner: owner)
+            try await api.confirmPurchaseStatus(body: body, owner: owner)
             guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
             var next = records
             next[index].failure = nil
@@ -374,7 +373,7 @@ final class CommerceStore: NSObject, ObservableObject {
             let body: [String: Any] = ["verificationData": receipt.base64EncodedString(), "purchaseID": record.orderID,
                 "status": "purchased", "transactionId": transactionID]
                 .merging(record.billing.verificationFields) { _, value in value }
-            _ = try await api.paymentRequest(path: "/app-api/flow/rights-order/buySuccess", body: body, owner: owner)
+            try await api.confirmPurchaseStatus(body: body, owner: owner)
             var confirmed = records
             confirmed[index].confirmedIDs.insert(transactionID)
             try save(confirmed) // Keychain write and read-back must precede finishTransaction.

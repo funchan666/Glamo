@@ -87,6 +87,7 @@ extension APIClient {
                 "/video/saveOrUpdate", owner: owner, method: "POST", body: body
             )
             guard let id = result.id.value.nilIfBlank else { throw CloudVideoUploadError.confirmationUncertain }
+            try confirmCloudDriveChange(owner: owner)
             progress(1)
             return id
         } catch CloudVideoUploadError.recordRejected(let message) {

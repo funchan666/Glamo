@@ -22,6 +22,10 @@
 		6AF10A27CB2DD141266F1710 /* Glamo/Core/QuotaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E822DCE2A437F4FCB346A9 /* Glamo/Core/QuotaStore.swift */; };
 		79CDD73938BF2D09D9492954 /* Glamo/Core/APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B808EADBFC1086054EA47A /* Glamo/Core/APIClient.swift */; };
 		EC1200000000000000000001 /* Glamo/Core/CloudVideoUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1200000000000000000002 /* Glamo/Core/CloudVideoUpload.swift */; };
+		EC1210000000000000000041 /* Glamo/Features/CloudFileDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000042 /* Glamo/Features/CloudFileDownloadView.swift */; };
+		EC1210000000000000000031 /* Glamo/Features/SharedFileRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000032 /* Glamo/Features/SharedFileRow.swift */; };
+		EC1210000000000000000021 /* Glamo/Features/CloudDriveBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000022 /* Glamo/Features/CloudDriveBrowser.swift */; };
+		EC1210000000000000000011 /* Glamo/Core/CloudDriveAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000012 /* Glamo/Core/CloudDriveAPI.swift */; };
 		7B7855892215464D7C4CB60A /* Glamo/Core/RewardedAds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 675FC4243CA06F6ED86F21AC /* Glamo/Core/RewardedAds.swift */; };
 		81F1CA728D14A09FCC01D07F /* Glamo/App/DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BD89A549F49134CAB0C817 /* Glamo/App/DesignSystem.swift */; };
 		8B7AC1860EA6FD5B4C472DA6 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 1E2EBF992EE4434C89FA31D5 /* GoogleMobileAds */; };
@@ -84,6 +88,10 @@
 		DA9E5989BDC13ED7092818B0 /* Glamo/Core/DriveCollections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/DriveCollections.swift; sourceTree = SOURCE_ROOT; };
 		E3B808EADBFC1086054EA47A /* Glamo/Core/APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/APIClient.swift; sourceTree = SOURCE_ROOT; };
 		EC1200000000000000000002 /* Glamo/Core/CloudVideoUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/CloudVideoUpload.swift; sourceTree = SOURCE_ROOT; };
+		EC1210000000000000000042 /* Glamo/Features/CloudFileDownloadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/CloudFileDownloadView.swift; sourceTree = SOURCE_ROOT; };
+		EC1210000000000000000032 /* Glamo/Features/SharedFileRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/SharedFileRow.swift; sourceTree = SOURCE_ROOT; };
+		EC1210000000000000000022 /* Glamo/Features/CloudDriveBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/CloudDriveBrowser.swift; sourceTree = SOURCE_ROOT; };
+		EC1210000000000000000012 /* Glamo/Core/CloudDriveAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/CloudDriveAPI.swift; sourceTree = SOURCE_ROOT; };
 		E4BD89A549F49134CAB0C817 /* Glamo/App/DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/App/DesignSystem.swift; sourceTree = SOURCE_ROOT; };
 		E9FAF94BF00712214ACC6040 /* Glamo/Core/OfflineVideoCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/OfflineVideoCache.swift; sourceTree = SOURCE_ROOT; };
 		EC62DF084BD6179B0CD0BFAA /* Glamo/Features/MembershipView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/MembershipView.swift; sourceTree = SOURCE_ROOT; };
@@ -125,6 +133,10 @@
 				E4BD89A549F49134CAB0C817 /* Glamo/App/DesignSystem.swift */,
 				E3B808EADBFC1086054EA47A /* Glamo/Core/APIClient.swift */,
 				EC1200000000000000000002 /* Glamo/Core/CloudVideoUpload.swift */,
+				EC1210000000000000000042 /* Glamo/Features/CloudFileDownloadView.swift */,
+				EC1210000000000000000032 /* Glamo/Features/SharedFileRow.swift */,
+				EC1210000000000000000022 /* Glamo/Features/CloudDriveBrowser.swift */,
+				EC1210000000000000000012 /* Glamo/Core/CloudDriveAPI.swift */,
 				EFC3AA166887DDAA8FB0EBD0 /* Glamo/Core/CommerceStore.swift */,
 				1983D2A3DA5E7E885A18C42A /* Glamo/Core/LibraryStore.swift */,
 				4F5C66D3BCB0711DB84F1A3B /* Glamo/Core/LessonContracts.swift */,
@@ -250,6 +262,10 @@
 				81F1CA728D14A09FCC01D07F /* Glamo/App/DesignSystem.swift in Sources */,
 				79CDD73938BF2D09D9492954 /* Glamo/Core/APIClient.swift in Sources */,
 				EC1200000000000000000001 /* Glamo/Core/CloudVideoUpload.swift in Sources */,
+				EC1210000000000000000041 /* Glamo/Features/CloudFileDownloadView.swift in Sources */,
+				EC1210000000000000000031 /* Glamo/Features/SharedFileRow.swift in Sources */,
+				EC1210000000000000000021 /* Glamo/Features/CloudDriveBrowser.swift in Sources */,
+				EC1210000000000000000011 /* Glamo/Core/CloudDriveAPI.swift in Sources */,
 				260CF880F17F5608D6824066 /* Glamo/Core/CommerceStore.swift in Sources */,
 				C68F5643B660D6177C54038C /* Glamo/Core/LibraryStore.swift in Sources */,
 				C7F5D928DE552FB7782E6664 /* Glamo/Core/LessonContracts.swift in Sources */,

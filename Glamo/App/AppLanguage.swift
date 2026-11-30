@@ -75,9 +75,8 @@ enum L10n {
     }
 
     static func display(_ value: String, language: AppLanguage = .current, depth: Int = 0) -> String {
-        guard language != .en else { return value }
         let exact = text(value, language: language)
-        guard exact == value, depth < 3 else { return exact }
+        guard exact == value, language != .en, depth < 3 else { return exact }
         let source = value as NSString
         for (key, expression) in messagePatterns {
             guard let match = expression.firstMatch(in: value, range: NSRange(location: 0, length: source.length)) else { continue }

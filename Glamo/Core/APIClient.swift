@@ -4,9 +4,20 @@ import Security
 import UIKit
 import OSLog
 
-private struct CloudUploadStatus: Decodable {
+private struct CloudResponseStatus: Decodable {
     let code: Int
     let msg: String?
+}
+
+private enum CloudRequestScope {
+    case upload(ServiceID)
+    case drive(ServiceID)
+
+    var owner: ServiceID {
+        switch self {
+        case .upload(let owner), .drive(let owner): return owner
+        }
+    }
 }
 
 struct GlamoConfiguration {
@@ -99,6 +110,7 @@ enum InstallationIdentity {
 final class APIClient: ObservableObject {
     private let diagnostics = Logger(subsystem: "com.glamo.video", category: "API")
     @Published private(set) var session: VisitorSession?
+    @Published private(set) var cloudDriveRevision: UInt = 0
     let configuration: GlamoConfiguration
     private let transport: URLSession
     private var loginTask: Task<VisitorSession, Error>?
@@ -241,9 +253,10 @@ final class APIClient: ObservableObject {
         return links.compactMap { byID[$0] }
     }
     func collectionPage(link: String, page: Int) async throws -> LandingResourcePage {
-        try await perform("/app-api/flow/land-page/list_by_links_page", query: [
+        guard let owner = session?.userId else { throw GlamoError.unauthorized }
+        return try await perform("/app-api/flow/land-page/list_by_links_page", query: [
             "externalLinks": link, "pageNo": String(page), "pageSize": "10", "packageName": configuration.servicePackageName
-        ])
+        ], scope: .drive(owner))
     }
     func resolveSavedVideo(_ clip: LessonClip) async throws -> LessonClip {
         let link = DriveCollection.linkID(clip.shortLink ?? clip.id)
@@ -254,10 +267,10 @@ final class APIClient: ObservableObject {
         updated.title = clip.title
         return updated
     }
-    func sharedResource(link: String) async throws -> DriveCollection {
+    func sharedResource(link: String, owner: ServiceID? = nil) async throws -> DriveCollection {
         let info: LandingResource = try await perform("/app-api/flow/land-page/info_by_links", query: [
             "externalLinks": link, "password": "", "packageName": configuration.servicePackageName
-        ])
+        ], scope: owner.map(CloudRequestScope.drive))
         guard let item = info.collection(id: link) else { throw GlamoError.invalidResponse }
         return item
     }
@@ -265,12 +278,65 @@ final class APIClient: ObservableObject {
         try await perform("/app-api/member/user/get")
     }
 
+    private static let cloudResourcePath = "/app-api/ecloud/resource"
+
+    func cloudDrivePage(parentID: Int64?, keyword: String?, page: Int, owner: ServiceID) async throws -> CloudDrivePage {
+        var query = ["pageNo": String(page), "pageSize": String(CloudDrivePage.pageSize),
+                     "packageName": configuration.servicePackageName]
+        if let parentID { query["parentId"] = String(parentID) }
+        if let keyword = keyword?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank {
+            query["keyword"] = keyword
+        }
+        return try await perform(Self.cloudResourcePath + "/tree/page", query: query, scope: .drive(owner))
+    }
+
+    func bindCloudLink(_ link: String, parentID: Int64, owner: ServiceID) async throws -> CloudDriveNode {
+        try await cloudNodeMutation("bind", payload: ["externalLinks": link, "parentId": parentID], owner: owner)
+    }
+
+    func createCloudFolder(name: String, parentID: Int64, owner: ServiceID) async throws -> CloudDriveNode {
+        try await cloudNodeMutation("folder", payload: ["name": name, "parentId": parentID], owner: owner)
+    }
+
+    func renameCloudNode(id: Int64, name: String?, owner: ServiceID) async throws -> CloudDriveNode {
+        let payload: [String: Any] = ["id": id, "name": name.map { $0 as Any } ?? NSNull()]
+        return try await cloudNodeMutation("rename", payload: payload, owner: owner)
+    }
+
+    private func cloudNodeMutation(_ action: String, payload: [String: Any], owner: ServiceID) async throws -> CloudDriveNode {
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let node: CloudDriveNode = try await perform(Self.cloudResourcePath + "/" + action, method: "POST",
+                                                     body: body, retry: false, scope: .drive(owner))
+        try confirmCloudDriveChange(owner: owner)
+        return node
+    }
+
+    func moveCloudNode(id: Int64, parentID: Int64, owner: ServiceID) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["id": id, "parentId": parentID])
+        let moved: Bool = try await perform(Self.cloudResourcePath + "/move", method: "POST",
+                                            body: body, retry: false, scope: .drive(owner))
+        guard moved else { throw GlamoError.invalidResponse }
+        try confirmCloudDriveChange(owner: owner)
+    }
+
+    func deleteCloudNode(id: Int64, owner: ServiceID) async throws {
+        let deleted: Bool = try await perform(Self.cloudResourcePath, method: "DELETE", query: ["id": String(id)],
+                                              retry: false, scope: .drive(owner))
+        guard deleted else { throw GlamoError.invalidResponse }
+        try confirmCloudDriveChange(owner: owner)
+    }
+
+    func confirmCloudDriveChange(owner: ServiceID) throws {
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        cloudDriveRevision &+= 1
+    }
+
     func cloudUploadRequest<Value: Decodable>(_ path: String, owner: ServiceID, method: String = "GET",
                                               query: [String: String] = [:], body: Data? = nil) async throws -> Value {
         var parameters = query
         parameters["t"] = String(Int64(Date().timeIntervalSince1970 * 1_000)) + String(Int.random(in: 100...999))
         return try await perform(path, method: method, query: parameters, body: body,
-                                 retry: method == "GET", expectedOwner: owner)
+                                 retry: method == "GET", scope: .upload(owner))
     }
 
     // Payment requests use the immutable order owner. They never silently rebind to a renewed guest.
@@ -292,13 +358,19 @@ final class APIClient: ObservableObject {
         return data
     }
 
+    func confirmPurchaseStatus(body: [String: Any], owner: VisitorSession) async throws {
+        let data = try await paymentRequest(path: "/app-api/flow/rights-order/buySuccess", body: body, owner: owner)
+        let result = try JSONDecoder().decode(APIEnvelope<Bool>.self, from: data)
+        guard result.data == true else { throw GlamoError.service(result.msg?.nilIfBlank ?? "Purchase confirmation failed.") }
+    }
+
     private func perform<Value: Decodable>(_ path: String, method: String = "GET", query: [String: String] = [:],
                                            body: Data? = nil, authenticated: Bool = true, retry: Bool = true,
                                            missingDataMessage: String? = nil, emptyDataValue: Value? = nil,
-                                           expectedOwner: ServiceID? = nil) async throws -> Value {
+                                           scope: CloudRequestScope? = nil) async throws -> Value {
         guard configuration.isReady, let base = configuration.apiBaseURL,
               var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw GlamoError.configuration }
-        if let expectedOwner, session?.userId != expectedOwner { throw GlamoError.unauthorized }
+        if let scope, session?.userId != scope.owner { throw GlamoError.unauthorized }
         var effectiveQuery = query
         // A renewed visitor can have a different user ID.
         if authenticated, effectiveQuery["userId"] != nil { effectiveQuery["userId"] = session?.userId.value }
@@ -313,6 +385,7 @@ final class APIClient: ObservableObject {
         }
         #endif
         var request = URLRequest(url: url)
+        if case .drive = scope { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.httpMethod = method
         request.httpBody = body
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
@@ -323,28 +396,37 @@ final class APIClient: ObservableObject {
             request.setValue("Bearer \(usedToken)", forHTTPHeaderField: "Authorization")
         }
         let generation = sessionGeneration
-        let (data, response) = try await send(request, delegate: expectedOwner == nil ? nil : RejectCloudUploadRedirects())
+        let (data, response) = try await send(request, delegate: scope == nil ? nil : RejectCloudUploadRedirects())
         try Task.checkCancellation()
         if authenticated, generation != sessionGeneration { throw CancellationError() }
-        if let expectedOwner, session?.userId != expectedOwner { throw GlamoError.unauthorized }
+        if let scope, session?.userId != scope.owner { throw GlamoError.unauthorized }
         guard let response = response as? HTTPURLResponse else { throw GlamoError.invalidResponse }
         #if DEBUG
         // Never log tokens, passwords, query values, user IDs or response bodies.
         diagnostics.debug("\(method, privacy: .public) \(path, privacy: .public) HTTP \(response.statusCode)")
         #endif
-        let uploadStatus = expectedOwner == nil ? nil : try? JSONDecoder().decode(CloudUploadStatus.self, from: data)
-        if authenticated, response.statusCode == 401 || ((200..<300).contains(response.statusCode) && uploadStatus?.code == 401) {
-            guard retry else { throw GlamoError.unauthorized }
+        let status = scope == nil ? nil : try? JSONDecoder().decode(CloudResponseStatus.self, from: data)
+        let httpSuccess = (200..<300).contains(response.statusCode)
+        if authenticated, response.statusCode == 401 || (httpSuccess && status?.code == 401) {
+            guard retry else {
+                // Renew on an explicit rejection, but never automatically replay a drive mutation.
+                if case .drive = scope, method != "GET", session?.accessToken == usedToken { try await signIn() }
+                throw GlamoError.unauthorized
+            }
             if session?.accessToken == usedToken { try await signIn() }
             return try await perform(path, method: method, query: query, body: body, authenticated: true, retry: false,
                                      missingDataMessage: missingDataMessage, emptyDataValue: emptyDataValue,
-                                     expectedOwner: expectedOwner)
+                                     scope: scope)
         }
-        guard (200..<300).contains(response.statusCode) else {
+        if case .drive = scope {
+            if let status, status.code != 0 { throw CloudDriveServiceError(code: status.code, message: status.msg) }
+            if !httpSuccess { throw CloudDriveServiceError(code: response.statusCode, message: status?.msg) }
+        }
+        guard httpSuccess else {
             throw GlamoError.service("The service is unavailable (\(response.statusCode)). Please try again.")
         }
-        if method == "POST", let uploadStatus, uploadStatus.code != 0 {
-            throw CloudVideoUploadError.recordRejected(uploadStatus.msg?.nilIfBlank)
+        if case .upload = scope, method == "POST", let status, status.code != 0 {
+            throw CloudVideoUploadError.recordRejected(status.msg?.nilIfBlank)
         }
         let result: APIEnvelope<Value>
         do { result = try JSONDecoder().decode(APIEnvelope<Value>.self, from: data) }

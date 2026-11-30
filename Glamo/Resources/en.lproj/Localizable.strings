@@ -714,15 +714,12 @@
 "Up to 10 TB of cloud storage" = "Up to 10 TB of cloud storage";
 "Ad-free" = "Ad-free";
 "Preview unsaved shared photos and videos" = "Preview unsaved shared photos and videos";
-"Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "Cloud storage and previews of unsaved shared files will be available when the cloud drive launches.";
-"Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches.";
 
 // Cloud transfers.
 "Upload to Ecloud" = "Upload to Ecloud";
 "Uploading to Ecloud…" = "Uploading to Ecloud…";
 "Uploaded to Ecloud" = "Uploaded to Ecloud";
 "Couldn’t upload to Ecloud" = "Couldn’t upload to Ecloud";
-"Cloud saving isn’t available yet." = "Cloud saving isn’t available yet.";
 "Uploads" = "Uploads";
 "No uploads yet" = "No uploads yet";
 "Upload a video from the file options." = "Upload a video from the file options.";
@@ -730,3 +727,28 @@
 "Choose a nonempty video file that fits the upload limit." = "Choose a nonempty video file that fits the upload limit.";
 "This file changed during upload. Please try again." = "This file changed during upload. Please try again.";
 "Ecloud returned invalid upload details. Please try again." = "Ecloud returned invalid upload details. Please try again.";
+
+// Cloud files and previews.
+"Cloud drive" = "Cloud drive";
+"Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available.";
+"Remove this file from your cloud drive? The shared original will stay available." = "Remove this file from your cloud drive? The shared original will stay available.";
+"Use original name" = "Use original name";
+"Preview unavailable for this file." = "Preview unavailable for this file.";
+"Save files here from a shared link." = "Save files here from a shared link.";
+"Download file" = "Download file";
+"Save to Ecloud" = "Save to Ecloud";
+"Saved to Ecloud" = "Saved to Ecloud";
+"Save this file to Ecloud to preview it." = "Save this file to Ecloud to preview it.";
+"Couldn’t load image" = "Couldn’t load image";
+"No download address is available for this file." = "No download address is available for this file.";
+"This file is no longer in your cloud drive." = "This file is no longer in your cloud drive.";
+"Free plan · %@ GB" = "Free plan · %@ GB";
+"10 TB of cloud storage is coming soon." = "10 TB of cloud storage is coming soon.";
+"Plus removes ads and lets you preview shared photos and videos before saving them." = "Plus removes ads and lets you preview shared photos and videos before saving them.";
+
+// Ecloud service messages.
+"目标父节点不是当前用户的文件夹" = "You can’t use this folder as the destination.";
+"Flow 资源不存在或短链不匹配" = "This shared link doesn’t point to an available file or folder.";
+"Ecloud 节点不存在" = "This item is no longer available in your cloud drive.";
+"资源正在同步，请稍后再试" = "This item is syncing. Try again shortly.";
+"该目录正在初始化，请稍后重试" = "This folder is being prepared. Try again shortly.";

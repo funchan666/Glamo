@@ -714,15 +714,12 @@
 "Up to 10 TB of cloud storage" = "Hasta 10 TB de almacenamiento en la nube";
 "Ad-free" = "Sin anuncios";
 "Preview unsaved shared photos and videos" = "Vista previa de fotos y vídeos compartidos sin guardar";
-"Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "El almacenamiento y la vista previa de archivos compartidos sin guardar estarán disponibles cuando se lance la unidad en la nube.";
-"Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "Plus elimina los anuncios. Cuando se lance la unidad en la nube, tendrás hasta 10 TB de almacenamiento y podrás ver fotos y vídeos compartidos sin guardarlos.";
 
 // Cloud transfers.
 "Upload to Ecloud" = "Subir a Ecloud";
 "Uploading to Ecloud…" = "Subiendo a Ecloud…";
 "Uploaded to Ecloud" = "Subido a Ecloud";
 "Couldn’t upload to Ecloud" = "No se pudo subir a Ecloud";
-"Cloud saving isn’t available yet." = "La opción de guardar en la nube aún no está disponible.";
 "Uploads" = "Subidas";
 "No uploads yet" = "Aún no hay subidas";
 "Upload a video from the file options." = "Sube un video desde las opciones de archivo.";
@@ -730,3 +727,28 @@
 "Choose a nonempty video file that fits the upload limit." = "Elige un archivo de video que no esté vacío y no supere el límite de subida.";
 "This file changed during upload. Please try again." = "Este archivo cambió durante la subida. Inténtalo de nuevo.";
 "Ecloud returned invalid upload details. Please try again." = "Ecloud devolvió datos de subida no válidos. Inténtalo de nuevo.";
+
+// Cloud files and previews.
+"Cloud drive" = "Unidad en la nube";
+"Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "¿Eliminar esta carpeta y todo su contenido de tu unidad en la nube? Los originales compartidos seguirán disponibles.";
+"Remove this file from your cloud drive? The shared original will stay available." = "¿Eliminar este archivo de tu unidad en la nube? El original compartido seguirá disponible.";
+"Use original name" = "Restaurar nombre original";
+"Preview unavailable for this file." = "No se puede previsualizar este archivo.";
+"Save files here from a shared link." = "Guarda aquí archivos desde un enlace compartido.";
+"Download file" = "Descargar archivo";
+"Save to Ecloud" = "Guardar en Ecloud";
+"Saved to Ecloud" = "Guardado en Ecloud";
+"Save this file to Ecloud to preview it." = "Guarda este archivo en Ecloud para ver la vista previa.";
+"Couldn’t load image" = "No se pudo cargar la imagen";
+"No download address is available for this file." = "Este archivo no tiene un enlace de descarga disponible.";
+"This file is no longer in your cloud drive." = "Este archivo ya no está en tu unidad en la nube.";
+"Free plan · %@ GB" = "Plan gratuito · %@ GB";
+"10 TB of cloud storage is coming soon." = "Próximamente tendrás 10 TB de almacenamiento en la nube.";
+"Plus removes ads and lets you preview shared photos and videos before saving them." = "Con Plus, puedes ver fotos y vídeos compartidos antes de guardarlos y usar la app sin anuncios.";
+
+// Ecloud service messages.
+"目标父节点不是当前用户的文件夹" = "No puedes usar esta carpeta como destino.";
+"Flow 资源不存在或短链不匹配" = "Este enlace no lleva a ningún archivo ni carpeta disponible.";
+"Ecloud 节点不存在" = "Este elemento ya no está disponible en tu unidad en la nube.";
+"资源正在同步，请稍后再试" = "Este elemento se está sincronizando. Vuelve a intentarlo en un momento.";
+"该目录正在初始化，请稍后重试" = "Se está preparando esta carpeta. Vuelve a intentarlo en un momento.";

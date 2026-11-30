@@ -714,15 +714,12 @@
 "Up to 10 TB of cloud storage" = "مساحة تخزين سحابية تصل إلى 10 تيرابايت";
 "Ad-free" = "بلا إعلانات";
 "Preview unsaved shared photos and videos" = "معاينة الصور والفيديوهات المشتركة قبل حفظها";
-"Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "تتوفر مساحة التخزين السحابي ومعاينة الملفات المشتركة قبل حفظها عند إطلاق خدمة التخزين السحابي.";
-"Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "يزيل Plus الإعلانات. ستتوفر مساحة تخزين تصل إلى 10 تيرابايت ومعاينة الصور والفيديوهات المشتركة قبل حفظها عند إطلاق خدمة التخزين السحابي.";
 
 // Cloud transfers.
 "Upload to Ecloud" = "الرفع إلى Ecloud";
 "Uploading to Ecloud…" = "جارٍ الرفع إلى Ecloud…";
 "Uploaded to Ecloud" = "تم الرفع إلى Ecloud";
 "Couldn’t upload to Ecloud" = "تعذّر الرفع إلى Ecloud";
-"Cloud saving isn’t available yet." = "الحفظ في السحابة غير متاح بعد.";
 "Uploads" = "عمليات الرفع";
 "No uploads yet" = "لا توجد عمليات رفع بعد";
 "Upload a video from the file options." = "ارفع فيديو من خيارات الملف.";
@@ -730,3 +727,28 @@
 "Choose a nonempty video file that fits the upload limit." = "اختر ملف فيديو غير فارغ ولا يتجاوز الحد الأقصى للرفع.";
 "This file changed during upload. Please try again." = "تغيّر هذا الملف أثناء الرفع. حاول مجددًا.";
 "Ecloud returned invalid upload details. Please try again." = "أرسل Ecloud بيانات رفع غير صالحة. حاول مجددًا.";
+
+// Cloud files and previews.
+"Cloud drive" = "التخزين السحابي";
+"Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "هل تريد حذف هذا المجلد وكل محتوياته من مساحة التخزين السحابي لديك؟ ستظل الملفات الأصلية المشتركة متاحة.";
+"Remove this file from your cloud drive? The shared original will stay available." = "هل تريد حذف هذا الملف من مساحة التخزين السحابي لديك؟ ستظل النسخة الأصلية المشتركة متاحة.";
+"Use original name" = "استعادة الاسم الأصلي";
+"Preview unavailable for this file." = "لا تتوفر معاينة لهذا الملف.";
+"Save files here from a shared link." = "يمكنك حفظ الملفات هنا من رابط مشاركة.";
+"Download file" = "تنزيل الملف";
+"Save to Ecloud" = "حفظ في Ecloud";
+"Saved to Ecloud" = "تم الحفظ في Ecloud";
+"Save this file to Ecloud to preview it." = "احفظ هذا الملف في Ecloud لمعاينته.";
+"Couldn’t load image" = "تعذّر تحميل الصورة";
+"No download address is available for this file." = "لا يتوفر رابط تنزيل لهذا الملف.";
+"This file is no longer in your cloud drive." = "لم يعد هذا الملف موجودًا في مساحة التخزين السحابي لديك.";
+"Free plan · %@ GB" = "الخطة المجانية · %@ غيغابايت";
+"10 TB of cloud storage is coming soon." = "ستتوفر قريبًا مساحة تخزين سحابي بسعة 10 تيرابايت.";
+"Plus removes ads and lets you preview shared photos and videos before saving them." = "يتيح لك Plus استخدام التطبيق بلا إعلانات ومعاينة الصور والفيديوهات المشتركة قبل حفظها.";
+
+// Ecloud service messages.
+"目标父节点不是当前用户的文件夹" = "لا يمكنك اختيار هذا المجلد كوجهة.";
+"Flow 资源不存在或短链不匹配" = "لا يشير رابط المشاركة هذا إلى ملف أو مجلد متاح.";
+"Ecloud 节点不存在" = "لم يعد هذا العنصر متاحًا في مساحة التخزين السحابي لديك.";
+"资源正在同步，请稍后再试" = "تجري مزامنة هذا العنصر. حاول مجددًا بعد قليل.";
+"该目录正在初始化，请稍后重试" = "يجري تجهيز هذا المجلد. حاول مجددًا بعد قليل.";

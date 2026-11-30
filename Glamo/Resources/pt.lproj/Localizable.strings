@@ -714,15 +714,12 @@
 "Up to 10 TB of cloud storage" = "Até 10 TB de armazenamento na nuvem";
 "Ad-free" = "Sem anúncios";
 "Preview unsaved shared photos and videos" = "Prévia de fotos e vídeos compartilhados sem salvar";
-"Cloud storage and previews of unsaved shared files will be available when the cloud drive launches." = "O armazenamento na nuvem e a prévia de arquivos compartilhados sem salvar estarão disponíveis quando o drive na nuvem for lançado.";
-"Plus removes ads. Up to 10 TB of storage and previews of unsaved shared photos and videos will be available when the cloud drive launches." = "O Plus remove os anúncios. Quando o drive na nuvem for lançado, você terá até 10 TB de armazenamento e poderá ver fotos e vídeos compartilhados sem precisar salvá-los.";
 
 // Cloud transfers.
 "Upload to Ecloud" = "Enviar ao Ecloud";
 "Uploading to Ecloud…" = "Enviando ao Ecloud…";
 "Uploaded to Ecloud" = "Enviado ao Ecloud";
 "Couldn’t upload to Ecloud" = "Não foi possível enviar ao Ecloud";
-"Cloud saving isn’t available yet." = "A opção de salvar na nuvem ainda não está disponível.";
 "Uploads" = "Envios";
 "No uploads yet" = "Ainda não há envios";
 "Upload a video from the file options." = "Envie um vídeo pelas opções do ficheiro.";
@@ -730,3 +727,28 @@
 "Choose a nonempty video file that fits the upload limit." = "Selecione um vídeo que não esteja vazio e que respeite o limite de envio.";
 "This file changed during upload. Please try again." = "Este ficheiro mudou durante o envio. Tente novamente.";
 "Ecloud returned invalid upload details. Please try again." = "O Ecloud retornou dados de envio inválidos. Tente novamente.";
+
+// Cloud files and previews.
+"Cloud drive" = "Drive na nuvem";
+"Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "Excluir esta pasta e todo o conteúdo dela do seu drive na nuvem? Os originais compartilhados continuarão disponíveis.";
+"Remove this file from your cloud drive? The shared original will stay available." = "Excluir este arquivo do seu drive na nuvem? O original compartilhado continuará disponível.";
+"Use original name" = "Restaurar nome original";
+"Preview unavailable for this file." = "Não é possível pré-visualizar este arquivo.";
+"Save files here from a shared link." = "Salve aqui arquivos de um link compartilhado.";
+"Download file" = "Baixar arquivo";
+"Save to Ecloud" = "Salvar no Ecloud";
+"Saved to Ecloud" = "Salvo no Ecloud";
+"Save this file to Ecloud to preview it." = "Salve este arquivo no Ecloud para ver a prévia.";
+"Couldn’t load image" = "Não foi possível carregar a imagem";
+"No download address is available for this file." = "Não há link de download disponível para este arquivo.";
+"This file is no longer in your cloud drive." = "Este arquivo não está mais no seu drive na nuvem.";
+"Free plan · %@ GB" = "Plano gratuito · %@ GB";
+"10 TB of cloud storage is coming soon." = "Em breve, serão disponibilizados 10 TB de armazenamento na nuvem.";
+"Plus removes ads and lets you preview shared photos and videos before saving them." = "Com o Plus, você usa o app sem anúncios e pode ver fotos e vídeos compartilhados antes de salvá-los.";
+
+// Ecloud service messages.
+"目标父节点不是当前用户的文件夹" = "Esta pasta não pode ser usada como destino.";
+"Flow 资源不存在或短链不匹配" = "Este link não aponta para um arquivo ou pasta disponível.";
+"Ecloud 节点不存在" = "Este item não está mais disponível no seu drive na nuvem.";
+"资源正在同步，请稍后再试" = "Este item está sendo sincronizado. Tente de novo em instantes.";
+"该目录正在初始化，请稍后重试" = "Esta pasta está sendo preparada. Tente de novo em instantes.";
