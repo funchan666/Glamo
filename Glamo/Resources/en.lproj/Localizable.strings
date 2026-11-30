@@ -752,3 +752,20 @@
 "Ecloud 节点不存在" = "This item is no longer available in your cloud drive.";
 "资源正在同步，请稍后再试" = "This item is syncing. Try again shortly.";
 "该目录正在初始化，请稍后重试" = "This folder is being prepared. Try again shortly.";
+
+// Cloud storage and daily ad rewards.
+"Not enough cloud space" = "Not enough cloud space";
+"Cloud storage" = "Cloud storage";
+"%@ available of %@" = "%@ available of %@";
+"Watch an ad for %@ GB" = "Watch an ad for %@ GB";
+"Temporary space resets at 04:00 UTC." = "Temporary space resets at 04:00 UTC.";
+"Cloud space added" = "Cloud space added";
+"%@ GB added until 04:00 UTC." = "%@ GB added until 04:00 UTC.";
+"Locked" = "Locked";
+"This item is locked. Free up cloud space to unlock it." = "This item is locked. Free up cloud space to unlock it.";
+"Cloud space could not be calculated." = "Cloud space could not be calculated.";
+"A storage reward is unavailable right now." = "A storage reward is unavailable right now.";
+"The ad could not load. Please try again." = "The ad could not load. Please try again.";
+"The storage reward could not be added." = "The storage reward could not be added.";
+"Finish the ad to add temporary storage." = "Finish the ad to add temporary storage.";
+"Some items in this folder can’t be moved." = "Some items in this folder can’t be moved.";

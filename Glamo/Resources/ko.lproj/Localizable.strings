@@ -752,3 +752,20 @@
 "Ecloud 节点不存在" = "클라우드 드라이브에서 이 항목을 더 이상 이용할 수 없어요.";
 "资源正在同步，请稍后再试" = "이 항목을 동기화하고 있어요. 잠시 후 다시 시도하세요.";
 "该目录正在初始化，请稍后重试" = "이 폴더를 준비하고 있어요. 잠시 후 다시 시도하세요.";
+
+// Cloud storage and daily ad rewards.
+"Not enough cloud space" = "클라우드 공간이 부족합니다";
+"Cloud storage" = "클라우드 저장 공간";
+"%@ available of %@" = "전체 %2$@ 중 %1$@ 사용 가능";
+"Watch an ad for %@ GB" = "광고를 보고 %@GB 추가";
+"Temporary space resets at 04:00 UTC." = "임시 공간은 매일 04:00 UTC에 초기화됩니다.";
+"Cloud space added" = "클라우드 공간이 추가되었습니다";
+"%@ GB added until 04:00 UTC." = "다음 04:00 UTC까지 사용할 수 있는 %@GB가 추가되었습니다.";
+"Locked" = "잠김";
+"This item is locked. Free up cloud space to unlock it." = "이 항목은 잠겨 있습니다. 잠금을 해제하려면 클라우드 공간을 확보하세요.";
+"Cloud space could not be calculated." = "클라우드 공간을 계산할 수 없습니다.";
+"A storage reward is unavailable right now." = "지금은 광고로 공간을 추가할 수 없습니다.";
+"The ad could not load. Please try again." = "광고를 불러오지 못했습니다. 다시 시도하세요.";
+"The storage reward could not be added." = "임시 저장 공간을 추가하지 못했습니다.";
+"Finish the ad to add temporary storage." = "광고를 끝까지 보면 임시 공간이 추가됩니다.";
+"Some items in this folder can’t be moved." = "이 폴더에 이동할 수 없는 항목이 있습니다.";

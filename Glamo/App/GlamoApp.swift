@@ -15,7 +15,7 @@ struct GlamoApp: App {
     @StateObject private var commerce: CommerceStore
     @StateObject private var ads: RewardedAds
     @StateObject private var accountAccess = AccountAccessFlow()
-    @StateObject private var cloudUploads = CloudUploadStore()
+    @StateObject private var capacity = CloudSpaceStore()
     init() {
         let api = APIClient()
         let quota = QuotaStore()
@@ -29,8 +29,9 @@ struct GlamoApp: App {
     var body: some Scene {
         WindowGroup {
             GlamoStartupHost().environmentObject(api).environmentObject(library)
+                .modifier(CloudSpaceLifecycle(api: api, commerce: commerce, capacity: capacity))
                 .environmentObject(quota).environmentObject(commerce).environmentObject(ads)
-                .environmentObject(accountAccess).environmentObject(cloudUploads)
+                .environmentObject(accountAccess).environmentObject(capacity)
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))
@@ -46,6 +47,51 @@ struct GlamoApp: App {
                     if phase == .active { systemLanguage = AppLanguage.systemLanguage() }
                 }
         }
+    }
+}
+
+private struct CloudSpaceLifecycle: ViewModifier {
+    @ObservedObject var api: APIClient
+    @ObservedObject var commerce: CommerceStore
+    @ObservedObject var capacity: CloudSpaceStore
+    @Environment(\.scenePhase) private var phase
+
+    private struct Inventory: Equatable {
+        let owner: ServiceID?
+        let revision: UInt
+    }
+
+    private func configure() {
+        capacity.configure(owner: api.session?.userId, isPlus: commerce.hasVerifiedMembership,
+                           policy: commerce.release?.cloudStoragePolicy)
+    }
+
+    func body(content: Content) -> some View {
+        let policy = commerce.release?.cloudStoragePolicy
+        let inventory = Inventory(owner: api.session?.userId, revision: api.cloudDriveRevision)
+        let expiry = commerce.expiration.flatMap { $0 > Date() ? $0 : nil }
+        let deadline = min(expiry ?? capacity.nextReset, capacity.nextReset)
+        content
+            .onChange(of: inventory.owner, initial: true) { _, _ in configure() }
+            .onChange(of: commerce.hasVerifiedMembership) { _, _ in configure() }
+            .onChange(of: [policy?.baseGB, policy?.rewardGB, policy?.dailyRewardLimit]) { _, _ in configure() }
+            .onChange(of: phase) { _, newPhase in
+                if newPhase == .active { configure() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                configure()
+            }
+            .task(id: phase == .active ? inventory : nil) {
+                guard phase == .active, let owner = inventory.owner else { return }
+                configure()
+                try? await capacity.refresh(api: api, owner: owner, force: true)
+            }
+            .task(id: phase == .active ? deadline : nil) {
+                guard phase == .active else { return }
+                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+                catch { return }
+                configure()
+            }
     }
 }
 

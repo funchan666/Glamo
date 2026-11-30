@@ -29,7 +29,7 @@ struct GlamoConfiguration {
     let termsURL: URL?
     let websiteURL: URL?
     // getV2 `name`: the registered application name, case preserved.
-    static let applicationName = "Glamo"
+    static let applicationName = "Ecloud"
     static var current: Self {
         let bundle = Bundle.main
         let host = (bundle.object(forInfoDictionaryKey: "GlamoAPIHost") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

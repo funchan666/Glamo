@@ -5,6 +5,7 @@ struct CloudFileDownloadView: View {
     let node: CloudDriveNode
     let owner: ServiceID
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var capacity: CloudSpaceStore
     @Environment(\.dismiss) private var dismiss
     @State private var file: CloudExportCopy?
     @State private var error: String?
@@ -12,7 +13,7 @@ struct CloudFileDownloadView: View {
 
     var body: some View {
         Group {
-            if let file, api.session?.userId == owner {
+            if let file, api.session?.userId == owner, capacity.isLocked(node) == false {
                 CloudDocumentExporter(file: file) { dismiss() }
             } else {
                 CloudMediaStatus(title: node.name, loading: "Downloading…", error: error, retry: { attempt += 1 })
@@ -20,6 +21,7 @@ struct CloudFileDownloadView: View {
         }
         .task(id: attempt) { await download() }
         .onChange(of: api.session?.userId) { _, current in if current != owner { dismiss() } }
+        .onChange(of: capacity.isLocked(node)) { _, locked in if locked == true { dismiss() } }
     }
 
     private func download() async {
@@ -29,14 +31,18 @@ struct CloudFileDownloadView: View {
         }
         error = nil
         do {
-            _ = try await api.ownedCloudNode(node, owner: owner)
+            try await capacity.refresh(api: api, owner: owner)
+            let current = try await api.ownedCloudNode(node, owner: owner)
+            try capacity.requireUnlocked(current)
             let resource = try await api.sharedResource(link: link, owner: owner)
             guard let address = resource.fileURL else {
                 throw GlamoError.service("No download address is available for this file.")
             }
+            try capacity.requireUnlocked(current)
             let copy = try await CloudExportCopy.download(address, name: node.name)
             try Task.checkCancellation()
             guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+            try capacity.requireUnlocked(current)
             file = copy
         } catch {
             if !Task.isCancelled, api.session?.userId == owner { self.error = error.localizedDescription }

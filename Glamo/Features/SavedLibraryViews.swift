@@ -31,17 +31,22 @@ extension CommerceStore {
 struct SharedCloudSaveButton: View {
     let link: String
     let owner: String
+    var byteCount: Int64? = nil
+    var isFolder = false
     var overVideo = false
     var showsLabel = false
+    var onPresentationChange: (Bool) -> Void = { _ in }
     var didSave: (CloudDriveNode) -> Void = { _ in }
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var ads: RewardedAds
     @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var space: CloudSpaceStore
     @Environment(\.scenePhase) private var phase
     @State private var request: UUID?
     @State private var savedSnapshot: Lookup?
     @State private var failure: String?
     @State private var showFailure = false
+    @State private var showSpace = false
     private struct SaveKey: Hashable { let owner: String; let link: String }
     private static var active = Set<SaveKey>()
     private struct Lookup: Equatable {
@@ -54,7 +59,11 @@ struct SharedCloudSaveButton: View {
         return Lookup(key: SaveKey(owner: owner, link: link), revision: api.cloudDriveRevision)
     }
 
-    private var saved: Bool { savedSnapshot != nil && savedSnapshot == currentLookup }
+    private var saved: Bool {
+        guard let lookup = currentLookup else { return false }
+        if space.node(forLink: link, owner: ServiceID(owner)) != nil { return true }
+        return savedSnapshot == lookup && (space.isRefreshing || space.usedBytes == nil)
+    }
     private var title: String { saved ? "Saved to Ecloud" : "Save to Ecloud" }
 
     var body: some View {
@@ -77,20 +86,11 @@ struct SharedCloudSaveButton: View {
         .glamoGlass(in: Capsule(), interactive: true, mediaBackdrop: overVideo)
         .disabled(request != nil || saved || api.session?.userId.value != owner)
         .accessibilityLabel(LocalizedStringKey(title))
+        .driveDialog(isPresented: $showSpace) { CloudSpaceNotice(insufficient: true) }
         .fullScreenCover(isPresented: $showFailure) {
             AccountDecisionDialog(title: "Save to Ecloud", message: failure ?? "", confirmTitle: "OK") { showFailure = false }
         }
-        .task(id: currentLookup) {
-            guard let snapshot = currentLookup, request == nil else { return }
-            do {
-                let node = try await api.findCloudNode(link: snapshot.key.link, owner: ServiceID(snapshot.key.owner))
-                guard !Task.isCancelled, request == nil, currentLookup == snapshot else { return }
-                savedSnapshot = node == nil ? nil : snapshot
-            } catch {
-                // A failed status lookup does not establish ownership. An explicit
-                // save always checks again before submitting a mutation.
-            }
-        }
+        .onChange(of: showFailure || showSpace) { _, presented in onPresentationChange(presented) }
         .onDisappear { request = nil; savedSnapshot = nil }
     }
 
@@ -107,19 +107,25 @@ struct SharedCloudSaveButton: View {
                 if request == token { request = nil }
             }
             do {
-                let existing = try await api.findCloudNode(link: link, owner: ServiceID(owner))
+                let guest = ServiceID(owner)
+                let existing = try await space.resolveNode(forLink: link, api: api, owner: guest)
                 guard request == token, api.session?.userId.value == owner else { return }
-                let node: CloudDriveNode
+                let result: (node: CloudDriveNode, inserted: Bool)
                 if let existing {
-                    node = existing
+                    result = (existing, false)
                 } else {
-                    node = try await api.bindCloudLink(link, parentID: 0, owner: ServiceID(owner))
+                    let bytes = try await api.bytesToSave(link: link, knownBytes: byteCount, isFolder: isFolder, owner: guest)
+                    guard request == token, api.session?.userId.value == owner else { return }
+                    result = try await space.save(link: link, bytes: bytes, api: api, owner: guest)
                 }
                 guard request == token, api.session?.userId.value == owner else { return }
                 savedSnapshot = currentLookup
-                if existing == nil, phase == .active { ads.presentInterstitialIfReady(commerce: commerce) }
-                didSave(node)
+                if result.inserted, phase == .active { ads.presentInterstitialIfReady(commerce: commerce) }
+                if result.inserted || space.isLocked(result.node) == false { didSave(result.node) }
             } catch is CancellationError { }
+            catch CloudSpaceError.insufficientSpace {
+                if request == token, api.session?.userId.value == owner { showSpace = true }
+            }
             catch {
                 guard request == token, api.session?.userId.value == owner else { return }
                 failure = error.localizedDescription
@@ -776,8 +782,14 @@ private struct SharedFlowResourceRow: View {
     let openPreview: (CloudDriveNode?) -> Void
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var space: CloudSpaceStore
     @State private var check: UUID?
     @State private var hint: String?
+
+    private var locked: Bool? {
+        guard let link = item.externalLinks, let node = space.node(forLink: link, owner: ServiceID(owner)) else { return nil }
+        return space.isLocked(node)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -797,7 +809,8 @@ private struct SharedFlowResourceRow: View {
                         .frame(width: 44, height: 44).padding(.trailing, 8)
                         .accessibilityLabel("Loading…")
                 } else if let link = item.externalLinks {
-                    SharedCloudSaveButton(link: link, owner: owner) { _ in hint = nil }
+                    SharedCloudSaveButton(link: link, owner: owner, byteCount: item.byteCount, isFolder: item.isFolder,
+                                          didSave: { _ in hint = nil })
                         .padding(.trailing, 8)
                 }
             }
@@ -805,24 +818,29 @@ private struct SharedFlowResourceRow: View {
                 LocalizedText(hint).driveFont(13, relativeTo: .caption)
                     .foregroundStyle(DriveStyle.secondary)
                     .padding(.horizontal, 16).padding(.bottom, 8)
+            } else if locked == true {
+                LocalizedText("Locked").driveFont(13, relativeTo: .caption, weight: .semibold)
+                    .foregroundStyle(GlamoStyle.danger)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
         .task(id: check) {
             guard let token = check, let link = item.externalLinks else { return }
             defer { if check == token { check = nil } }
             do {
-                let node = try await api.findCloudNode(link: link, owner: ServiceID(owner))
+                let node = try await space.accessibleSharedNode(link: link, owner: ServiceID(owner), api: api)
                 guard !Task.isCancelled, check == token, api.session?.userId.value == owner else { return }
                 if item.isFolder { openFolder(node) }
                 else if let node { openPreview(node) }
+                else if commerce.hasVerifiedMembership { openPreview(nil) }
                 else { hint = "Save this file to Ecloud to preview it." }
             } catch is CancellationError { }
             catch {
                 guard !Task.isCancelled, check == token, api.session?.userId.value == owner else { return }
-                if item.isFolder { openFolder(nil) }
-                else { hint = error.localizedDescription }
+                hint = error.localizedDescription
             }
         }
+        .onChange(of: locked) { _, _ in hint = nil }
         .onDisappear { check = nil }
     }
 
@@ -833,8 +851,8 @@ private struct SharedFlowResourceRow: View {
             hint = "Preview unavailable for this file."
             return
         }
-        if commerce.hasVerifiedMembership { openPreview(nil) }
-        else if item.externalLinks != nil { check = UUID() }
+        if item.externalLinks != nil { check = UUID() }
+        else if commerce.hasVerifiedMembership { openPreview(nil) }
         else { hint = "Preview unavailable for this file." }
     }
 }
@@ -943,9 +961,10 @@ private struct SharedDriveList: View {
                                               shortLink: item.externalLinks, channel: clip.channel,
                                               duration: clip.duration, byteCount: clip.byteCount)
                         }
-                        let queue = ownedNode == nil ? collections.compactMap(\.clip) : [clip]
+                        let savedOnly = ownedNode != nil && !commerce.hasVerifiedMembership
+                        let queue = savedOnly ? [clip] : collections.compactMap(\.clip).map { $0.id == clip.id ? clip : $0 }
                         playedFolderVideo = false
-                        playing = SharedPlayback(owner: owner, clips: queue, selected: clip.id, owned: ownedNode != nil)
+                        playing = SharedPlayback(owner: owner, clips: queue, selected: clip.id, owned: savedOnly)
                     } else {
                         playedFolderVideo = false
                         preview = SharedPreview(item: item, owner: owner, owned: ownedNode != nil)
@@ -1084,7 +1103,8 @@ private struct DriveCollectionContents: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if let owner = sharedOwner, let link = collection.externalLinks {
-                            SharedCloudSaveButton(link: link, owner: owner, showsLabel: true) { savedFolder = $0 }
+                            SharedCloudSaveButton(link: link, owner: owner, byteCount: collection.byteCount,
+                                                  isFolder: true, showsLabel: true, didSave: { savedFolder = $0 })
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                         if !store.items.isEmpty {

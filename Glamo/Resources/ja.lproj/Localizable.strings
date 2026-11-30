@@ -752,3 +752,20 @@
 "Ecloud 节点不存在" = "この項目はクラウドドライブで利用できなくなりました。";
 "资源正在同步，请稍后再试" = "この項目を同期しています。しばらくしてからもう一度お試しください。";
 "该目录正在初始化，请稍后重试" = "このフォルダを準備しています。しばらくしてからもう一度お試しください。";
+
+// Cloud storage and daily ad rewards.
+"Not enough cloud space" = "クラウドの空き容量が足りません";
+"Cloud storage" = "クラウドストレージ";
+"%@ available of %@" = "全%2$@中%1$@空き";
+"Watch an ad for %@ GB" = "広告を見て%@ GB追加";
+"Temporary space resets at 04:00 UTC." = "一時容量は毎日04:00（UTC）にリセットされます。";
+"Cloud space added" = "クラウド容量を追加しました";
+"%@ GB added until 04:00 UTC." = "次の04:00（UTC）まで使える%@ GBを追加しました。";
+"Locked" = "ロック中";
+"This item is locked. Free up cloud space to unlock it." = "この項目はロックされています。クラウドに空きを作ると解除できます。";
+"Cloud space could not be calculated." = "クラウドの空き容量を計算できませんでした。";
+"A storage reward is unavailable right now." = "現在、広告による容量追加は利用できません。";
+"The ad could not load. Please try again." = "広告を読み込めませんでした。もう一度お試しください。";
+"The storage reward could not be added." = "一時容量を追加できませんでした。";
+"Finish the ad to add temporary storage." = "広告を最後まで見ると一時容量が追加されます。";
+"Some items in this folder can’t be moved." = "このフォルダには移動できない項目があります。";

@@ -37,18 +37,30 @@ struct CloudResourcePreview: View {
     var onPlaybackStarted: () -> Void = {}
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var space: CloudSpaceStore
     @Environment(\.dismiss) private var dismiss
     @State private var resolved: DriveCollection?
     @State private var error: String?
     @State private var attempt = 0
 
+    private struct PreviewRequest: Equatable {
+        let attempt: Int
+        let locked: Bool?
+        let capacity: Int64
+        let revision: UInt
+    }
+
     private var allowed: Bool { api.session?.userId.value == owner && (owned || commerce.hasVerifiedMembership) }
+    private var locked: Bool? {
+        guard let link = item.externalLinks, let node = space.node(forLink: link, owner: ServiceID(owner)) else { return nil }
+        return space.isLocked(node)
+    }
 
     var body: some View {
         Group {
-            if allowed, let resource = resolved, resource.isImage, let url = resource.previewImageURL {
+            if allowed, locked != true, let resource = resolved, resource.isImage, let url = resource.previewImageURL {
                 CloudPhotoPreview(url: url, title: item.title, owner: owner)
-            } else if allowed, let clip = resolved?.clip {
+            } else if allowed, locked != true, let clip = resolved?.clip {
                 LinkedVideoView(search: "", initialClips: [clip], selectedClipID: clip.id, onPlaybackStarted: onPlaybackStarted)
                     .environment(\.sharedPreviewOwner, owner)
                     .environment(\.ownedCloudPlayback, owned)
@@ -57,10 +69,16 @@ struct CloudResourcePreview: View {
                                 retry: resolved == nil ? { attempt += 1 } : nil)
             }
         }
-        .task(id: attempt) {
+        .task(id: PreviewRequest(attempt: attempt, locked: locked, capacity: space.capacityBytes, revision: api.cloudDriveRevision)) {
             guard allowed else { dismiss(); return }
             error = nil
             do {
+                if let link = item.externalLinks {
+                    let node = try await space.accessibleSharedNode(link: link, owner: ServiceID(owner), api: api)
+                    guard node != nil || (!owned && commerce.hasVerifiedMembership) else {
+                        throw GlamoError.service("Save this file to Ecloud to preview it.")
+                    }
+                } else if owned { throw CloudSpaceError.unavailable }
                 let resource: DriveCollection
                 if item.previewImageURL != nil || item.clip != nil {
                     resource = item
@@ -72,7 +90,10 @@ struct CloudResourcePreview: View {
                 resolved = resource
                 if resource.previewImageURL == nil && resource.clip == nil { error = "Preview unavailable for this file." }
             } catch {
-                if !Task.isCancelled, allowed { self.error = error.localizedDescription }
+                if !Task.isCancelled, allowed {
+                    resolved = nil
+                    self.error = error.localizedDescription
+                }
             }
         }
         .onChange(of: allowed) { _, value in if !value { dismiss() } }

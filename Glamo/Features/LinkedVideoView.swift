@@ -371,6 +371,7 @@ struct LinkedVideoView: View {
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var space: CloudSpaceStore
     @StateObject private var feed = FeedStore()
     @StateObject private var players = PlaybackPool()
     @Environment(\.scenePhase) private var scenePhase
@@ -399,6 +400,12 @@ struct LinkedVideoView: View {
         (!ownedCloudPlayback || initialClips != nil)
             && commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback)
     }
+    private var checksCloudAccess: Bool { authorizeCloudClip != nil || sharedOwner != nil }
+    private var selectedCloudLock: Bool? {
+        guard let sharedOwner, let activeID, let clip = feed.entries.first(where: { $0.id == activeID })?.clip,
+              let link = clip.shortLink, let node = space.node(forLink: link, owner: ServiceID(sharedOwner)) else { return nil }
+        return space.isLocked(node)
+    }
 
     var body: some View {
         let showingClips = canPlay && (initialClips != nil || api.session != nil) && !feed.entries.isEmpty
@@ -422,7 +429,7 @@ struct LinkedVideoView: View {
                                     let clip = displayedClip(for: entry)
                                     Group {
                                         if let playback = players.controllers[entry.id],
-                                           authorizeCloudClip == nil || (authorizedEntry?.id == entry.id && activeID == entry.id) {
+                                           !checksCloudAccess || (authorizedEntry?.id == entry.id && activeID == entry.id) {
                                             ClipPage(clip: clip, active: activeID == entry.id,
                                                      controlInsets: container.safeAreaInsets, playback: playback,
                                                      didStartPlaying: {
@@ -464,7 +471,7 @@ struct LinkedVideoView: View {
                             }.scrollTargetLayout()
                         }.scrollTargetBehavior(.paging).scrollPosition(id: $activeID, anchor: .top).scrollIndicators(.hidden)
                             .onChange(of: activeID) { _, id in
-                                if authorizeCloudClip != nil, authorizedEntry?.id != id {
+                                if checksCloudAccess, authorizedEntry?.id != id {
                                     authorizedEntry = nil
                                     authorizationError = nil
                                 }
@@ -493,7 +500,9 @@ struct LinkedVideoView: View {
                 }
                 updatePlayerPool(selection: activeID)
             }
-            .task(id: AuthorizationRequest(id: activeID, retry: authorizationAttempt, visible: visible)) {
+            .task(id: AuthorizationRequest(id: activeID, retry: authorizationAttempt, visible: visible,
+                                           locked: selectedCloudLock, capacity: checksCloudAccess ? space.capacityBytes : 0,
+                                           revision: checksCloudAccess ? api.cloudDriveRevision : 0)) {
                 await authorizeSelection()
             }
             .task(id: api.session?.userId.value) {
@@ -573,7 +582,7 @@ struct LinkedVideoView: View {
     private func queuePoster(_ entry: PlaybackQueueEntry, safeInsets: EdgeInsets) -> some View {
         PlayerPoster(url: entry.clip.coverURL)
             .overlay {
-                if authorizeCloudClip != nil && activeID == entry.id {
+                if checksCloudAccess && activeID == entry.id {
                     if let authorizationError {
                         ScrollView {
                             VStack(spacing: 12) {
@@ -604,10 +613,13 @@ struct LinkedVideoView: View {
         let id: String?
         let retry: Int
         let visible: Bool
+        let locked: Bool?
+        let capacity: Int64
+        let revision: UInt
     }
 
     private func updatePlayerPool(selection: String?) {
-        if authorizeCloudClip == nil {
+        if !checksCloudAccess {
             players.update(entries: feed.entries, selectedID: selection)
         } else if let authorizedEntry, authorizedEntry.id == selection {
             // Passing only the verified selection prevents automatic media preloading for neighbours.
@@ -618,20 +630,44 @@ struct LinkedVideoView: View {
     }
 
     private func authorizeSelection() async {
-        guard let authorizeCloudClip else { return }
-        authorizedEntry = nil
+        guard checksCloudAccess else { return }
         authorizationError = nil
-        players.releaseAll()
+        if authorizedEntry?.id != activeID || selectedCloudLock == true {
+            authorizedEntry = nil
+            players.releaseAll()
+        }
         guard visible, canPlay, let activeID, let entry = feed.entries.first(where: { $0.id == activeID }) else { return }
         do {
-            let clip = try await authorizeCloudClip(entry.clip)
+            let clip: LessonClip
+            if let authorizeCloudClip {
+                if let sharedOwner { try await space.refresh(api: api, owner: ServiceID(sharedOwner)) }
+                clip = try await authorizeCloudClip(entry.clip)
+            } else {
+                guard let sharedOwner else { throw GlamoError.unauthorized }
+                let link = entry.clip.shortLink?.nilIfBlank
+                if let link {
+                    let node = try await space.accessibleSharedNode(link: link, owner: ServiceID(sharedOwner), api: api)
+                    guard node != nil || (!ownedCloudPlayback && commerce.hasVerifiedMembership) else {
+                        throw GlamoError.service("Save this file to Ecloud to preview it.")
+                    }
+                } else if ownedCloudPlayback || !commerce.hasVerifiedMembership {
+                    throw GlamoError.service("Preview unavailable for this file.")
+                }
+                clip = entry.clip
+            }
             try Task.checkCancellation()
             guard visible, canPlay, self.activeID == activeID else { return }
+            // A quota change that leaves this selection playable should preserve its current time and buffer.
+            if authorizedEntry?.id == activeID, players.controllers[activeID] != nil { return }
             let verified = PlaybackQueueEntry(id: activeID, clip: clip)
             authorizedEntry = verified
             players.update(entries: [verified], selectedID: activeID)
         } catch {
-            if !Task.isCancelled, visible, canPlay, self.activeID == activeID { authorizationError = error.localizedDescription }
+            if !Task.isCancelled, visible, canPlay, self.activeID == activeID {
+                authorizedEntry = nil
+                players.releaseAll()
+                authorizationError = error.localizedDescription
+            }
         }
     }
     @ViewBuilder private var feedStatus: some View {
@@ -1095,7 +1131,8 @@ private struct ClipPage: View {
                 .accessibilityFocused($focusedAction, equals: .more)
                 .accessibilityIdentifier("player.options")
             } else if let sharedOwner, !ownedCloudPlayback, let link = clip.shortLink?.nilIfBlank {
-                SharedCloudSaveButton(link: link, owner: sharedOwner, overVideo: true)
+                SharedCloudSaveButton(link: link, owner: sharedOwner, byteCount: clip.byteCount,
+                                      overVideo: true, onPresentationChange: purchasePresentation)
             } else {
                 Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }

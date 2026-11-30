@@ -752,3 +752,20 @@
 "Ecloud 节点不存在" = "لم يعد هذا العنصر متاحًا في مساحة التخزين السحابي لديك.";
 "资源正在同步，请稍后再试" = "تجري مزامنة هذا العنصر. حاول مجددًا بعد قليل.";
 "该目录正在初始化，请稍后重试" = "يجري تجهيز هذا المجلد. حاول مجددًا بعد قليل.";
+
+// Cloud storage and daily ad rewards.
+"Not enough cloud space" = "لا توجد مساحة كافية في السحابة";
+"Cloud storage" = "مساحة التخزين السحابية";
+"%@ available of %@" = "المتاح %1$@ من %2$@";
+"Watch an ad for %@ GB" = "شاهد إعلانًا للحصول على %@ غيغابايت";
+"Temporary space resets at 04:00 UTC." = "تُعاد تهيئة المساحة المؤقتة يوميًا الساعة 04:00 بالتوقيت العالمي المنسق.";
+"Cloud space added" = "تمت إضافة مساحة سحابية";
+"%@ GB added until 04:00 UTC." = "أُضيف %@ غيغابايت حتى الساعة 04:00 القادمة بالتوقيت العالمي المنسق.";
+"Locked" = "مقفل";
+"This item is locked. Free up cloud space to unlock it." = "هذا العنصر مقفل. أفرغ مساحة في السحابة لفتحه.";
+"Cloud space could not be calculated." = "تعذّر حساب المساحة السحابية.";
+"A storage reward is unavailable right now." = "لا تتوفر مكافأة التخزين الآن.";
+"The ad could not load. Please try again." = "تعذّر تحميل الإعلان. حاول مرة أخرى.";
+"The storage reward could not be added." = "تعذّرت إضافة مساحة التخزين المؤقتة.";
+"Finish the ad to add temporary storage." = "شاهد الإعلان حتى النهاية لإضافة مساحة تخزين مؤقتة.";
+"Some items in this folder can’t be moved." = "يتعذّر نقل بعض العناصر في هذا المجلد.";

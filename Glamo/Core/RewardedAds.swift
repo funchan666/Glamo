@@ -36,6 +36,9 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var consentSetupFinished = false
     private var appOpenAd: AppOpenAd?
     private var rewarded: RewardedAd?
+    private var spaceAd: RewardedAd?
+    private var spaceCompletion: CheckedContinuation<Int, Error>?
+    private var spaceResult: Result<Int, Error>?
     private var preparedInterstitial: (ad: InterstitialAd, owner: String, expires: ContinuousClock.Instant)?
     private var interstitialPreload: Task<Void, Never>?
     private var presentingInterstitial: InterstitialAd?
@@ -138,6 +141,66 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         }
     }
 
+    /// Only the SDK's earned-reward callback can credit cloud storage. Return to
+    /// the caller after dismissal so its confirmation appears over the file list.
+    func watchForCloudSpace(commerce: CommerceStore, capacity: CloudSpaceStore) async throws -> Int {
+        try Task.checkCancellation()
+        capacity.updateDay()
+        guard !busy, !isPresenting, !isPreparingAppOpen, !isPresentingPrivacyForm,
+              commerce.hasVerifiedRightsForCurrentAccount, !commerce.premium, !commerce.busy,
+              !commerce.preparingPurchase, let owner = commerce.api.session?.userId,
+              capacity.canClaimReward,
+              let placement = GoogleAdPlacement.resolve(for: 5, packagedAppID: packagedAppID,
+                                                          release: commerce.release) else {
+            throw GlamoError.service("A storage reward is unavailable right now.")
+        }
+        busy = true
+        defer { busy = false }
+        beginConsentIfNeeded { !commerce.busy && !commerce.preparingPurchase }
+        await consentTask?.value
+        try Task.checkCancellation()
+        try prepareSDK()
+        let ad: RewardedAd
+        do { ad = try await RewardedAd.load(with: placement.unitID, request: Request()) }
+        catch { throw GlamoError.service("The ad could not load. Please try again.") }
+        try Task.checkCancellation()
+        capacity.updateDay()
+        guard canRequestAds, commerce.hasVerifiedRightsForCurrentAccount,
+              commerce.api.session?.userId == owner, !commerce.premium, !commerce.busy,
+              !commerce.preparingPurchase, capacity.canClaimReward, !isPresenting,
+              UIApplication.shared.applicationState == .active else {
+            throw GlamoError.service("A storage reward is unavailable right now.")
+        }
+        try ad.canPresent(from: nil)
+        spaceAd = ad
+        spaceResult = nil
+        ad.fullScreenContentDelegate = self
+        isPresenting = true
+        return try await withCheckedThrowingContinuation { continuation in
+            spaceCompletion = continuation
+            ad.present(from: nil) { [weak self, weak ad] in
+                guard let self, let ad, self.spaceAd === ad, self.spaceResult == nil else { return }
+                let amount = capacity.rewardGB
+                if commerce.api.session?.userId == owner, !commerce.premium,
+                   capacity.claimReward(owner: owner) {
+                    self.spaceResult = .success(amount)
+                } else {
+                    self.spaceResult = .failure(GlamoError.service("The storage reward could not be added."))
+                }
+            }
+        }
+    }
+
+    private func finishSpaceAd(_ failureMessage: String) {
+        let result = spaceResult ?? .failure(GlamoError.service(failureMessage))
+        let completion = spaceCompletion
+        spaceAd = nil
+        spaceResult = nil
+        spaceCompletion = nil
+        isPresenting = false
+        completion?.resume(with: result)
+    }
+
     func preloadInterstitial(commerce: CommerceStore) {
         guard let placement = GoogleDemoAds.placement(unitID: GoogleDemoAds.interstitialUnit, packagedAppID: packagedAppID),
               let owner = commerce.api.session?.userId.value, commerce.hasVerifiedRightsForCurrentAccount,
@@ -193,7 +256,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 
     func cancelRewardLoading() {
-        guard !isPresenting else { return }
+        guard !isPresenting, rewardAttempt != nil else { return }
         rewardAttempt = nil
         busy = false
     }
@@ -493,6 +556,10 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             return
         }
         if let current = presentingInterstitial, ad === current { finishInterstitial(); return }
+        if let current = spaceAd, ad === current {
+            finishSpaceAd("Finish the ad to add temporary storage.")
+            return
+        }
         guard let current = rewarded, ad === current else { return }
         rewarded = nil
         unavailableReward = nil
@@ -503,6 +570,10 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
         if let current = appOpenAd, ad === current { finishAppOpen(); return }
         if let current = presentingInterstitial, ad === current { finishInterstitial(); return }
+        if let current = spaceAd, ad === current {
+            finishSpaceAd("The ad could not load. Please try again.")
+            return
+        }
         guard let current = rewarded, ad === current else { return }
         rewarded = nil
         isPresenting = false

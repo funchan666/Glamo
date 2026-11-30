@@ -68,7 +68,6 @@ struct MembershipView: View {
                                 }
                             }
                             VStack(alignment: .leading, spacing: 8) {
-                                cloudAvailability
                                 if !commerce.premium, selectedPlan != nil { renewalDisclosure }
                                 purchaseFeedback
                                     .id("membership.purchaseFeedback")
@@ -140,13 +139,6 @@ struct MembershipView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .driveGlassCard()
-    }
-
-    private var cloudAvailability: some View {
-        LocalizedText("10 TB of cloud storage is coming soon.")
-            .driveFont(12, relativeTo: .caption)
-            .foregroundStyle(DriveStyle.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func benefit(_ title: String, symbol: GlamoGlyph) -> some View {
@@ -409,6 +401,7 @@ struct AccountView: View {
     @Environment(\.driveBottomOverlayInset) private var bottomOverlayInset
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var capacity: CloudSpaceStore
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
@@ -419,6 +412,7 @@ struct AccountView: View {
     @State private var copiedAccountID = false
     @State private var paywall = false
     @State private var storagePresented = false
+    @State private var cloudSpacePresented = false
     let showActivity: () -> Void
 
     var body: some View {
@@ -434,16 +428,24 @@ struct AccountView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     identity
                     VStack(spacing: 0) {
-                        if let base = commerce.release?.cloudStoragePolicy?.baseGB, !commerce.premium {
-                            HStack {
-                                LocalizedText("Cloud drive").driveFont(16, relativeTo: .subheadline, weight: .medium)
-                                Spacer(minLength: 8)
-                                LocalizedText("Free plan · %@ GB", base.formatted(.number.locale(locale)))
-                                    .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                        Button { cloudSpacePresented = true } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    LocalizedText("Cloud storage").driveFont(16, relativeTo: .subheadline, weight: .medium)
+                                    Spacer(minLength: 8)
+                                    disclosureChevron
+                                }
+                                CloudSpaceBalance()
+                                if let used = capacity.usedBytes, capacity.capacityBytes > 0 {
+                                    DriveMeter(value: min(1, Double(used) / Double(capacity.capacityBytes)),
+                                               tint: used > capacity.capacityBytes ? GlamoStyle.danger : DriveStyle.accent, thickness: 6)
+                                        .accessibilityHidden(true)
+                                }
                             }
-                            .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 44)
-                            Divider().overlay(GlamoStyle.line).padding(.horizontal, 16)
-                        }
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(PressStyle()).accessibilityElement(children: .combine)
+                        Divider().overlay(GlamoStyle.line).padding(.horizontal, 16)
                         librarySummary
                         Divider().overlay(GlamoStyle.line).padding(.horizontal, 16)
                         plusEntry
@@ -466,6 +468,7 @@ struct AccountView: View {
         .onDisappear { copiedAccountID = false }
         .onChange(of: api.session?.userId.value) { _, _ in copiedAccountID = false }
         .fullScreenCover(isPresented: $paywall) { MembershipView() }
+        .driveDialog(isPresented: $cloudSpacePresented) { CloudSpaceNotice(insufficient: false) }
         .driveDialog(isPresented: $storagePresented, maxWidth: 460, height: 580) { StorageManagementSheet() }
     }
 
@@ -654,6 +657,122 @@ struct AccountView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+private struct CloudSpaceBalance: View {
+    @EnvironmentObject private var capacity: CloudSpaceStore
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        Group {
+            if let available = capacity.remainingBytes {
+                LocalizedText("%@ available of %@",
+                              available.formatted(.byteCount(style: .file).locale(locale)),
+                              capacity.capacityBytes.formatted(.byteCount(style: .file).locale(locale)))
+            } else if capacity.isRefreshing {
+                LocalizedText("Calculating…")
+            } else {
+                LocalizedText("Cloud space could not be calculated.")
+            }
+        }
+        .driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
+        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct CloudSpaceNotice: View {
+    let insufficient: Bool
+    @EnvironmentObject private var capacity: CloudSpaceStore
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var ads: RewardedAds
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @State private var awardedGB: Int?
+    @State private var error: String?
+    @State private var working = false
+    @State private var pendingTask: Task<Void, Never>?
+    @State private var paywall = false
+
+    private var offersReward: Bool {
+        capacity.canClaimReward && commerce.hasVerifiedRightsForCurrentAccount
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                LocalizedText(awardedGB != nil ? "Cloud space added" : insufficient ? "Not enough cloud space" : "Cloud storage")
+                    .driveFont(20, relativeTo: .headline, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if awardedGB == nil {
+                    IconButton(symbol: .close, label: "Close") {
+                        pendingTask?.cancel()
+                        dismiss()
+                    }
+                }
+            }
+            if let awardedGB {
+                LocalizedText("%@ GB added until 04:00 UTC.", awardedGB.formatted(.number.locale(locale)))
+                    .driveFont(16, relativeTo: .body)
+                CloudSpaceBalance()
+                Button { dismiss() } label: { LocalizedText("OK") }.buttonStyle(DriveDialogButtonStyle(primary: true))
+            } else {
+                CloudSpaceBalance()
+                if !commerce.hasVerifiedRightsForCurrentAccount || (capacity.remainingBytes == nil && !capacity.isRefreshing) {
+                    Button { pendingTask = Task { await reload() } } label: { LocalizedText("Retry") }
+                        .buttonStyle(DriveDialogButtonStyle()).disabled(working)
+                }
+                if let error { ErrorNote(message: error) }
+                if !commerce.hasVerifiedMembership {
+                    LocalizedText("Temporary space resets at 04:00 UTC.")
+                        .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                    if offersReward {
+                        Button { pendingTask = Task { await watch() } } label: {
+                            if working { ProgressView().accessibilityLabel("Loading…") }
+                            else { LocalizedText("Watch an ad for %@ GB", capacity.rewardGB.formatted(.number.locale(locale))) }
+                        }
+                        .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(working || ads.busy || ads.isPresenting)
+                    }
+                    Button { paywall = true } label: { LocalizedText("Get Plus") }
+                        .buttonStyle(DriveDialogButtonStyle(primary: !offersReward)).disabled(working)
+                }
+            }
+        }
+        .padding(20).foregroundStyle(DriveStyle.ink)
+        .onDisappear {
+            if !ads.isPresenting { pendingTask?.cancel() }
+        }
+        .fullScreenCover(isPresented: $paywall) {
+            MembershipView().environment(\.driveFloatingPresentation, false)
+        }
+        .onChange(of: api.session?.userId) { previous, current in
+            if previous != nil, previous != current { dismiss() }
+        }
+    }
+
+    private func reload() async {
+        guard !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await api.prepareVisitor()
+            guard let owner = api.session?.userId else { throw GlamoError.unauthorized }
+            if !commerce.hasVerifiedRightsForCurrentAccount { await commerce.refresh() }
+            try Task.checkCancellation()
+            try await capacity.refresh(api: api, owner: owner, force: true)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func watch() async {
+        guard !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do { awardedGB = try await ads.watchForCloudSpace(commerce: commerce, capacity: capacity) }
+        catch { self.error = error.localizedDescription }
     }
 }
 

@@ -26,6 +26,7 @@
 		EC1210000000000000000031 /* Glamo/Features/SharedFileRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000032 /* Glamo/Features/SharedFileRow.swift */; };
 		EC1210000000000000000021 /* Glamo/Features/CloudDriveBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000022 /* Glamo/Features/CloudDriveBrowser.swift */; };
 		EC1210000000000000000011 /* Glamo/Core/CloudDriveAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000012 /* Glamo/Core/CloudDriveAPI.swift */; };
+		EC1210000000000000000051 /* Glamo/Core/CloudSpaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000052 /* Glamo/Core/CloudSpaceStore.swift */; };
 		7B7855892215464D7C4CB60A /* Glamo/Core/RewardedAds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 675FC4243CA06F6ED86F21AC /* Glamo/Core/RewardedAds.swift */; };
 		81F1CA728D14A09FCC01D07F /* Glamo/App/DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BD89A549F49134CAB0C817 /* Glamo/App/DesignSystem.swift */; };
 		8B7AC1860EA6FD5B4C472DA6 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 1E2EBF992EE4434C89FA31D5 /* GoogleMobileAds */; };
@@ -92,6 +93,7 @@
 		EC1210000000000000000032 /* Glamo/Features/SharedFileRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/SharedFileRow.swift; sourceTree = SOURCE_ROOT; };
 		EC1210000000000000000022 /* Glamo/Features/CloudDriveBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/CloudDriveBrowser.swift; sourceTree = SOURCE_ROOT; };
 		EC1210000000000000000012 /* Glamo/Core/CloudDriveAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/CloudDriveAPI.swift; sourceTree = SOURCE_ROOT; };
+		EC1210000000000000000052 /* Glamo/Core/CloudSpaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/CloudSpaceStore.swift; sourceTree = SOURCE_ROOT; };
 		E4BD89A549F49134CAB0C817 /* Glamo/App/DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/App/DesignSystem.swift; sourceTree = SOURCE_ROOT; };
 		E9FAF94BF00712214ACC6040 /* Glamo/Core/OfflineVideoCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/OfflineVideoCache.swift; sourceTree = SOURCE_ROOT; };
 		EC62DF084BD6179B0CD0BFAA /* Glamo/Features/MembershipView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/MembershipView.swift; sourceTree = SOURCE_ROOT; };
@@ -137,6 +139,7 @@
 				EC1210000000000000000032 /* Glamo/Features/SharedFileRow.swift */,
 				EC1210000000000000000022 /* Glamo/Features/CloudDriveBrowser.swift */,
 				EC1210000000000000000012 /* Glamo/Core/CloudDriveAPI.swift */,
+				EC1210000000000000000052 /* Glamo/Core/CloudSpaceStore.swift */,
 				EFC3AA166887DDAA8FB0EBD0 /* Glamo/Core/CommerceStore.swift */,
 				1983D2A3DA5E7E885A18C42A /* Glamo/Core/LibraryStore.swift */,
 				4F5C66D3BCB0711DB84F1A3B /* Glamo/Core/LessonContracts.swift */,
@@ -266,6 +269,7 @@
 				EC1210000000000000000031 /* Glamo/Features/SharedFileRow.swift in Sources */,
 				EC1210000000000000000021 /* Glamo/Features/CloudDriveBrowser.swift in Sources */,
 				EC1210000000000000000011 /* Glamo/Core/CloudDriveAPI.swift in Sources */,
+				EC1210000000000000000051 /* Glamo/Core/CloudSpaceStore.swift in Sources */,
 				260CF880F17F5608D6824066 /* Glamo/Core/CommerceStore.swift in Sources */,
 				C68F5643B660D6177C54038C /* Glamo/Core/LibraryStore.swift in Sources */,
 				C7F5D928DE552FB7782E6664 /* Glamo/Core/LessonContracts.swift in Sources */,

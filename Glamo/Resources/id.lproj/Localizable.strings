@@ -752,3 +752,20 @@
 "Ecloud 节点不存在" = "Item ini sudah tidak tersedia di drive cloud kamu.";
 "资源正在同步，请稍后再试" = "Item ini sedang disinkronkan. Coba lagi sebentar.";
 "该目录正在初始化，请稍后重试" = "Folder ini sedang disiapkan. Coba lagi sebentar.";
+
+// Cloud storage and daily ad rewards.
+"Not enough cloud space" = "Ruang cloud tidak cukup";
+"Cloud storage" = "Penyimpanan cloud";
+"%@ available of %@" = "Tersedia %1$@ dari %2$@";
+"Watch an ad for %@ GB" = "Tonton iklan untuk menambah %@ GB";
+"Temporary space resets at 04:00 UTC." = "Ruang sementara direset setiap hari pukul 04.00 UTC.";
+"Cloud space added" = "Ruang cloud ditambahkan";
+"%@ GB added until 04:00 UTC." = "%@ GB ditambahkan hingga pukul 04.00 UTC berikutnya.";
+"Locked" = "Terkunci";
+"This item is locked. Free up cloud space to unlock it." = "Item ini terkunci. Kosongkan ruang cloud untuk membukanya.";
+"Cloud space could not be calculated." = "Ruang cloud tidak dapat dihitung.";
+"A storage reward is unavailable right now." = "Tambahan ruang dari iklan saat ini tidak tersedia.";
+"The ad could not load. Please try again." = "Iklan gagal dimuat. Coba lagi.";
+"The storage reward could not be added." = "Ruang tambahan tidak dapat diberikan.";
+"Finish the ad to add temporary storage." = "Tonton iklan sampai selesai untuk menambah ruang sementara.";
+"Some items in this folder can’t be moved." = "Beberapa item di folder ini tidak dapat dipindahkan.";

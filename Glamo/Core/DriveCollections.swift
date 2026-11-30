@@ -133,7 +133,7 @@ struct LandingResource: Decodable {
         return seconds.isFinite && seconds > 0 ? seconds : nil
     }
 
-    private static func creationDate(_ raw: String?) -> Date? {
+    static func creationDate(_ raw: String?) -> Date? {
         guard let raw else { return nil }
         if let value = Double(raw), value.isFinite, value > 0 {
             return Date(timeIntervalSince1970: value > 10_000_000_000 ? value / 1000 : value)
@@ -153,6 +153,85 @@ struct LandingResource: Decodable {
 struct LandingResourcePage: Decodable {
     let list: [LandingResource]
     let total: ServiceID?
+}
+
+extension APIClient {
+    // A folder's size can be omitted or zero before its contents are expanded.
+    // Walk its public listing on demand, without creating entries in the guest's drive.
+    func bytesToSave(link: String, knownBytes: Int64?, isFolder: Bool, owner: ServiceID) async throws -> Int64 {
+        if let knownBytes, knownBytes > 0 || (!isFolder && knownBytes == 0) { return knownBytes }
+        let resource = try await sharedResource(link: link, owner: owner)
+        if let bytes = resource.byteCount, bytes > 0 || (!resource.isFolder && bytes == 0) { return bytes }
+        guard resource.isFolder else { throw CloudSpaceError.unavailable }
+        return try await folderBytes(link: link, owner: owner, ancestors: [])
+    }
+
+    private func folderBytes(link: String, owner: ServiceID, ancestors: Set<String>) async throws -> Int64 {
+        guard !ancestors.contains(link) else { throw CloudSpaceError.unavailable }
+        let path = ancestors.union([link])
+        var size: Int64 = 0
+        var seen = Set<String>()
+        var page = 1
+        while true {
+            try Task.checkCancellation()
+            guard session?.userId == owner else { throw GlamoError.unauthorized }
+            let result = try await collectionPage(link: link, page: page)
+            for entry in result.list {
+                guard let child = entry.collection(), seen.insert(child.id).inserted else {
+                    throw CloudSpaceError.unavailable
+                }
+                let bytes: Int64
+                if let known = child.byteCount, known > 0 || (!child.isFolder && known == 0) {
+                    bytes = known
+                } else if let childLink = child.externalLinks {
+                    if child.isFolder { bytes = try await folderBytes(link: childLink, owner: owner, ancestors: path) }
+                    else {
+                        let details = try await sharedResource(link: childLink, owner: owner)
+                        guard let reported = details.byteCount else { throw CloudSpaceError.unavailable }
+                        bytes = reported
+                    }
+                } else { throw CloudSpaceError.unavailable }
+                let (newSize, overflow) = size.addingReportingOverflow(bytes)
+                guard !overflow else { throw CloudSpaceError.unavailable }
+                size = newSize
+            }
+            if let total = result.total.flatMap({ Int($0.value) }) {
+                if seen.count == total { return size }
+                guard seen.count < total, !result.list.isEmpty else { throw CloudSpaceError.unavailable }
+            } else if result.list.count < 10 { return size }
+            page += 1
+        }
+    }
+}
+
+@MainActor
+extension CloudSpaceStore {
+    func requireUnlocked(_ node: CloudDriveNode) throws {
+        switch isLocked(node) {
+        case .some(false): return
+        case .some(true): throw GlamoError.service("This item is locked. Free up cloud space to unlock it.")
+        case nil: throw CloudSpaceError.unavailable
+        }
+    }
+
+    func accessibleSharedNode(link: String, owner: ServiceID, api: APIClient) async throws -> CloudDriveNode? {
+        let preferred = try await resolveNode(forLink: link, api: api, owner: owner)
+        try Task.checkCancellation()
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+        // Verify current ownership, even when an earlier page still shows the item as saved.
+        // Opening a lazily synced folder can also add a child after the inventory read.
+        let preferredID = preferred?.id
+        var current = try await api.findCloudNode(link: link, id: preferredID, owner: owner)
+        if current == nil, preferredID != nil {
+            current = try await api.findCloudNode(link: link, owner: owner)
+        }
+        guard let node = current else { return nil }
+        if isLocked(node) == nil { try await refresh(api: api, owner: owner, force: true) }
+        try Task.checkCancellation()
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+        try requireUnlocked(node)
+        return node
+    }
 }
 
 @MainActor

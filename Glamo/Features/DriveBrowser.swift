@@ -1656,121 +1656,10 @@ private struct DriveDatedFiles<Row: View>: View {
     }
 }
 
-@MainActor
-final class CloudUploadStore: ObservableObject {
-    struct Transfer: Identifiable {
-        enum State {
-            case uploading(Double)
-            case uploaded
-            case failed(String)
-            case unconfirmed
-        }
-
-        let id: UUID
-        let name: String
-        let ownerID: String?
-        var state: State
-
-        var isFailure: Bool {
-            switch state {
-            case .failed, .unconfirmed: true
-            case .uploading, .uploaded: false
-            }
-        }
-    }
-
-    @Published private(set) var transfers: [Transfer] = []
-    var isUploading: Bool { transfers.contains { if case .uploading = $0.state { true } else { false } } }
-
-    static func supports(_ file: PracticeRecording) -> Bool {
-        ["mp4", "mov", "webm"].contains(file.fileExtension)
-    }
-
-    func transfer(for id: UUID, ownerID: String?) -> Transfer? {
-        transfers.first { $0.id == id && ($0.ownerID == nil || $0.ownerID == ownerID) }
-    }
-
-    func canStart(_ file: PracticeRecording, ownerID: String?) -> Bool {
-        guard !isUploading, Self.supports(file) else { return false }
-        guard let transfer = transfer(for: file.id, ownerID: ownerID) else { return true }
-        if case .failed = transfer.state { return true }
-        return false
-    }
-
-    func start(_ file: PracticeRecording, library: LibraryStore, api: APIClient) {
-        let ownerID = api.session?.userId.value
-        guard canStart(file, ownerID: ownerID) else { return }
-        let url = library.url(for: file)
-        let id = file.id
-        let name = file.displayName
-        transfers.removeAll { $0.id == id && ($0.ownerID == nil || $0.ownerID == ownerID) }
-        transfers.insert(Transfer(id: id, name: name, ownerID: ownerID, state: .uploading(0)), at: 0)
-        Task {
-            do {
-                try await api.prepareVisitor()
-                guard let owner = api.session?.userId.value, ownerID == nil || ownerID == owner else {
-                    throw GlamoError.unauthorized
-                }
-                if ownerID == nil {
-                    // Bind a first upload to its guest once the same request has obtained one.
-                    transfers[0] = Transfer(id: id, name: name, ownerID: owner, state: .uploading(0))
-                }
-                _ = try await api.uploadCloudVideo(file: url, name: name) { progress in
-                    self.transfers[0].state = .uploading(progress)
-                }
-                transfers[0].state = .uploaded
-            } catch CloudVideoUploadError.confirmationUncertain {
-                transfers[0].state = .unconfirmed
-            } catch {
-                transfers[0].state = .failed(DeviceSpaceFailure.description(for: error))
-            }
-        }
-    }
-}
-
-private struct DriveUploadStatus: View {
-    let transfer: CloudUploadStore.Transfer
-    var retry: (() -> Void)? = nil
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: transfer.name)
-                .driveFont(15, relativeTo: .subheadline, weight: .semibold)
-                .lineLimit(2).truncationMode(.middle)
-            switch transfer.state {
-            case .uploading(let progress):
-                let percent = FloatingPointFormatStyle<Double>.Percent(locale: locale)
-                    .precision(.fractionLength(0))
-                LocalizedText("Uploading to Ecloud…").font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
-                Text(verbatim: percent.format(progress)).font(.glam(.caption)).monospacedDigit()
-                DriveMeter(value: progress, thickness: 5)
-            case .uploaded:
-                LocalizedText("Uploaded to Ecloud").font(.glam(.subheadline, weight: .semibold))
-                    .foregroundStyle(DriveStyle.link)
-            case .failed(let message):
-                LocalizedText("Couldn’t upload to Ecloud").font(.glam(.subheadline, weight: .semibold))
-                    .foregroundStyle(GlamoStyle.danger)
-                if message != "Couldn’t upload to Ecloud" { ErrorNote(message: message) }
-                if let retry {
-                    ActionButton(title: "Try again", primary: false, action: retry)
-                }
-            case .unconfirmed:
-                ErrorNote(message: "Ecloud couldn’t confirm this upload.")
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .driveGlassCard(radius: 16)
-    }
-}
-
 enum DriveActivityFilter: String, CaseIterable {
     case all = "All"
     case imports = "Imports"
     case exports = "Exports"
-    case uploads = "Uploads"
     case downloads = "Downloads"
     case failed = "Failed"
 
@@ -1779,7 +1668,6 @@ enum DriveActivityFilter: String, CaseIterable {
         case .all: "No transfers yet"
         case .imports: "No imported videos"
         case .exports: "No exported files"
-        case .uploads: "No uploads yet"
         case .downloads: "No offline downloads"
         case .failed: "No failed transfers"
         }
@@ -1790,7 +1678,6 @@ enum DriveActivityFilter: String, CaseIterable {
         case .all: "Imports, downloads and exports appear here."
         case .imports: "Import videos from Files or Photos."
         case .exports: "Export a video or audio file to see it here."
-        case .uploads: "Upload a video from the file options."
         case .downloads: "Save an online video to make it available offline."
         case .failed: "Failed imports and downloads appear here."
         }
@@ -1799,8 +1686,6 @@ enum DriveActivityFilter: String, CaseIterable {
 
 struct DriveActivityView: View {
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var api: APIClient
-    @EnvironmentObject private var cloudUploads: CloudUploadStore
     @Environment(\.locale) private var locale
     @Binding var filter: DriveActivityFilter
     let play: (PracticeRecording, [PracticeRecording]) -> Void
@@ -1813,7 +1698,6 @@ struct DriveActivityView: View {
             case .all: true
             case .imports: !movie.isExport
             case .exports: movie.isExport
-            case .uploads: false
             case .downloads: false
             case .failed: false
             }
@@ -1823,17 +1707,13 @@ struct DriveActivityView: View {
             (library.importingVideo || library.fileImport != nil)
         let failures = filter == .failed ? (library.fileImport?.failures ?? []) : []
         let downloads = library.savedVideos.filter { filter == .all || filter == .downloads || (filter == .failed && $0.state == .failed) }
-        let uploads = cloudUploads.transfers.filter {
-            ($0.ownerID == nil || $0.ownerID == api.session?.userId.value) &&
-                (filter == .all || filter == .uploads || (filter == .failed && $0.isFailure))
-        }
         VStack(spacing: 0) {
             activityHeader
                 .padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
             GeometryReader { container in
                 ScrollView {
-                    if movies.isEmpty, !showsImportStatus, failures.isEmpty, downloads.isEmpty, uploads.isEmpty {
+                    if movies.isEmpty, !showsImportStatus, failures.isEmpty, downloads.isEmpty {
                         DriveWorkspaceEmpty(artwork: "DriveActivityArtwork",
                                             artworkWidth: min(container.size.width * 0.46, container.size.height * 0.40, 204),
                                             title: filter.emptyTitle, message: filter.emptyMessage, messageWidth: 190) { EmptyView() }
@@ -1852,7 +1732,6 @@ struct DriveActivityView: View {
                                 .driveGlassCard()
                             }
                             if !downloads.isEmpty { OfflineTransfersSection(cache: library.offline, records: downloads) }
-                            if !uploads.isEmpty { uploadTransfers(uploads) }
                             if let latestExport { exportSummary(latestExport, queue: movies) }
                             if !otherFiles.isEmpty {
                                 DriveDatedFiles(files: otherFiles, date: \.date) { movie, time in
@@ -1868,20 +1747,6 @@ struct DriveActivityView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }.driveScreenBackground()
-    }
-
-    private func uploadTransfers(_ transfers: [CloudUploadStore.Transfer]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            LocalizedText("Uploads").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
-            ForEach(transfers) { transfer in
-                if let file = library.movies.first(where: { $0.id == transfer.id }),
-                   cloudUploads.canStart(file, ownerID: api.session?.userId.value) {
-                    DriveUploadStatus(transfer: transfer) { cloudUploads.start(file, library: library, api: api) }
-                } else {
-                    DriveUploadStatus(transfer: transfer)
-                }
-            }
-        }
     }
 
     private var activityHeader: some View {
@@ -2161,8 +2026,6 @@ struct DriveItemSheet: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var commerce: CommerceStore
-    @EnvironmentObject private var api: APIClient
-    @EnvironmentObject private var cloudUploads: CloudUploadStore
     let item: DriveItem
     let pausePlayback: () -> Void
     private let closeVideoOptions: (() -> Void)?
@@ -2280,7 +2143,6 @@ struct DriveItemSheet: View {
                 Divider().overlay(DriveStyle.separator)
                 if case .file(let file) = current {
                     favoriteOption(file)
-                    cloudUploadOption(file)
                     if sharing || shareError != nil || share != nil || shareOutcome != nil { shareStatus(for: file) }
                     if !file.isAudio {
                         compactOption("Export video", glyph: .driveShare,
@@ -2321,21 +2183,6 @@ struct DriveItemSheet: View {
             }
         }
         .padding(16).foregroundStyle(DriveStyle.ink).preferredColorScheme(.light)
-    }
-
-    @ViewBuilder private func cloudUploadOption(_ file: PracticeRecording) -> some View {
-        if CloudUploadStore.supports(file) {
-            let ownerID = api.session?.userId.value
-            if let transfer = cloudUploads.transfer(for: file.id, ownerID: ownerID) {
-                DriveUploadStatus(transfer: transfer)
-            }
-            if cloudUploads.canStart(file, ownerID: ownerID) {
-                compactOption("Upload to Ecloud", glyph: .driveActivity, tint: DriveStyle.accent) {
-                    pausePlayback()
-                    cloudUploads.start(file, library: library, api: api)
-                }
-            }
-        }
     }
 
     private func compactOption(_ title: String, glyph: GlamoGlyph, tint: Color,

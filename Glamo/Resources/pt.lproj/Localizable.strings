@@ -752,3 +752,20 @@
 "Ecloud 节点不存在" = "Este item não está mais disponível no seu drive na nuvem.";
 "资源正在同步，请稍后再试" = "Este item está sendo sincronizado. Tente de novo em instantes.";
 "该目录正在初始化，请稍后重试" = "Esta pasta está sendo preparada. Tente de novo em instantes.";
+
+// Cloud storage and daily ad rewards.
+"Not enough cloud space" = "Espaço insuficiente na nuvem";
+"Cloud storage" = "Armazenamento na nuvem";
+"%@ available of %@" = "%1$@ disponíveis de %2$@";
+"Watch an ad for %@ GB" = "Assistir a um anúncio para ganhar %@ GB";
+"Temporary space resets at 04:00 UTC." = "O espaço temporário é redefinido diariamente às 04:00 UTC.";
+"Cloud space added" = "Espaço adicionado à nuvem";
+"%@ GB added until 04:00 UTC." = "Mais %@ GB disponíveis até as próximas 04:00 UTC.";
+"Locked" = "Bloqueado";
+"This item is locked. Free up cloud space to unlock it." = "Este item está bloqueado. Libere espaço na nuvem para desbloqueá-lo.";
+"Cloud space could not be calculated." = "Não foi possível calcular o espaço na nuvem.";
+"A storage reward is unavailable right now." = "Não é possível ganhar espaço com anúncios agora.";
+"The ad could not load. Please try again." = "Não foi possível carregar o anúncio. Tente novamente.";
+"The storage reward could not be added." = "Não foi possível adicionar o espaço temporário.";
+"Finish the ad to add temporary storage." = "Assista ao anúncio até o fim para ganhar espaço temporário.";
+"Some items in this folder can’t be moved." = "Alguns itens desta pasta não podem ser movidos.";
