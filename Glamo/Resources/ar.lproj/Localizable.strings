@@ -738,6 +738,8 @@
 "Download file" = "تنزيل الملف";
 "Save to Ecloud" = "حفظ في Ecloud";
 "Saved to Ecloud" = "تم الحفظ في Ecloud";
+"Save again" = "حفظ مرة أخرى";
+"Another copy could not be saved to Ecloud." = "تعذر حفظ نسخة أخرى في Ecloud.";
 "Save this file to Ecloud to preview it." = "احفظ هذا الملف في Ecloud لمعاينته.";
 "Couldn’t load image" = "تعذّر تحميل الصورة";
 "No download address is available for this file." = "لا يتوفر رابط تنزيل لهذا الملف.";

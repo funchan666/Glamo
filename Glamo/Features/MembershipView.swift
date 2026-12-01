@@ -398,6 +398,11 @@ private var plusArtwork: some View {
 }
 
 struct AccountView: View {
+    private struct UsageRequest: Equatable {
+        let owner: ServiceID
+        let revision: UInt
+    }
+
     @Environment(\.driveBottomOverlayInset) private var bottomOverlayInset
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
@@ -406,6 +411,7 @@ struct AccountView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.scenePhase) private var scenePhase
     @State private var deviceCapacity: Int64?
     @State private var deviceAvailable: Int64?
     @State private var measuredFileBytes: Int64?
@@ -413,7 +419,13 @@ struct AccountView: View {
     @State private var paywall = false
     @State private var storagePresented = false
     @State private var cloudSpacePresented = false
+    let isActive: Bool
     let showActivity: () -> Void
+
+    private var usageRequest: UsageRequest? {
+        guard isActive, scenePhase == .active, let owner = api.session?.userId else { return nil }
+        return UsageRequest(owner: owner, revision: api.cloudDriveRevision)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -460,6 +472,10 @@ struct AccountView: View {
         }
         .driveScreenBackground()
         .task(id: storageRevision) { await refreshStorage() }
+        .task(id: usageRequest) {
+            guard let request = usageRequest else { return }
+            try? await capacity.refresh(api: api, owner: request.owner, force: capacity.usedBytes == nil)
+        }
         .task(id: copiedAccountID) {
             guard copiedAccountID else { return }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }

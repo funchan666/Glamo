@@ -738,6 +738,8 @@
 "Download file" = "Unduh file";
 "Save to Ecloud" = "Simpan ke Ecloud";
 "Saved to Ecloud" = "Tersimpan di Ecloud";
+"Save again" = "Simpan lagi";
+"Another copy could not be saved to Ecloud." = "Salinan tambahan tidak dapat disimpan ke Ecloud.";
 "Save this file to Ecloud to preview it." = "Simpan file ini ke Ecloud untuk melihat pratinjaunya.";
 "Couldn’t load image" = "Gagal memuat gambar";
 "No download address is available for this file." = "Tautan unduhan untuk file ini tidak tersedia.";

@@ -56,11 +56,6 @@ private struct CloudSpaceLifecycle: ViewModifier {
     @ObservedObject var capacity: CloudSpaceStore
     @Environment(\.scenePhase) private var phase
 
-    private struct Inventory: Equatable {
-        let owner: ServiceID?
-        let revision: UInt
-    }
-
     private func configure() {
         capacity.configure(owner: api.session?.userId, isPlus: commerce.hasVerifiedMembership,
                            policy: commerce.release?.cloudStoragePolicy)
@@ -68,11 +63,11 @@ private struct CloudSpaceLifecycle: ViewModifier {
 
     func body(content: Content) -> some View {
         let policy = commerce.release?.cloudStoragePolicy
-        let inventory = Inventory(owner: api.session?.userId, revision: api.cloudDriveRevision)
+        let owner = api.session?.userId
         let expiry = commerce.expiration.flatMap { $0 > Date() ? $0 : nil }
         let deadline = min(expiry ?? capacity.nextReset, capacity.nextReset)
         content
-            .onChange(of: inventory.owner, initial: true) { _, _ in configure() }
+            .onChange(of: owner, initial: true) { _, _ in configure() }
             .onChange(of: commerce.hasVerifiedMembership) { _, _ in configure() }
             .onChange(of: policy) { _, _ in configure() }
             .onChange(of: phase) { _, newPhase in
@@ -80,11 +75,6 @@ private struct CloudSpaceLifecycle: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 configure()
-            }
-            .task(id: phase == .active ? inventory : nil) {
-                guard phase == .active, let owner = inventory.owner else { return }
-                configure()
-                try? await capacity.refresh(api: api, owner: owner, force: true)
             }
             .task(id: phase == .active ? deadline : nil) {
                 guard phase == .active else { return }
@@ -355,7 +345,7 @@ struct GlamoRootView: View {
                          usesVideoWindow: usesFilesVideoWindow, playVideos: playFilesVideos)
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.files) }.tag(GlamoTab.files)
-            AccountView(showActivity: { openActivity(.all) })
+            AccountView(isActive: tab == .profile && destinations.isEmpty, showActivity: { openActivity(.all) })
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.profile) }.tag(GlamoTab.profile)
         }

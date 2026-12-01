@@ -738,6 +738,8 @@
 "Download file" = "Download file";
 "Save to Ecloud" = "Save to Ecloud";
 "Saved to Ecloud" = "Saved to Ecloud";
+"Save again" = "Save again";
+"Another copy could not be saved to Ecloud." = "Another copy could not be saved to Ecloud.";
 "Save this file to Ecloud to preview it." = "Save this file to Ecloud to preview it.";
 "Couldn’t load image" = "Couldn’t load image";
 "No download address is available for this file." = "No download address is available for this file.";

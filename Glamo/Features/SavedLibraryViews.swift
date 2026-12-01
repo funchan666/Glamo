@@ -64,7 +64,7 @@ struct SharedCloudSaveButton: View {
         if space.node(forLink: link, owner: ServiceID(owner)) != nil { return true }
         return savedSnapshot == lookup && (space.isRefreshing || space.usedBytes == nil)
     }
-    private var title: String { saved ? "Saved to Ecloud" : "Save to Ecloud" }
+    private var title: String { saved ? "Save again" : "Save to Ecloud" }
 
     var body: some View {
         Button(action: save) {
@@ -87,7 +87,7 @@ struct SharedCloudSaveButton: View {
         .buttonStyle(PressStyle())
         .foregroundStyle(overVideo ? .white : DriveStyle.link)
         .glamoGlass(in: Capsule(), interactive: true, mediaBackdrop: overVideo)
-        .disabled(request != nil || saved || api.session?.userId.value != owner)
+        .disabled(request != nil || api.session?.userId.value != owner)
         .accessibilityLabel(LocalizedStringKey(title))
         .driveDialog(isPresented: $showSpace) { CloudSpaceNotice(insufficient: true) }
         .fullScreenCover(isPresented: $showFailure) {
@@ -111,20 +111,20 @@ struct SharedCloudSaveButton: View {
             }
             do {
                 let guest = ServiceID(owner)
-                let existing = try await space.resolveNode(forLink: link, api: api, owner: guest)
-                guard request == token, api.session?.userId.value == owner else { return }
-                let result: (node: CloudDriveNode, inserted: Bool)
-                if let existing {
-                    result = (existing, false)
+                let bytes: Int64
+                if let byteCount, byteCount > 0 || (!isFolder && byteCount == 0) {
+                    bytes = byteCount
+                } else if let cached = space.cachedSizeForShare(link: link, isFolder: isFolder, owner: guest) {
+                    bytes = cached
                 } else {
-                    let bytes = try await api.bytesToSave(link: link, knownBytes: byteCount, isFolder: isFolder, owner: guest)
-                    guard request == token, api.session?.userId.value == owner else { return }
-                    result = try await space.save(link: link, bytes: bytes, api: api, owner: guest)
+                    bytes = try await api.bytesToSave(link: link, knownBytes: nil, isFolder: isFolder, owner: guest)
                 }
                 guard request == token, api.session?.userId.value == owner else { return }
+                let node = try await space.save(link: link, bytes: bytes, api: api, owner: guest)
+                guard request == token, api.session?.userId.value == owner else { return }
                 savedSnapshot = currentLookup
-                if result.inserted, phase == .active { ads.presentInterstitialIfReady(commerce: commerce) }
-                if result.inserted || space.isLocked(result.node) == false { didSave(result.node) }
+                if phase == .active { ads.presentInterstitialIfReady(commerce: commerce) }
+                didSave(node)
             } catch is CancellationError { }
             catch CloudSpaceError.insufficientSpace {
                 if request == token, api.session?.userId.value == owner { showSpace = true }
@@ -815,7 +815,7 @@ private struct SharedFlowResourceRow: View {
                         .accessibilityLabel("Loading…")
                 } else if let link = item.externalLinks {
                     SharedCloudSaveButton(link: link, owner: owner, byteCount: item.byteCount, isFolder: item.isFolder,
-                                          showsLabel: true, didSave: { _ in hint = nil })
+                                          showsLabel: true, didSave: { _ in hint = "Saved to Ecloud" })
                         .padding(.trailing, 12)
                 }
             }
@@ -851,8 +851,8 @@ private struct SharedFlowResourceRow: View {
     private func openSharedFolder() {
         guard api.session?.userId.value == owner else { return }
         hint = nil
-        if let node = savedNode, node.isFolder, let locked = space.isLocked(node) {
-            if !locked { openFolder(node) }
+        if let node = savedNode, node.isFolder {
+            if space.isLocked(node) != true { openFolder(node) }
         } else {
             openFolder(nil)
         }

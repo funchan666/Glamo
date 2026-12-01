@@ -777,8 +777,7 @@ struct DriveBrowser: View {
                 HStack(spacing: 4) {
                     Button {
                         query = term
-                        rememberSearch()
-                        searchFocused = false
+                        submitSearch()
                     } label: {
                         HStack(spacing: 10) {
                             Glyph(symbol: .driveRecent, size: 17, tint: DriveStyle.link)

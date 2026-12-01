@@ -174,9 +174,6 @@ struct CloudDriveListing: View {
                 do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             }
             await pages.refresh(api: api, owner: owner, parentID: parentID, keyword: keyword, refresh: refresh)
-            if refresh > 0 || capacity.usedBytes == nil {
-                try? await capacity.refresh(api: api, owner: owner, force: refresh > 0)
-            }
         }
         .task(id: resolving?.id) {
             guard let resolving else { return }
@@ -268,7 +265,7 @@ struct CloudDriveListing: View {
         resolving = nil
         if capacity.isLocked(node) == true {
             options = node
-        } else if capacity.isLocked(node) == false && node.isFolder {
+        } else if node.isFolder {
             folder = node
         } else { resolving = node }
     }
@@ -278,7 +275,6 @@ struct CloudDriveListing: View {
         do {
             try await capacity.refresh(api: api, owner: owner, force: capacity.isLocked(node) == nil)
             try capacity.requireUnlocked(node)
-            if node.isFolder { folder = node; return }
             let current = pages.displayNode(try await api.ownedCloudNode(node, owner: owner))
             try Task.checkCancellation()
             guard api.session?.userId == owner, resolving?.id == node.id else { return }
@@ -419,7 +415,7 @@ struct CloudFolderPage: View {
                         .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity)
                         .accessibilityAddTraits(.isHeader)
                     IconButton(symbol: .driveAdd, label: "New folder", glass: true) { creating = true }
-                        .disabled(capacity.isLocked(node) != false)
+                        .disabled(capacity.isLocked(node) == true)
                 }
                 if !parentPath.isEmpty {
                     Text(verbatim: (parentPath + [displayed.name]).joined(separator: " / "))
@@ -532,13 +528,8 @@ struct CloudDriveEditor: View {
                     } else if itemLocked == true {
                         LocalizedText("This item is locked. Free up cloud space to unlock it.")
                             .driveFont(15, relativeTo: .subheadline).foregroundStyle(DriveStyle.secondary)
-                    } else if capacity.isRefreshing {
-                        ProgressView().accessibilityLabel("Calculating…")
                     } else {
-                        ErrorNote(message: "Cloud space could not be calculated.")
-                        Button { Task { try? await capacity.refresh(api: api, owner: owner, force: true) } } label: {
-                            LocalizedText("Retry")
-                        }.buttonStyle(DriveEmptyActionStyle())
+                        spaceCheckStatus
                     }
                     Divider()
                     menuButton("Delete", glyph: .close, tint: GlamoStyle.danger) { mode = .delete }
@@ -547,9 +538,10 @@ struct CloudDriveEditor: View {
                 if let node {
                     Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline).foregroundStyle(DriveStyle.secondary)
                 }
+                if itemLocked == nil { spaceCheckStatus }
                 TextField(LocalizedStringKey(node == nil ? "Folder name" : "New name"), text: $name)
                     .glamoField().autocorrectionDisabled().submitLabel(.done)
-                    .onSubmit { if name.nilIfBlank != nil { saveName() } }
+                    .onSubmit { if itemLocked == false, name.nilIfBlank != nil { saveName() } }
                 if node?.customName?.nilIfBlank != nil, node?.flowNetDiskId != nil {
                     Button { saveName(restoringOriginal: true) } label: { LocalizedText("Use original name") }
                         .buttonStyle(DriveEmptyActionStyle())
@@ -598,6 +590,9 @@ struct CloudDriveEditor: View {
         .disabled(saving || api.session?.userId != owner)
         .padding(20).foregroundStyle(DriveStyle.ink)
         .interactiveDismissDisabled(saving)
+        .task {
+            if itemLocked == nil { try? await capacity.refresh(api: api, owner: owner, force: true) }
+        }
         .fullScreenCover(isPresented: $downloading) {
             if let node { CloudFileDownloadView(node: node, owner: owner) }
         }
@@ -608,6 +603,17 @@ struct CloudDriveEditor: View {
             guard locked == true else { return }
             if node == nil { dismiss() }
             else if mode != .delete { mode = .actions; downloading = false }
+        }
+    }
+
+    @ViewBuilder private var spaceCheckStatus: some View {
+        if capacity.isRefreshing {
+            ProgressView().accessibilityLabel("Calculating…")
+        } else {
+            ErrorNote(message: "Cloud space could not be calculated.")
+            Button { Task { try? await capacity.refresh(api: api, owner: owner, force: true) } } label: {
+                LocalizedText("Retry")
+            }.buttonStyle(DriveEmptyActionStyle())
         }
     }
 

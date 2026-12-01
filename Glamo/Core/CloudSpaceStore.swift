@@ -2,12 +2,13 @@ import Combine
 import Foundation
 
 enum CloudSpaceError: LocalizedError {
-    case insufficientSpace, unavailable
+    case insufficientSpace, unavailable, copyNotCreated
 
     var errorDescription: String? {
         switch self {
         case .insufficientSpace: return L10n.text("Not enough cloud space")
         case .unavailable: return L10n.text("Cloud space could not be calculated.")
+        case .copyNotCreated: return L10n.text("Another copy could not be saved to Ecloud.")
         }
     }
 }
@@ -41,7 +42,7 @@ final class CloudSpaceStore: ObservableObject {
     private var loadedRevision: UInt?
     private var loading: (revision: UInt, task: Task<Void, Error>)?
     private var generation = UUID()
-    private var saving: (id: UUID, task: Task<(node: CloudDriveNode, inserted: Bool), Error>)?
+    private var saving: (id: UUID, task: Task<CloudDriveNode, Error>)?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
@@ -229,23 +230,43 @@ final class CloudSpaceStore: ObservableObject {
         try Task.checkCancellation()
     }
 
-    func save(link: String, bytes: Int64, api: APIClient, owner: ServiceID) async throws -> (node: CloudDriveNode, inserted: Bool) {
+    func cachedSizeForShare(link: String, isFolder: Bool, owner: ServiceID) -> Int64? {
+        guard self.owner == owner else { return nil }
+        return currentInventory?.cachedSizeForShare(link: link, isFolder: isFolder)
+    }
+
+    func save(link: String, bytes: Int64, api: APIClient, owner: ServiceID) async throws -> CloudDriveNode {
         // Admission and the bind must not interleave with another local save.
         while let previous = saving {
             _ = await previous.task.result
             try Task.checkCancellation()
         }
         let ticket = UUID()
-        let task = Task<(node: CloudDriveNode, inserted: Bool), Error> { @MainActor in
+        let task = Task<CloudDriveNode, Error> { @MainActor in
             defer { if self.saving?.id == ticket { self.saving = nil } }
-            try await self.refresh(api: api, owner: owner, force: true, resolving: link)
-            if let existing = self.node(forLink: link, owner: owner) { return (existing, false) }
+            guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
+            if self.source !== api || self.usedBytes == nil {
+                try await self.refresh(api: api, owner: owner, force: self.currentInventory != nil)
+            }
             self.updateDay()
-            guard let used = self.usedBytes, bytes >= 0 else { throw CloudSpaceError.unavailable }
+            guard let baseline = self.currentInventory, let used = baseline.totalBytes, bytes >= 0 else {
+                throw CloudSpaceError.unavailable
+            }
             let capacity = self.capacityBytes
             guard used <= capacity, bytes <= capacity - used else { throw CloudSpaceError.insufficientSpace }
+            let revision = api.cloudDriveRevision
             let node = try await api.bindCloudLink(link, parentID: 0, owner: owner)
-            return (node, true)
+            guard baseline.nodes[node.id] == nil else { throw CloudSpaceError.copyNotCreated }
+            guard node.id > 0, node.parentId == 0, node.externalLinks == link else { throw GlamoError.invalidResponse }
+            // Apply the confirmed insertion locally unless another mutation or reload intervened.
+            if api.cloudDriveRevision == revision &+ 1, self.loadedRevision == revision,
+               self.owner == owner, self.loading == nil,
+               let updated = try? baseline.adding(node, knownBytes: bytes) {
+                self.loadedRevision = api.cloudDriveRevision
+                self.inventory = updated
+                self.recalculateLocks()
+            }
+            return node
         }
         saving = (ticket, task)
         return try await task.value
@@ -269,11 +290,34 @@ private struct CloudSpaceInventory {
     let totalBytes: Int64?
     private let hasUnexpandedFolders: Bool
     private let groups: [(id: Int64, bytes: Int64?)]
+    private let recoveredSizes: [Int64: Int64]
     private let shareSizes: [SizeSource: RecoveredSize]
 
     func needsLookup(_ link: String?) -> Bool {
         guard let link else { return false }
         return idsByLink[link] == nil && hasUnexpandedFolders
+    }
+
+    func cachedSizeForShare(link: String, isFolder: Bool) -> Int64? {
+        guard let size = shareSizes[SizeSource(link: link, isFolder: isFolder)],
+              size.expires > .now else { return nil }
+        return size.bytes
+    }
+
+    func adding(_ node: CloudDriveNode, knownBytes: Int64) throws -> Self {
+        var nodes = self.nodes
+        nodes[node.id] = node
+        var recoveredSizes = self.recoveredSizes
+        recoveredSizes[node.id] = knownBytes
+        var shareSizes = self.shareSizes
+        if let link = node.externalLinks {
+            let source = SizeSource(link: link, isFolder: node.isFolder)
+            let now = ContinuousClock.now
+            if (shareSizes[source]?.expires ?? now) <= now {
+                shareSizes[source] = RecoveredSize(bytes: knownBytes, expires: now.advanced(by: .seconds(60)))
+            }
+        }
+        return try Self(nodes: nodes, recoveredSizes: recoveredSizes, shareSizes: shareSizes)
     }
 
     @MainActor
@@ -335,7 +379,7 @@ private struct CloudSpaceInventory {
         var recoveredSizes: [Int64: Int64] = [:]
         var shareSizes: [SizeSource: RecoveredSize] = [:]
         var attempted = Set<SizeSource>()
-        for node in materialized where (node.fileSize ?? 0) <= 0 {
+        for node in materialized {
             try Task.checkCancellation()
             // A previously unexpanded saved folder represents its whole source
             // directory. Once synced, only its actual Ecloud children contribute.
@@ -344,7 +388,11 @@ private struct CloudSpaceInventory {
             }
             guard let link = node.externalLinks?.nilIfBlank else { continue }
             let source = SizeSource(link: link, isFolder: node.isFolder)
-            if let measured = shareSizes[source] {
+            if let bytes = node.fileSize, bytes > 0 {
+                if node.isFolder, shareSizes[source] == nil {
+                    shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
+                }
+            } else if let measured = shareSizes[source] {
                 recoveredSizes[node.id] = measured.bytes
             } else if let cached = previous?.shareSizes[source], cached.expires > .now {
                 shareSizes[source] = cached
@@ -363,6 +411,7 @@ private struct CloudSpaceInventory {
     private init(nodes: [Int64: CloudDriveNode], recoveredSizes: [Int64: Int64],
                  shareSizes: [SizeSource: RecoveredSize]) throws {
         self.nodes = nodes
+        self.recoveredSizes = recoveredSizes
         self.shareSizes = shareSizes
         hasUnexpandedFolders = nodes.values.contains { $0.isBoundFolder && $0.childrenSyncStatus != 2 }
         let children = Dictionary(grouping: nodes.values, by: \.parentId)

@@ -738,6 +738,8 @@
 "Download file" = "ファイルをダウンロード";
 "Save to Ecloud" = "Ecloudに保存";
 "Saved to Ecloud" = "Ecloudに保存済み";
+"Save again" = "もう一度保存";
+"Another copy could not be saved to Ecloud." = "別のコピーをEcloudに保存できませんでした。";
 "Save this file to Ecloud to preview it." = "プレビューするには、このファイルをEcloudに保存してください。";
 "Couldn’t load image" = "画像を読み込めませんでした";
 "No download address is available for this file." = "このファイルのダウンロードリンクはありません。";
