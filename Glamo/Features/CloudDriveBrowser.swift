@@ -150,11 +150,21 @@ struct CloudDriveListing: View {
                         }
                     }
                 } else {
-                    DriveGroupedRows(items: nodes) { node in
+                    let isFolderListing = (parentID ?? 0) > 0
+                    DriveGroupedRows(items: nodes, hasCard: !isFolderListing) { node in
                         HStack(spacing: 4) {
                             Button { open(node) } label: { nodeLabel(node, withCover: true) }
                                 .buttonStyle(PressStyle())
                             moreButton(node)
+                        }
+                    }
+                    .background {
+                        if isFolderListing {
+                            // Keep the long scroll surface from inheriting the glass edge shading.
+                            RoundedRectangle(cornerRadius: DriveStyle.cardRadius)
+                                .fill(GlamoStyle.paper)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                         }
                     }
                 }

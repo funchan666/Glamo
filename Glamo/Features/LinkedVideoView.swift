@@ -860,7 +860,7 @@ private struct PlayerSwipeHint: View {
                 try await Task.sleep(for: .milliseconds(400))
                 try Task.checkCancellation()
                 showing = true
-                try await Task.sleep(for: .seconds(6))
+                try await Task.sleep(for: .seconds(2))
                 try Task.checkCancellation()
                 alreadyShown = true
             } catch { }
@@ -882,6 +882,8 @@ private struct ClipPage: View {
     @Environment(\.ownedCloudPlayback) private var ownedCloudPlayback
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     let clip: LessonClip
     let active: Bool
     // Read from the enclosing safe container; video fills the expanded viewport.
@@ -917,6 +919,8 @@ private struct ClipPage: View {
     @State private var collectMembership = false
     @State private var resumedURL: URL?
     @State private var resumeAfterCollection = false
+    @State private var controlsHidden = false
+    @State private var controlActivity: UInt = 0
     private var currentClip: LessonClip {
         guard sharedOwner == nil else { return clip }
         return library.favorites.first { $0.id == clip.id } ?? clip
@@ -936,9 +940,8 @@ private struct ClipPage: View {
                     .allowsHitTesting(false)
             }
             Color.clear.contentShape(Rectangle()).onTapGesture {
-                guard active, phase == .active, !ads.isPresenting,
-                      commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback) else { return }
-                if allowed, firstFrameReady { playback.toggle() }
+                guard canControlPlayback, firstFrameReady, !hasFinished, !scrubbing else { return }
+                if showsControls { playback.toggle() } else { revealControls() }
             }
             // Only the video backdrop owns this gesture; controls and the
             // scrubber above it keep their own touches. Vertical paging wins
@@ -950,15 +953,31 @@ private struct ClipPage: View {
                       abs(value.translation.width) > abs(value.translation.height) * 1.7 else { return }
                 onSwipeExit()
             })
-            // Preserve contrast for captions and playback actions over moving footage.
-            LinearGradient(stops: [.init(color: .black.opacity(0.38), location: 0),
-                                   .init(color: .clear, location: 0.2),
-                                   .init(color: .clear, location: 0.53),
-                                   .init(color: .black.opacity(0.68), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false).accessibilityHidden(true)
-            playerControls
+            .accessibilityHidden(true)
+            Group {
+                LinearGradient(stops: [.init(color: .black.opacity(0.38), location: 0),
+                                       .init(color: .clear, location: 0.2),
+                                       .init(color: .clear, location: 0.53),
+                                       .init(color: .black.opacity(0.68), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                playerControls
+            }
+            .opacity(showsControls ? 1 : 0)
+            .allowsHitTesting(showsControls)
+            .accessibilityHidden(!showsControls)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsControls)
         }.foregroundStyle(.white).clipped()
+            .task(id: canHideControls ? controlActivity : nil) {
+                guard canHideControls else { controlsHidden = false; return }
+                guard !controlsHidden else { return }
+                do {
+                    try await Task.sleep(for: .seconds(3))
+                    try Task.checkCancellation()
+                    guard canHideControls else { return }
+                    controlsHidden = true
+                } catch { }
+            }
             .onAppear {
                 let completion = $hasFinished
                 playback.onEnd = { completion.wrappedValue = true }
@@ -1078,7 +1097,8 @@ private struct ClipPage: View {
                                     }
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .overlay(alignment: .bottom) {
-                                        PlayerSwipeHint(eligible: active && visible && firstFrameReady &&
+                                        PlayerSwipeHint(eligible: showsControls && active && visible && firstFrameReady &&
+                                                        playback.isPlaying && !scrubbing &&
                                                         playback.error == nil && !playback.isLoading && !hasFinished &&
                                                         !pagingGate && !options && !editor && !ads.isPresenting)
                                             .padding(.bottom, 8)
@@ -1246,7 +1266,10 @@ private struct ClipPage: View {
 
     private func fitButton(fitsByDefault: Bool = false) -> some View {
         let fitting = fitsVideo ?? fitsByDefault
-        return Button { fitsVideo = !fitting } label: {
+        return Button {
+            fitsVideo = !fitting
+            revealControls()
+        } label: {
             Glyph(symbol: .driveExpand, size: 17, tint: .white)
         }
         .buttonStyle(DriveVideoButtonStyle())
@@ -1365,6 +1388,19 @@ private struct ClipPage: View {
     private var canControlPlayback: Bool {
         active && visible && allowed && phase == .active && !ads.isPresenting &&
             !pagingGate && !options && !editor && commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback)
+    }
+
+    private var canHideControls: Bool {
+        canControlPlayback && firstFrameReady && playback.isPlaying && playback.intendsPlayback
+            && !playback.isLoading && playback.error == nil && !hasFinished && !scrubbing
+            && !fileManagement && !collectOptions && !collectMembership && favoriteError == nil && !voiceOverEnabled
+    }
+
+    private var showsControls: Bool { !controlsHidden || !canHideControls }
+
+    private func revealControls() {
+        controlsHidden = false
+        controlActivity &+= 1
     }
 
     private func openOptions(_ page: OptionsPage) {
