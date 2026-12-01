@@ -757,6 +757,7 @@
 "Not enough cloud space" = "Ruang cloud tidak cukup";
 "Cloud storage" = "Penyimpanan cloud";
 "%@ available of %@" = "Tersedia %1$@ dari %2$@";
+"Total cloud space: %@" = "Total ruang cloud: %@";
 "Watch an ad for %@ GB" = "Tonton iklan untuk menambah %@ GB";
 "Temporary space resets at 04:00 UTC." = "Ruang sementara direset setiap hari pukul 04.00 UTC.";
 "Cloud space added" = "Ruang cloud ditambahkan";

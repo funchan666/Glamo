@@ -74,7 +74,7 @@ private struct CloudSpaceLifecycle: ViewModifier {
         content
             .onChange(of: inventory.owner, initial: true) { _, _ in configure() }
             .onChange(of: commerce.hasVerifiedMembership) { _, _ in configure() }
-            .onChange(of: [policy?.baseGB, policy?.rewardGB, policy?.dailyRewardLimit]) { _, _ in configure() }
+            .onChange(of: policy) { _, _ in configure() }
             .onChange(of: phase) { _, newPhase in
                 if newPhase == .active { configure() }
             }
@@ -222,6 +222,11 @@ struct GlamoRootView: View {
         case history(DriveRecentView.History)
     }
 
+    private struct VisitorShare: Hashable {
+        let owner: ServiceID
+        let link: String
+    }
+
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var quota: QuotaStore
@@ -231,6 +236,7 @@ struct GlamoRootView: View {
     @SceneStorage("drive.mainTab") private var tab: GlamoTab = .recent
     @StateObject private var player = DrivePlaybackSession()
     @State private var destinations: [Destination] = []
+    @State private var handledVisitorShares = Set<VisitorShare>()
     @State private var searching = false
     @State private var folderOpen = false
     @State private var activityFilter = DriveActivityFilter.all
@@ -320,12 +326,22 @@ struct GlamoRootView: View {
             }
         }
         .modifier(AccountBusyModifier())
+        .onChange(of: visitorShare, initial: true) { _, share in
+            guard let share, handledVisitorShares.insert(share).inserted,
+                  destinations.isEmpty, !player.expanded else { return }
+            openIncomingLink(share.link)
+        }
         .onOpenURL { url in
             guard let id = DriveCollection.incomingLinkID(url) else { return }
-            player.pause()
-            let destination = Destination.incomingLink(id)
-            if destinations.last != destination { destinations.append(destination) }
+            openIncomingLink(id)
         }
+    }
+
+    private var visitorShare: VisitorShare? {
+        guard let session = api.session, let raw = session.shortLink?.nilIfBlank else { return nil }
+        let nested = URL(string: raw).flatMap(DriveCollection.incomingLinkID)
+        guard let link = nested ?? DriveCollection.linkID(raw).nilIfBlank else { return nil }
+        return VisitorShare(owner: session.userId, link: link)
     }
 
     private var tabs: some View {
@@ -425,6 +441,13 @@ struct GlamoRootView: View {
 
     private func openFileSearch() {
         if destinations.last != .search { destinations.append(.search) }
+    }
+
+    private func openIncomingLink(_ link: String) {
+        let destination = Destination.incomingLink(link)
+        guard destinations.last != destination else { return }
+        player.pause()
+        destinations.append(destination)
     }
 
     private func openActivity(_ filter: DriveActivityFilter) {

@@ -120,7 +120,7 @@ private final class FeedStore: ObservableObject {
         loading = true; error = nil
         defer { if token == generation { loading = false } }
         do {
-            let response = try await api.collectionPage(link: collection.id, page: collectionPage)
+            let response = try await api.collectionPage(link: collection.listingLink, page: collectionPage)
             try Task.checkCancellation()
             guard token == generation else { return }
             var seen = Set(entries.map { $0.clip.id })
@@ -277,6 +277,7 @@ struct VideoSearchResultsView: View {
             .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }
         .driveScreenBackground()
+        .accessibilityAction(.escape) { dismiss() }
         .task(id: api.session?.userId.value) {
             guard let owner = api.session?.userId.value, loadedOwner != owner else { return }
             await results.loadResults(api: api, search: search, refresh: true)
@@ -299,24 +300,20 @@ struct VideoSearchResultsView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    Glyph(symbol: .search, size: 16, tint: DriveStyle.ink).accessibilityHidden(true)
-                    Text(verbatim: search).driveFont(15, relativeTo: .subheadline)
-                        .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        let hasResults = !results.entries.isEmpty || results.resolvedShare != nil
+        return HStack(spacing: 10) {
+            IconButton(symbol: .back, label: "Back", glass: true) { dismiss() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    resultTitle.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    if hasResults { resultCount.fixedSize() }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 46)
-                .glamoGlass(in: Capsule(), tint: .white)
-                .accessibilityElement(children: .combine)
-                IconButton(symbol: .close, label: "Close", tint: DriveStyle.ink, glass: true) { dismiss() }
-            }
-            if !results.entries.isEmpty || results.resolvedShare != nil {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { resultTitle.fixedSize(); Spacer(minLength: 0); resultCount.fixedSize() }
-                    VStack(alignment: .leading, spacing: 4) { resultTitle; resultCount }
+                VStack(alignment: .leading, spacing: 4) {
+                    resultTitle
+                    if hasResults { resultCount }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .foregroundStyle(DriveStyle.ink)

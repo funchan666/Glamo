@@ -147,7 +147,7 @@ struct IOSBillingConfiguration: Codable {
     }
 }
 // Release configuration describes available storage plans, never an account's balance.
-struct CloudStoragePolicy: Decodable {
+struct CloudStoragePolicy: Decodable, Equatable {
     let baseGB: Int?
     let rewardGB: Int?
     let dailyRewardLimit: Int?

@@ -3,25 +3,45 @@ import Foundation
 struct CloudDriveNode: Decodable, Hashable, Identifiable {
     let id: Int64
     let parentId: Int64
-    let name: String
     let customName: String?
     let isFolder: Bool
     let externalLinks: String?
     let childrenSyncStatus: Int?
     let fileSize: Int64?
-    let createTime: String?
 
+    private let sourceName: String?
     private let sourceID: ServiceID?
     private let coverImage: String?
     private let m3u8Url: String?
+    private let timestamp: ServiceID?
+    private(set) var flowDetail: DriveCollection? = nil
 
     var flowNetDiskId: String? { sourceID?.value }
-    var coverURL: URL? { WebAddress.media(coverImage) }
-    var playbackURL: URL? { WebAddress.media(m3u8Url) }
+    var createTime: String? { timestamp?.value }
+    var name: String {
+        if let customName = customName?.nilIfBlank { return customName }
+        if let title = flowDetail?.title.nilIfBlank, title != L10n.text("Untitled clip") { return title }
+        return sourceName?.nilIfBlank ?? L10n.text("Untitled clip")
+    }
+    var coverURL: URL? { WebAddress.media(coverImage) ?? flowDetail?.coverURL ?? flowDetail?.previewImageURL }
+    var playbackURL: URL? { WebAddress.media(m3u8Url) ?? flowDetail?.clip?.playbackURL }
+    var displayFileSize: Int64? {
+        if let fileSize, fileSize > 0 { return fileSize }
+        return flowDetail?.byteCount ?? (isFolder ? nil : fileSize.flatMap { $0 >= 0 ? $0 : nil })
+    }
+
+    func withFlowDetail(_ detail: DriveCollection?) -> Self {
+        guard let detail, detail.isFolder == isFolder else { return self }
+        var node = self
+        node.flowDetail = detail
+        return node
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentId, name, customName, isFolder, externalLinks, childrenSyncStatus, fileSize, createTime
+        case id, parentId, customName, isFolder, externalLinks, childrenSyncStatus, fileSize
+        case sourceName = "name"
         case sourceID = "flowNetDiskId"
+        case timestamp = "createTime"
         case coverImage, m3u8Url
     }
 }

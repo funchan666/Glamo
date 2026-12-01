@@ -757,6 +757,7 @@
 "Not enough cloud space" = "Espaço insuficiente na nuvem";
 "Cloud storage" = "Armazenamento na nuvem";
 "%@ available of %@" = "%1$@ disponíveis de %2$@";
+"Total cloud space: %@" = "Espaço total na nuvem: %@";
 "Watch an ad for %@ GB" = "Assistir a um anúncio para ganhar %@ GB";
 "Temporary space resets at 04:00 UTC." = "O espaço temporário é redefinido diariamente às 04:00 UTC.";
 "Cloud space added" = "Espaço adicionado à nuvem";

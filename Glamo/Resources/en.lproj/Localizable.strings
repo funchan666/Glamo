@@ -757,6 +757,7 @@
 "Not enough cloud space" = "Not enough cloud space";
 "Cloud storage" = "Cloud storage";
 "%@ available of %@" = "%@ available of %@";
+"Total cloud space: %@" = "Total cloud space: %@";
 "Watch an ad for %@ GB" = "Watch an ad for %@ GB";
 "Temporary space resets at 04:00 UTC." = "Temporary space resets at 04:00 UTC.";
 "Cloud space added" = "Cloud space added";

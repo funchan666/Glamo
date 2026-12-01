@@ -154,6 +154,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                                                           release: commerce.release) else {
             throw GlamoError.service("A storage reward is unavailable right now.")
         }
+        let offeredGB = capacity.rewardGB
         busy = true
         defer { busy = false }
         beginConsentIfNeeded { !commerce.busy && !commerce.preparingPurchase }
@@ -167,7 +168,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         capacity.updateDay()
         guard canRequestAds, commerce.hasVerifiedRightsForCurrentAccount,
               commerce.api.session?.userId == owner, !commerce.premium, !commerce.busy,
-              !commerce.preparingPurchase, capacity.canClaimReward, !isPresenting,
+              !commerce.preparingPurchase, capacity.canClaimReward, capacity.rewardGB == offeredGB, !isPresenting,
               UIApplication.shared.applicationState == .active else {
             throw GlamoError.service("A storage reward is unavailable right now.")
         }
@@ -180,10 +181,9 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             spaceCompletion = continuation
             ad.present(from: nil) { [weak self, weak ad] in
                 guard let self, let ad, self.spaceAd === ad, self.spaceResult == nil else { return }
-                let amount = capacity.rewardGB
                 if commerce.api.session?.userId == owner, !commerce.premium,
-                   capacity.claimReward(owner: owner) {
-                    self.spaceResult = .success(amount)
+                   capacity.claimReward(owner: owner, grantedGB: offeredGB) {
+                    self.spaceResult = .success(offeredGB)
                 } else {
                     self.spaceResult = .failure(GlamoError.service("The storage reward could not be added."))
                 }

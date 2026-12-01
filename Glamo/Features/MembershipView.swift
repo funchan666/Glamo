@@ -568,8 +568,13 @@ struct AccountView: View {
         let size = localBytes
         let heading = LocalizedText("On this device").driveFont(16, relativeTo: .subheadline, weight: .medium)
         let usage = Group {
-            if let size { Text(verbatim: size.formatted(.byteCount(style: .file).locale(locale))) }
-            else { LocalizedText("Calculating…") }
+            if size == 0 {
+                Text(verbatim: "0/5GB")
+            } else if let size {
+                Text(verbatim: size.formatted(.byteCount(style: .file).locale(locale)))
+            } else {
+                LocalizedText("Calculating…")
+            }
         }.driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
         return Button { storagePresented = true } label: {
             HStack(spacing: 8) {
@@ -665,15 +670,17 @@ private struct CloudSpaceBalance: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
+        let total = capacity.capacityBytes.formatted(.byteCount(style: .file).locale(locale))
         Group {
             if let available = capacity.remainingBytes {
                 LocalizedText("%@ available of %@",
                               available.formatted(.byteCount(style: .file).locale(locale)),
-                              capacity.capacityBytes.formatted(.byteCount(style: .file).locale(locale)))
-            } else if capacity.isRefreshing {
-                LocalizedText("Calculating…")
+                              total)
             } else {
-                LocalizedText("Cloud space could not be calculated.")
+                VStack(alignment: .leading, spacing: 3) {
+                    LocalizedText("Total cloud space: %@", total)
+                    LocalizedText(capacity.isRefreshing ? "Calculating…" : "Cloud space could not be calculated.")
+                }
             }
         }
         .driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)

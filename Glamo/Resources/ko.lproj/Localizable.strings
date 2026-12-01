@@ -757,6 +757,7 @@
 "Not enough cloud space" = "클라우드 공간이 부족합니다";
 "Cloud storage" = "클라우드 저장 공간";
 "%@ available of %@" = "전체 %2$@ 중 %1$@ 사용 가능";
+"Total cloud space: %@" = "전체 클라우드 공간: %@";
 "Watch an ad for %@ GB" = "광고를 보고 %@GB 추가";
 "Temporary space resets at 04:00 UTC." = "임시 공간은 매일 04:00 UTC에 초기화됩니다.";
 "Cloud space added" = "클라우드 공간이 추가되었습니다";

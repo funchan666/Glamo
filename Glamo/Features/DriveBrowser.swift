@@ -174,7 +174,7 @@ struct DriveBrowser: View {
     private func searchWorkspace(folders: [VideoFolder], movies: [PracticeRecording],
                                  width: CGFloat, canUseGrid: Bool, close: @escaping () -> Void) -> some View {
         let hasItems = !folders.isEmpty || !movies.isEmpty || !remoteFiles.isEmpty || !packageCollections.isEmpty
-        let showsHistory = searchTerm.isEmpty && !recentSearches.isEmpty && currentFolderID == nil
+        let hasHistory = !recentSearches.isEmpty
         let compact = verticalSizeClass == .compact
 
         return VStack(spacing: 0) {
@@ -190,12 +190,14 @@ struct DriveBrowser: View {
                         if let searchError { ErrorNote(message: searchError) }
                         if needsSearchConnection, api.session == nil { ConnectionPanel() }
                         importStatus
+                        if hasHistory && (folder == nil || !searchTerm.isEmpty) {
+                            recentSearchHistory
+                        }
                         if !searchTerm.isEmpty {
                             let cloudSearch = !searchTerm.contains("://") && api.session != nil
                             if cloudSearch, let owner = api.session?.userId {
-                                LocalizedText("Cloud drive").driveFont(17, relativeTo: .headline, weight: .semibold)
                                 CloudDriveListing(owner: owner, parentID: nil, keyword: searchTerm,
-                                                  showsEmptyState: !hasItems)
+                                                  showsEmptyState: false)
                                     .id(CloudDriveSearchScope(owner: owner, text: searchTerm))
                             }
                             if hasItems {
@@ -203,9 +205,6 @@ struct DriveBrowser: View {
                                     LocalizedText("On this device").driveFont(17, relativeTo: .headline, weight: .semibold)
                                 }
                                 itemList(folders: folders, movies: movies)
-                            } else if !cloudSearch {
-                                noSearchResults(in: contentSpace.size)
-                                    .frame(minHeight: max(0, contentSpace.size.height - 36))
                             }
                         } else if let folder {
                             filesFolderHeader(folder)
@@ -215,12 +214,10 @@ struct DriveBrowser: View {
                             } else {
                                 emptyOpenedFolder
                             }
-                        } else if showsHistory {
-                            recentSearchHistory
-                        } else {
+                        } else if !hasHistory {
                             DriveWorkspaceEmpty(artwork: "DriveLinkEmptyArtwork",
                                                 artworkWidth: min(width * 0.56, contentSpace.size.height * 0.40, 240),
-                                                title: "No saved links yet",
+                                                title: "Recent searches",
                                                 message: "Search a video URL, code or file name to get started.") { EmptyView() }
                                 .frame(minHeight: max(0, contentSpace.size.height - 36))
                         }
@@ -745,64 +742,71 @@ struct DriveBrowser: View {
 
     private var recentSearchHistory: some View {
         let searches = recentSearches
-        let heading = LocalizedText("Recent searches").driveFont(20, relativeTo: .subheadline)
-            .foregroundStyle(DriveStyle.secondary).accessibilityAddTraits(.isHeader)
+        let heading = LocalizedText("Recent searches").driveFont(17, relativeTo: .headline, weight: .semibold)
+            .foregroundStyle(DriveStyle.ink).accessibilityAddTraits(.isHeader)
             .fixedSize(horizontal: false, vertical: true)
         let clear = Button {
             recentSearchData = Data()
         } label: {
             LocalizedText("Clear")
-                .driveFont(18, relativeTo: .subheadline)
+                .driveFont(14, relativeTo: .footnote, weight: .medium)
                 .foregroundStyle(GlamoStyle.danger)
-                .padding(.horizontal, 10)
-                .frame(minWidth: 44, minHeight: 44)
-                .glamoGlass(in: Capsule(), tint: GlamoStyle.surface, interactive: true)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Clear recent searches")
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    heading
+                    heading.fixedSize()
                     Spacer(minLength: 0)
-                    clear
+                    clear.fixedSize(horizontal: true, vertical: false)
                 }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 0) {
                     heading
-                    clear
-                }
-            }
-            VStack(spacing: 0) {
-                ForEach(searches, id: \.self) { term in
-                    if term != searches.first { Divider().overlay(DriveStyle.separator).padding(.leading, 44) }
-                    HStack(spacing: 4) {
-                        Button {
-                            query = term
-                            rememberSearch()
-                            searchFocused = false
-                        } label: {
-                        HStack(spacing: 8) {
-                            Glyph(symbol: .search, size: 15, tint: DriveStyle.secondary)
-                                .frame(width: 32, height: 32)
-                            Text(verbatim: term).driveFont(15, relativeTo: .subheadline)
-                                .foregroundStyle(DriveStyle.ink)
-                                .lineLimit(2).truncationMode(.middle)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(minHeight: 56).contentShape(Rectangle())
-                        }.buttonStyle(PressStyle())
-                        IconButton(symbol: .close, label: "Remove search", tint: DriveStyle.secondary) {
-                            if let encoded = try? JSONEncoder().encode(recentSearches.filter { $0 != term }) { recentSearchData = encoded }
-                        }
-                    }
+                    clear.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             .padding(.horizontal, 16)
-            .driveGlassCard()
+            .padding(.top, 4)
+
+            ForEach(searches, id: \.self) { term in
+                DriveRowSeparator(leading: term == searches.first ? 16 : 58)
+                HStack(spacing: 4) {
+                    Button {
+                        query = term
+                        rememberSearch()
+                        searchFocused = false
+                    } label: {
+                        HStack(spacing: 10) {
+                            Glyph(symbol: .driveRecent, size: 17, tint: DriveStyle.link)
+                                .frame(width: 32, height: 32)
+                                .background(GlamoStyle.paperMuted, in: RoundedRectangle(cornerRadius: 9))
+                            Text(verbatim: term).driveFont(16, relativeTo: .subheadline, weight: .medium)
+                                .foregroundStyle(DriveStyle.ink)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(typeSize.isAccessibilitySize ? 3 : 2).truncationMode(.middle)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.vertical, 6)
+                        .frame(minHeight: 52).contentShape(Rectangle())
+                    }.buttonStyle(PressStyle())
+                    IconButton(symbol: .close, label: "Remove search", tint: DriveStyle.secondary, glyphSize: 12) {
+                        if let encoded = try? JSONEncoder().encode(recentSearches.filter { $0 != term }) {
+                            recentSearchData = encoded
+                        }
+                    }
+                    .accessibilityValue(Text(verbatim: term))
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+            }
         }
+        .padding(.bottom, 4)
+        .driveGlassCard()
     }
 
     private func rememberSearch() {
@@ -989,18 +993,6 @@ struct DriveBrowser: View {
         Button { showNewFolder = true } label: {
             LocalizedText("New folder")
         }.buttonStyle(CompactActionStyle())
-    }
-
-    private func noSearchResults(in space: CGSize) -> some View {
-        DriveWorkspaceEmpty(artwork: "DriveSearchEmptyArtwork", artworkWidth: min(space.width * 0.56, space.height * 0.40, 240),
-                            title: "No results", message: "Try a different search.") {
-            Button {
-                query = ""
-                searchFocused = true
-            } label: {
-                LocalizedText("Clear search")
-            }.buttonStyle(DriveEmptyActionStyle())
-        }
     }
 
     private func fileCell(_ movie: PracticeRecording, queue: [PracticeRecording], tile: Bool, compactTile: Bool = false) -> some View {

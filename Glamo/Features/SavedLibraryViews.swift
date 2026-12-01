@@ -71,11 +71,14 @@ struct SharedCloudSaveButton: View {
             HStack(spacing: 6) {
                 if request != nil {
                     ProgressView().controlSize(.small)
-                } else {
+                } else if !showsLabel {
                     AssetMask(name: saved ? "PlayerSaved" : "PlayerSave", tint: overVideo ? .white : DriveStyle.link)
                         .frame(width: 19, height: 19)
                 }
-                if showsLabel { LocalizedText(title).driveFont(14, relativeTo: .subheadline, weight: .semibold) }
+                if showsLabel {
+                    LocalizedText(title).driveFont(14, relativeTo: .subheadline, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, showsLabel ? 12 : 0)
             .frame(minWidth: 44, minHeight: 44)
@@ -783,22 +786,24 @@ private struct SharedFlowResourceRow: View {
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var space: CloudSpaceStore
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var check: UUID?
     @State private var hint: String?
 
-    private var locked: Bool? {
-        guard let link = item.externalLinks, let node = space.node(forLink: link, owner: ServiceID(owner)) else { return nil }
-        return space.isLocked(node)
+    private var savedNode: CloudDriveNode? {
+        guard let link = item.externalLinks else { return nil }
+        return space.node(forLink: link, owner: ServiceID(owner))
     }
 
+    private var locked: Bool? { savedNode.flatMap { space.isLocked($0) } }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
+        return VStack(alignment: .leading, spacing: 0) {
+            layout {
                 if item.isFolder {
-                    DriveRemoteFolderRow(folder: item) {
-                        guard api.session?.userId.value == owner, check == nil else { return }
-                        if item.externalLinks != nil { check = UUID() } else { openFolder(nil) }
-                    }
+                    DriveRemoteFolderRow(folder: item, open: openSharedFolder)
                 } else if let clip = item.clip {
                     DriveRemoteVideoRow(clip: clip, play: preview)
                 } else {
@@ -810,8 +815,8 @@ private struct SharedFlowResourceRow: View {
                         .accessibilityLabel("Loading…")
                 } else if let link = item.externalLinks {
                     SharedCloudSaveButton(link: link, owner: owner, byteCount: item.byteCount, isFolder: item.isFolder,
-                                          didSave: { _ in hint = nil })
-                        .padding(.trailing, 8)
+                                          showsLabel: true, didSave: { _ in hint = nil })
+                        .padding(.trailing, 12)
                 }
             }
             if let hint {
@@ -830,8 +835,7 @@ private struct SharedFlowResourceRow: View {
             do {
                 let node = try await space.accessibleSharedNode(link: link, owner: ServiceID(owner), api: api)
                 guard !Task.isCancelled, check == token, api.session?.userId.value == owner else { return }
-                if item.isFolder { openFolder(node) }
-                else if let node { openPreview(node) }
+                if let node { openPreview(node) }
                 else if commerce.hasVerifiedMembership { openPreview(nil) }
                 else { hint = "Save this file to Ecloud to preview it." }
             } catch is CancellationError { }
@@ -842,6 +846,16 @@ private struct SharedFlowResourceRow: View {
         }
         .onChange(of: locked) { _, _ in hint = nil }
         .onDisappear { check = nil }
+    }
+
+    private func openSharedFolder() {
+        guard api.session?.userId.value == owner else { return }
+        hint = nil
+        if let node = savedNode, node.isFolder, let locked = space.isLocked(node) {
+            if !locked { openFolder(node) }
+        } else {
+            openFolder(nil)
+        }
     }
 
     private func preview() {

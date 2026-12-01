@@ -15,11 +15,20 @@ enum CloudSpaceError: LocalizedError {
 @MainActor
 final class CloudSpaceStore: ObservableObject {
     private static let gb: Int64 = 1_000_000_000
-    let rewardGB = 2
+    private static let maximumGB = Int64.max / gb
+    private static let defaultBaseGB = 5
+    private static let defaultRewardGB = 2
+    private static let defaultDailyRewardLimit = 1
+
+    private struct DailyRewards: Equatable {
+        var count = 0
+        var addedGB: Int64 = 0
+    }
+
     @Published private(set) var owner: ServiceID?
     @Published private var plus = false
-    @Published private var rewardsEnabled = true
-    @Published private var rewardClaimed = false
+    @Published private var policy: CloudStoragePolicy?
+    @Published private var dailyRewards = DailyRewards()
     @Published private(set) var nextReset = CloudSpaceStore.reset(after: Date())
     @Published private var inventory: CloudSpaceInventory?
     @Published private var lockedIDs = Set<Int64>()
@@ -37,12 +46,21 @@ final class CloudSpaceStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    var capacityBytes: Int64 {
-        plus ? 10_000 * Self.gb : (5 + (rewardClaimed ? Int64(rewardGB) : 0)) * Self.gb
+    var rewardGB: Int { policy?.rewardGB ?? Self.defaultRewardGB }
+    private var dailyRewardLimit: Int { policy?.dailyRewardLimit ?? Self.defaultDailyRewardLimit }
+    private var freeCapacityGB: Int64 {
+        let baseGB = min(Self.maximumGB, Int64(policy?.baseGB ?? Self.defaultBaseGB))
+        return baseGB + min(dailyRewards.addedGB, Self.maximumGB - baseGB)
     }
+    var capacityBytes: Int64 { (plus ? 10_000 : freeCapacityGB) * Self.gb }
     var usedBytes: Int64? { currentInventory?.totalBytes }
     var remainingBytes: Int64? { usedBytes.map { max(0, capacityBytes - $0) } }
-    var canClaimReward: Bool { owner != nil && !plus && rewardsEnabled && !rewardClaimed }
+    var canClaimReward: Bool { canClaimReward(grantedGB: rewardGB) }
+
+    private func canClaimReward(grantedGB: Int) -> Bool {
+        owner != nil && !plus && rewardGB > 0 && dailyRewards.count < dailyRewardLimit
+            && grantedGB > 0 && Int64(grantedGB) <= Self.maximumGB - freeCapacityGB
+    }
 
     private var currentInventory: CloudSpaceInventory? {
         guard let owner, let source, source.session?.userId == owner,
@@ -51,7 +69,9 @@ final class CloudSpaceStore: ObservableObject {
     }
 
     func configure(owner: ServiceID?, isPlus: Bool, policy: CloudStoragePolicy?) {
-        if self.owner != owner {
+        let ownerChanged = self.owner != owner
+        let previousCapacity = capacityBytes
+        if ownerChanged {
             generation = UUID()
             loading?.task.cancel()
             loading = nil
@@ -61,11 +81,10 @@ final class CloudSpaceStore: ObservableObject {
             inventory = nil
             refreshError = nil
         }
-        // The release contract grants at most one 2 GB reward. A package can disable it.
-        let enabled = policy?.dailyRewardLimit != 0 && policy?.rewardGB != 0
-        if rewardsEnabled != enabled { rewardsEnabled = enabled }
-        if plus != isPlus { plus = isPlus; recalculateLocks() }
-        updateDay()
+        if self.policy != policy { self.policy = policy }
+        if plus != isPlus { plus = isPlus }
+        readDailyRewards(at: Date())
+        if ownerChanged || capacityBytes != previousCapacity { recalculateLocks() }
     }
 
     // Absolute UTC intervals keep the same deadline across time zones and DST.
@@ -80,24 +99,40 @@ final class CloudSpaceStore: ObservableObject {
     private func claimKey(_ owner: ServiceID) -> String { "Ecloud.CloudSpaceReward.v1." + owner.value }
 
     func updateDay(at now: Date = Date()) {
+        let previousCapacity = capacityBytes
+        readDailyRewards(at: now)
+        if capacityBytes != previousCapacity { recalculateLocks() }
+    }
+
+    private func readDailyRewards(at now: Date) {
         let deadline = Self.reset(after: now)
         if nextReset != deadline { nextReset = deadline }
-        let day = Self.period(now)
-        let claimed = owner.flatMap { defaults.object(forKey: claimKey($0)) as? Int } == day
-        if claimed != rewardClaimed {
-            rewardClaimed = claimed
-            recalculateLocks()
+        var recorded = DailyRewards()
+        if let owner {
+            let day = Self.period(now)
+            let key = claimKey(owner)
+            if let saved = defaults.dictionary(forKey: key), saved["day"] as? Int == day,
+               let count = saved["count"] as? Int, count > 0,
+               let addedGB = saved["addedGB"] as? Int, addedGB > 0, Int64(addedGB) <= Self.maximumGB {
+                recorded = DailyRewards(count: count, addedGB: Int64(addedGB))
+            } else if defaults.object(forKey: key) as? Int == day {
+                // Earlier releases stored just the day for a single fixed 2 GB grant.
+                recorded = DailyRewards(count: 1, addedGB: Int64(Self.defaultRewardGB))
+            }
         }
+        if dailyRewards != recorded { dailyRewards = recorded }
     }
 
     @discardableResult
-    func claimReward(owner: ServiceID) -> Bool {
+    func claimReward(owner: ServiceID, grantedGB: Int) -> Bool {
         let now = Date()
         updateDay(at: now)
-        guard self.owner == owner, canClaimReward else { return false }
+        guard self.owner == owner, canClaimReward(grantedGB: grantedGB) else { return false }
         if let source, source.session?.userId != owner { return false }
-        defaults.set(Self.period(now), forKey: claimKey(owner))
-        rewardClaimed = true
+        let rewards = DailyRewards(count: dailyRewards.count + 1, addedGB: dailyRewards.addedGB + Int64(grantedGB))
+        defaults.set(["day": Self.period(now), "count": rewards.count, "addedGB": Int(rewards.addedGB)],
+                     forKey: claimKey(owner))
+        dailyRewards = rewards
         recalculateLocks()
         return true
     }
@@ -158,7 +193,7 @@ final class CloudSpaceStore: ObservableObject {
             return
         }
         if !force, let inventory = currentInventory, !inventory.needsLookup(link) { return }
-        let seed = force ? nil : currentInventory
+        let previous = currentInventory
         loading?.task.cancel()
         let ticket = UUID()
         generation = ticket
@@ -172,7 +207,8 @@ final class CloudSpaceStore: ObservableObject {
                 }
             }
             do {
-                let updated = try await CloudSpaceInventory.load(api: api, owner: owner, resolving: link, seed: seed)
+                let updated = try await CloudSpaceInventory.load(api: api, owner: owner, resolving: link,
+                                                                previous: previous, reloadNodes: force)
                 try Task.checkCancellation()
                 guard self.generation == ticket, self.owner == owner, api.session?.userId == owner,
                       api.cloudDriveRevision == revision else { throw CancellationError() }
@@ -217,12 +253,23 @@ final class CloudSpaceStore: ObservableObject {
 }
 
 private struct CloudSpaceInventory {
+    private struct SizeSource: Hashable {
+        let link: String
+        let isFolder: Bool
+    }
+
+    private struct RecoveredSize {
+        let bytes: Int64
+        let expires: ContinuousClock.Instant
+    }
+
     let nodes: [Int64: CloudDriveNode]
     let groupForNode: [Int64: Int64]
     let idsByLink: [String: [Int64]]
     let totalBytes: Int64?
     private let hasUnexpandedFolders: Bool
     private let groups: [(id: Int64, bytes: Int64?)]
+    private let shareSizes: [SizeSource: RecoveredSize]
 
     func needsLookup(_ link: String?) -> Bool {
         guard let link else { return false }
@@ -230,7 +277,8 @@ private struct CloudSpaceInventory {
     }
 
     @MainActor
-    static func load(api: APIClient, owner: ServiceID, resolving link: String?, seed: Self?) async throws -> Self {
+    static func load(api: APIClient, owner: ServiceID, resolving link: String?,
+                     previous: Self?, reloadNodes: Bool) async throws -> Self {
         func allPages(parentID: Int64?) async throws -> [CloudDriveNode] {
             var result: [CloudDriveNode] = []
             var seen = Set<Int64>()
@@ -255,18 +303,19 @@ private struct CloudSpaceInventory {
         }
 
         let initial: [CloudDriveNode]
-        if let seed { initial = Array(seed.nodes.values) }
+        if !reloadNodes, let previous { initial = Array(previous.nodes.values) }
         else { initial = try await allPages(parentID: nil) }
         // A global query only returns materialized Ecloud rows. When the selected
         // link is missing, expand lazy folders before treating the link as unsaved.
         let needsOwnership = link.map { requested in !initial.contains { $0.externalLinks == requested } } ?? false
-        func needsExpansion(_ node: CloudDriveNode) -> Bool {
-            node.isBoundFolder && node.childrenSyncStatus != 2 && (needsOwnership || (node.fileSize ?? 0) <= 0)
+        func needsExpansion(_ node: CloudDriveNode, parentIDs: Set<Int64>) -> Bool {
+            node.isBoundFolder && node.childrenSyncStatus != 2 && (needsOwnership || parentIDs.contains(node.id))
         }
+        let initialParentIDs = Set(initial.map(\.parentId))
         var pending = initial
         var expanded = Set<Int64>()
         while let folder = pending.popLast() {
-            guard needsExpansion(folder), expanded.insert(folder.id).inserted else { continue }
+            guard needsExpansion(folder, parentIDs: initialParentIDs), expanded.insert(folder.id).inserted else { continue }
             // The parent-specific request asks the service to materialize its children.
             let children = try await allPages(parentID: folder.id)
             pending.append(contentsOf: children)
@@ -276,25 +325,45 @@ private struct CloudSpaceInventory {
             // The global listing now includes the inserted rows and updated sync flags.
             // An in-progress folder can temporarily return zero children.
             materialized = try await allPages(parentID: nil)
-            guard !materialized.contains(where: needsExpansion) else {
+            let parentIDs = Set(materialized.map(\.parentId))
+            guard !materialized.contains(where: { needsExpansion($0, parentIDs: parentIDs) }) else {
                 throw CloudSpaceError.unavailable
             }
         }
         let nodes = Dictionary(uniqueKeysWithValues: materialized.map { ($0.id, $0) })
+        let parentIDs = Set(materialized.map(\.parentId))
         var recoveredSizes: [Int64: Int64] = [:]
-        for node in nodes.values where !node.isFolder && (node.fileSize ?? -1) < 0 {
+        var shareSizes: [SizeSource: RecoveredSize] = [:]
+        var attempted = Set<SizeSource>()
+        for node in materialized where (node.fileSize ?? 0) <= 0 {
             try Task.checkCancellation()
+            // A previously unexpanded saved folder represents its whole source
+            // directory. Once synced, only its actual Ecloud children contribute.
+            if node.isFolder {
+                guard node.isBoundFolder, node.childrenSyncStatus != 2, !parentIDs.contains(node.id) else { continue }
+            }
             guard let link = node.externalLinks?.nilIfBlank else { continue }
-            if let detail = try? await api.sharedResource(link: link, owner: owner), let size = detail.byteCount, size >= 0 {
-                recoveredSizes[node.id] = size
+            let source = SizeSource(link: link, isFolder: node.isFolder)
+            if let measured = shareSizes[source] {
+                recoveredSizes[node.id] = measured.bytes
+            } else if let cached = previous?.shareSizes[source], cached.expires > .now {
+                shareSizes[source] = cached
+                recoveredSizes[node.id] = cached.bytes
+            } else if attempted.insert(source).inserted {
+                if let bytes = try? await api.bytesToSave(link: link, knownBytes: nil, isFolder: node.isFolder, owner: owner) {
+                    shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
+                    recoveredSizes[node.id] = bytes
+                }
             }
         }
         try Task.checkCancellation()
-        return try Self(nodes: nodes, recoveredSizes: recoveredSizes)
+        return try Self(nodes: nodes, recoveredSizes: recoveredSizes, shareSizes: shareSizes)
     }
 
-    private init(nodes: [Int64: CloudDriveNode], recoveredSizes: [Int64: Int64]) throws {
+    private init(nodes: [Int64: CloudDriveNode], recoveredSizes: [Int64: Int64],
+                 shareSizes: [SizeSource: RecoveredSize]) throws {
         self.nodes = nodes
+        self.shareSizes = shareSizes
         hasUnexpandedFolders = nodes.values.contains { $0.isBoundFolder && $0.childrenSyncStatus != 2 }
         let children = Dictionary(grouping: nodes.values, by: \.parentId)
         var traversal: [(node: CloudDriveNode, group: Int64?)] = []
@@ -321,9 +390,10 @@ private struct CloudSpaceInventory {
         var sizes: [Int64: Int64] = [:]
         for (node, _) in traversal.reversed() {
             if !node.isFolder {
-                sizes[node.id] = node.fileSize.flatMap { $0 >= 0 ? $0 : nil } ?? recoveredSizes[node.id]
+                let minimumSize: Int64 = node.externalLinks?.nilIfBlank == nil ? 0 : 1
+                sizes[node.id] = node.fileSize.flatMap { $0 >= minimumSize ? $0 : nil } ?? recoveredSizes[node.id]
             } else if node.isBoundFolder, node.childrenSyncStatus != 2 {
-                sizes[node.id] = node.fileSize.flatMap { $0 > 0 ? $0 : nil }
+                sizes[node.id] = node.fileSize.flatMap { $0 > 0 ? $0 : nil } ?? recoveredSizes[node.id]
             } else {
                 sizes[node.id] = Self.sum((children[node.id] ?? []).map { sizes[$0.id] })
             }

@@ -8,6 +8,7 @@ struct CloudDriveSearchScope: Hashable {
 @MainActor
 private final class CloudDirectoryPages: ObservableObject {
     @Published private(set) var nodes: [CloudDriveNode] = []
+    @Published private var details: [String: DriveCollection] = [:]
     @Published private(set) var loading = false
     @Published private(set) var error: String?
     @Published private(set) var hasMore = false
@@ -16,6 +17,19 @@ private final class CloudDirectoryPages: ObservableObject {
     private var generation = UUID()
     private var completedRevision: UInt?
     private var completedRefresh: Int?
+
+    var displayNodes: [CloudDriveNode] { nodes.map(displayNode) }
+
+    func displayNode(_ node: CloudDriveNode) -> CloudDriveNode {
+        guard node.flowDetail == nil, let link = node.externalLinks?.nilIfBlank else { return node }
+        return node.withFlowDetail(details[link])
+    }
+
+    func loadDetail(link: String, api: APIClient, owner: ServiceID) async {
+        guard let detail = try? await api.cloudResourceDetail(link: link, owner: owner),
+              !Task.isCancelled, api.session?.userId == owner else { return }
+        if details[link] != detail { details[link] = detail }
+    }
 
     func refresh(api: APIClient, owner: ServiceID, parentID: Int64?, keyword: String? = nil,
                  refresh: Int = 0) async {
@@ -63,6 +77,7 @@ private final class CloudDirectoryPages: ObservableObject {
 private struct CloudListVersion: Equatable {
     let revision: UInt
     let refresh: Int
+    var link: String? = nil
 }
 
 struct CloudDriveListing: View {
@@ -104,9 +119,14 @@ struct CloudDriveListing: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let nodes = pages.displayNodes
+        return VStack(alignment: .leading, spacing: 8) {
             if let mediaError { ErrorNote(message: mediaError) }
-            if !pages.nodes.isEmpty {
+            if !nodes.isEmpty {
+                if keyword != nil {
+                    LocalizedText("Cloud drive").driveFont(17, relativeTo: .headline, weight: .semibold)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 if canUseGrid && !typeSize.isAccessibilitySize {
                     HStack {
                         Spacer(minLength: 0)
@@ -116,7 +136,7 @@ struct CloudDriveListing: View {
                 }
                 if useGrid && canUseGrid && !typeSize.isAccessibilitySize {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: 2), spacing: 12) {
-                        ForEach(pages.nodes) { node in
+                        ForEach(nodes) { node in
                             VStack(alignment: .leading, spacing: 2) {
                                 Button { open(node) } label: {
                                     CloudNodeCover(node: node, wide: true)
@@ -130,7 +150,7 @@ struct CloudDriveListing: View {
                         }
                     }
                 } else {
-                    DriveGroupedRows(items: pages.nodes) { node in
+                    DriveGroupedRows(items: nodes) { node in
                         HStack(spacing: 4) {
                             Button { open(node) } label: { nodeLabel(node, withCover: true) }
                                 .buttonStyle(PressStyle())
@@ -138,19 +158,14 @@ struct CloudDriveListing: View {
                         }
                     }
                 }
-            } else if pages.hasLoaded, !pages.loading, pages.error == nil {
-                if showsEmptyState {
-                    DriveWorkspaceEmpty(artwork: keyword == nil ? "DriveShelf" : "DriveSearchEmptyArtwork",
-                                        artworkWidth: 132, title: keyword == nil ? "This folder is empty" : "No results",
-                                        message: keyword == nil ? "Save files here from a shared link." : "Try a different search.") {
-                        EmptyView()
-                    }
-                } else {
-                    LocalizedText("No results").driveFont(14, relativeTo: .subheadline)
-                        .foregroundStyle(DriveStyle.secondary)
+            } else if showsEmptyState, pages.hasLoaded, !pages.loading, pages.error == nil {
+                DriveWorkspaceEmpty(artwork: keyword == nil ? "DriveShelf" : "DriveSearchEmptyArtwork",
+                                    artworkWidth: 132, title: keyword == nil ? "This folder is empty" : "No results",
+                                    message: keyword == nil ? "Save files here from a shared link." : "Try a different search.") {
+                    EmptyView()
                 }
             }
-            CloudPageFooter(pages: pages) {
+            CloudPageFooter(pages: pages, showsLoadFailureCard: showsEmptyState) {
                 Task { await pages.load(api: api, owner: owner, parentID: parentID, keyword: keyword) }
             }
         }
@@ -184,21 +199,18 @@ struct CloudDriveListing: View {
                 LinkedVideoView(search: "", initialClips: request.clips, selectedClipID: request.selectedID,
                                 onPlaybackStarted: { played = true }, authorizeCloudClip: { clip in
                                     guard let node = nodes[clip.id] else { throw GlamoError.invalidResponse }
-                                    let current = try await api.ownedCloudNode(node, owner: owner)
+                                    var current = try await api.ownedCloudNode(node, owner: owner)
                                     try capacity.requireUnlocked(current)
-                                    let source: URL
-                                    if let url = current.playbackURL {
-                                        source = url
-                                    } else if let link = current.externalLinks?.nilIfBlank,
-                                              let url = try await api.sharedResource(link: link, owner: owner).clip?.playbackURL {
-                                        source = url
-                                    } else { throw GlamoError.service("Preview unavailable for this file.") }
+                                    if current.playbackURL == nil, let link = current.externalLinks?.nilIfBlank {
+                                        current = current.withFlowDetail(try await api.sharedResource(link: link, owner: owner))
+                                    }
+                                    guard let source = current.playbackURL else {
+                                        throw GlamoError.service("Preview unavailable for this file.")
+                                    }
                                     try Task.checkCancellation()
                                     try capacity.requireUnlocked(current)
                                     playingNode = current
-                                    return LessonClip(id: clip.id, title: current.name, playbackURL: source,
-                                                      coverURL: current.coverURL, shortLink: current.externalLinks,
-                                                      channel: "", duration: clip.duration, byteCount: current.fileSize)
+                                    return playbackClip(for: pages.displayNode(current), source: source)
                                 })
                     .environment(\.ownedCloudPlayback, true)
                     .environment(\.sharedPreviewOwner, owner.value)
@@ -219,7 +231,10 @@ struct CloudDriveListing: View {
     }
 
     private func nodeLabel(_ node: CloudDriveNode, withCover: Bool) -> some View {
-        HStack(spacing: withCover ? 11 : 4) {
+        let duration = (node.flowDetail?.clip?.duration).map(DriveRemoteVideoRows.time)
+        let size = node.displayFileSize.map { $0.formatted(.byteCount(style: .file).locale(locale)) }
+        let metrics = [duration, size].compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: withCover ? 11 : 4) {
             if withCover { CloudNodeCover(node: node) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline)
@@ -227,11 +242,12 @@ struct CloudDriveListing: View {
                 if capacity.isLocked(node) == true {
                     LocalizedText("Locked").driveFont(12, relativeTo: .caption, weight: .semibold)
                         .foregroundStyle(GlamoStyle.danger)
-                } else if let size = node.fileSize, !node.isFolder {
-                    Text(verbatim: size.formatted(.byteCount(style: .file).locale(locale)))
-                        .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
-                } else if node.isFolder {
-                    LocalizedText("Folder").driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
+                } else {
+                    Group {
+                        if node.isFolder { LocalizedText("Folder") }
+                        if !metrics.isEmpty { Text(verbatim: metrics) }
+                    }
+                    .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
                 }
             }
             Spacer(minLength: 0)
@@ -240,6 +256,10 @@ struct CloudDriveListing: View {
         .multilineTextAlignment(.leading).padding(.leading, withCover ? 5 : 0)
         .padding(.vertical, 5).frame(minHeight: withCover ? 53 : 44)
         .contentShape(Rectangle())
+        .task(id: CloudListVersion(revision: api.cloudDriveRevision, refresh: refresh, link: node.externalLinks)) {
+            guard let link = node.externalLinks?.nilIfBlank else { return }
+            await pages.loadDetail(link: link, api: api, owner: owner)
+        }
     }
 
     private func open(_ node: CloudDriveNode) {
@@ -259,7 +279,7 @@ struct CloudDriveListing: View {
             try await capacity.refresh(api: api, owner: owner, force: capacity.isLocked(node) == nil)
             try capacity.requireUnlocked(node)
             if node.isFolder { folder = node; return }
-            let current = try await api.ownedCloudNode(node, owner: owner)
+            let current = pages.displayNode(try await api.ownedCloudNode(node, owner: owner))
             try Task.checkCancellation()
             guard api.session?.userId == owner, resolving?.id == node.id else { return }
             if let source = current.playbackURL {
@@ -267,14 +287,14 @@ struct CloudDriveListing: View {
                 return
             }
             guard let link = current.externalLinks?.nilIfBlank else { throw GlamoError.service("Preview unavailable for this file.") }
-            let detail = try await api.sharedResource(link: link, owner: owner)
+            let detail = try await api.cloudResourceDetail(link: link, owner: owner)
             try Task.checkCancellation()
             try capacity.requireUnlocked(current)
             guard api.session?.userId == owner, resolving?.id == node.id else { return }
             if detail.isImage, let url = detail.previewImageURL {
-                media = .photo(current, url)
+                media = .photo(current.withFlowDetail(detail), url)
             } else if let clip = detail.clip {
-                openVideo(current, url: clip.playbackURL)
+                openVideo(current.withFlowDetail(detail), url: clip.playbackURL)
             } else { throw GlamoError.service("Preview unavailable for this file.") }
         } catch is CancellationError { }
         catch {
@@ -286,19 +306,25 @@ struct CloudDriveListing: View {
 
     private func openVideo(_ selected: CloudDriveNode, url: URL) {
         var cloudNodes: [String: CloudDriveNode] = [:]
-        let clips = pages.nodes.compactMap { node -> LessonClip? in
+        let clips = pages.displayNodes.compactMap { item -> LessonClip? in
+            let node = item.id == selected.id ? selected : item
             guard !node.isFolder, capacity.isLocked(node) == false,
                   let source = node.id == selected.id ? url : node.playbackURL else { return nil }
-            let id = "cloud-\(node.id)"
-            cloudNodes[id] = node
-            return LessonClip(id: id, title: node.name, playbackURL: source, coverURL: node.coverURL,
-                              shortLink: node.externalLinks, channel: "", duration: nil, byteCount: node.fileSize)
+            let clip = playbackClip(for: node, source: source)
+            cloudNodes[clip.id] = node
+            return clip
         }
         let selectedID = "cloud-\(selected.id)"
         guard clips.contains(where: { $0.id == selectedID }) else { return }
         played = false
         pauseLocalPlayback()
         media = .video(RemotePlaybackRequest(clips: clips, selectedID: selectedID), cloudNodes)
+    }
+
+    private func playbackClip(for node: CloudDriveNode, source: URL) -> LessonClip {
+        LessonClip(id: "cloud-\(node.id)", title: node.name, playbackURL: source, coverURL: node.coverURL,
+                   shortLink: node.externalLinks, channel: "", duration: node.flowDetail?.clip?.duration,
+                   byteCount: node.displayFileSize)
     }
 
     private func returnedFromMedia() {
@@ -310,13 +336,25 @@ struct CloudDriveListing: View {
 
 private struct CloudPageFooter: View {
     @ObservedObject var pages: CloudDirectoryPages
+    var showsLoadFailureCard = false
     let load: () -> Void
 
     var body: some View {
         if let message = pages.error {
-            ErrorNote(message: message)
-            Button(action: load) { LocalizedText("Retry") }
-                .buttonStyle(DriveEmptyActionStyle())
+            if showsLoadFailureCard && pages.nodes.isEmpty {
+                DriveWorkspaceEmpty(artwork: "DriveConnectionArtwork", artworkWidth: 88,
+                                    title: "Couldn’t load files", message: message, messageWidth: 280) {
+                    Button(action: load) { LocalizedText("Retry") }
+                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false, radius: 14))
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .driveGlassCard()
+            } else {
+                ErrorNote(message: message)
+                Button(action: load) { LocalizedText("Retry") }
+                    .buttonStyle(DriveEmptyActionStyle())
+            }
         } else if pages.loading || !pages.hasLoaded {
             ProgressView().frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Loading…")
         } else if pages.hasMore {
@@ -369,20 +407,22 @@ struct CloudFolderPage: View {
     @Environment(\.dismiss) private var dismiss
     @State private var creating = false
     @State private var refresh = 0
+    @State private var detail: DriveCollection?
 
     var body: some View {
-        GeometryReader { container in
+        let displayed = node.withFlowDetail(detail)
+        return GeometryReader { container in
             VStack(spacing: 8) {
                 HStack {
                     IconButton(symbol: .back, label: "Parent folder", glass: true) { dismiss() }
-                    Text(verbatim: node.name).driveFont(20, relativeTo: .headline, weight: .semibold)
+                    Text(verbatim: displayed.name).driveFont(20, relativeTo: .headline, weight: .semibold)
                         .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity)
                         .accessibilityAddTraits(.isHeader)
                     IconButton(symbol: .driveAdd, label: "New folder", glass: true) { creating = true }
                         .disabled(capacity.isLocked(node) != false)
                 }
                 if !parentPath.isEmpty {
-                    Text(verbatim: (parentPath + [node.name]).joined(separator: " / "))
+                    Text(verbatim: (parentPath + [displayed.name]).joined(separator: " / "))
                         .driveFont(13, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -391,7 +431,7 @@ struct CloudFolderPage: View {
                     let width = container.size.width - pane.leading - pane.trailing
                     CloudDriveListing(owner: owner, parentID: node.id, refresh: refresh,
                                       canUseGrid: width >= 300 && !driveHasReservedRegion(container),
-                                      path: parentPath + [node.name])
+                                      path: parentPath + [displayed.name])
                         .padding(.vertical, 12)
                 }
                 .refreshable { refresh &+= 1 }
@@ -401,6 +441,12 @@ struct CloudFolderPage: View {
             .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }
         .driveScreenBackground()
+        .task(id: refresh) {
+            guard let link = node.externalLinks?.nilIfBlank,
+                  let value = try? await api.cloudResourceDetail(link: link, owner: owner),
+                  !Task.isCancelled, api.session?.userId == owner else { return }
+            detail = value
+        }
         .driveDialog(isPresented: $creating) {
             CloudDriveEditor(owner: owner, parentID: node.id, node: nil, parentNode: node)
         }

@@ -43,6 +43,7 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     var byteCount: Int64?
 
     var isImage: Bool { mediaKind == .image }
+    var listingLink: String { externalLinks?.nilIfBlank ?? id }
 
     static func linkID(_ input: String) -> String {
         var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,8 +76,10 @@ struct LandingResource: Decodable {
         let rawID = disk["id"]?.text ?? ""
         let id = requestedID ?? ((fields["netDiskInfo"] != nil || folder) && !link.isEmpty ? link : rawID)
         guard !id.isEmpty else { return nil }
-        let name = disk["name"]?.text.nilIfBlank ?? fields["folderName"]?.text.nilIfBlank
-            ?? extra["channelName"]?.text.nilIfBlank ?? L10n.text("Untitled clip")
+        let resourceName = disk["name"]?.text.nilIfBlank
+        let sharedName = fields["folderName"]?.text.nilIfBlank ?? extra["channelName"]?.text.nilIfBlank
+        let name = (folder && resourceName == "ROOT" ? sharedName ?? resourceName : resourceName ?? sharedName)
+            ?? L10n.text("Untitled clip")
         let cover = WebAddress.media(disk["coverImage"]?.text)
             ?? WebAddress.media(fields["shortCover"]?.text) ?? WebAddress.media(disk["shortCover"]?.text)
             ?? WebAddress.media(fields["cover"]?.text)
@@ -160,10 +163,11 @@ extension APIClient {
     // Walk its public listing on demand, without creating entries in the guest's drive.
     func bytesToSave(link: String, knownBytes: Int64?, isFolder: Bool, owner: ServiceID) async throws -> Int64 {
         if let knownBytes, knownBytes > 0 || (!isFolder && knownBytes == 0) { return knownBytes }
-        let resource = try await sharedResource(link: link, owner: owner)
+        let resource = try await cloudResourceDetail(link: link, owner: owner)
+        guard resource.isFolder == isFolder else { throw CloudSpaceError.unavailable }
         if let bytes = resource.byteCount, bytes > 0 || (!resource.isFolder && bytes == 0) { return bytes }
         guard resource.isFolder else { throw CloudSpaceError.unavailable }
-        return try await folderBytes(link: link, owner: owner, ancestors: [])
+        return try await folderBytes(link: resource.listingLink, owner: owner, ancestors: [])
     }
 
     private func folderBytes(link: String, owner: ServiceID, ancestors: Set<String>) async throws -> Int64 {
@@ -186,8 +190,8 @@ extension APIClient {
                 } else if let childLink = child.externalLinks {
                     if child.isFolder { bytes = try await folderBytes(link: childLink, owner: owner, ancestors: path) }
                     else {
-                        let details = try await sharedResource(link: childLink, owner: owner)
-                        guard let reported = details.byteCount else { throw CloudSpaceError.unavailable }
+                        let details = try await cloudResourceDetail(link: childLink, owner: owner)
+                        guard !details.isFolder, let reported = details.byteCount else { throw CloudSpaceError.unavailable }
                         bytes = reported
                     }
                 } else { throw CloudSpaceError.unavailable }
@@ -250,7 +254,7 @@ final class DriveCollectionStore: ObservableObject {
         loading = true; error = nil
         defer { if token == generation { loading = false } }
         do {
-            let response = try await api.collectionPage(link: collection.id, page: requestedPage)
+            let response = try await api.collectionPage(link: collection.listingLink, page: requestedPage)
             try Task.checkCancellation()
             guard token == generation else { return }
             var seen = Set(requestedPage == 1 ? [] : items.map(\.id))

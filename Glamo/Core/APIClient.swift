@@ -116,6 +116,12 @@ final class APIClient: ObservableObject {
     private var loginTask: Task<VisitorSession, Error>?
     private var sessionGeneration = UUID()
     private var storageFailure: Error?
+    private struct CloudDetailKey: Hashable {
+        let owner: ServiceID
+        let link: String
+    }
+    private var cloudDetails: [CloudDetailKey: (item: DriveCollection, expires: ContinuousClock.Instant)] = [:]
+    private var cloudDetailRequests: [CloudDetailKey: Task<DriveCollection, Error>] = [:]
 
     init(configuration: GlamoConfiguration = .current) {
         self.configuration = configuration
@@ -274,6 +280,30 @@ final class APIClient: ObservableObject {
         guard let item = info.collection(id: link) else { throw GlamoError.invalidResponse }
         return item
     }
+
+    func cloudResourceDetail(link: String, owner: ServiceID) async throws -> DriveCollection {
+        try Task.checkCancellation()
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        let key = CloudDetailKey(owner: owner, link: link)
+        let now = ContinuousClock.now
+        if let entry = cloudDetails[key], entry.expires > now { return entry.item }
+        if let task = cloudDetailRequests[key] {
+            let item = try await task.value
+            try Task.checkCancellation()
+            guard session?.userId == owner else { throw GlamoError.unauthorized }
+            return item
+        }
+        cloudDetails = cloudDetails.filter { $0.value.expires > now && $0.key.owner == owner }
+        let task = Task { try await sharedResource(link: link, owner: owner) }
+        cloudDetailRequests[key] = task
+        defer { cloudDetailRequests[key] = nil }
+        let item = try await task.value
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        cloudDetails[key] = (item, ContinuousClock.now.advanced(by: .seconds(60)))
+        try Task.checkCancellation()
+        return item
+    }
+
     func rights() async throws -> UserRights {
         try await perform("/app-api/member/user/get")
     }
