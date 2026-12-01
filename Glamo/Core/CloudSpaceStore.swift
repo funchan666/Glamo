@@ -230,12 +230,7 @@ final class CloudSpaceStore: ObservableObject {
         try Task.checkCancellation()
     }
 
-    func cachedSizeForShare(link: String, isFolder: Bool, owner: ServiceID) -> Int64? {
-        guard self.owner == owner else { return nil }
-        return currentInventory?.cachedSizeForShare(link: link, isFolder: isFolder)
-    }
-
-    func save(link: String, bytes: Int64, api: APIClient, owner: ServiceID) async throws -> CloudDriveNode {
+    func save(link: String, knownBytes: Int64?, isFolder: Bool, api: APIClient, owner: ServiceID) async throws -> CloudDriveNode {
         // Admission and the bind must not interleave with another local save.
         while let previous = saving {
             _ = await previous.task.result
@@ -248,7 +243,17 @@ final class CloudSpaceStore: ObservableObject {
             if self.source !== api || self.usedBytes == nil {
                 try await self.refresh(api: api, owner: owner, force: self.currentInventory != nil)
             }
+            let bytes: Int64
+            if let knownBytes, knownBytes > 0 {
+                bytes = knownBytes
+            } else if let cached = self.currentInventory?.cachedSizeForShare(link: link, isFolder: isFolder) {
+                bytes = cached
+            } else {
+                bytes = try await api.bytesToSave(link: link, knownBytes: knownBytes, isFolder: isFolder, owner: owner)
+            }
+            if self.currentInventory == nil { try await self.refresh(api: api, owner: owner) }
             self.updateDay()
+            guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
             guard let baseline = self.currentInventory, let used = baseline.totalBytes, bytes >= 0 else {
                 throw CloudSpaceError.unavailable
             }
@@ -257,10 +262,13 @@ final class CloudSpaceStore: ObservableObject {
             let revision = api.cloudDriveRevision
             let node = try await api.bindCloudLink(link, parentID: 0, owner: owner)
             guard baseline.nodes[node.id] == nil else { throw CloudSpaceError.copyNotCreated }
-            guard node.id > 0, node.parentId == 0, node.externalLinks == link else { throw GlamoError.invalidResponse }
+            guard node.id > 0, node.parentId == 0, node.externalLinks == link, node.isFolder == isFolder else {
+                throw GlamoError.invalidResponse
+            }
             // Apply the confirmed insertion locally unless another mutation or reload intervened.
             if api.cloudDriveRevision == revision &+ 1, self.loadedRevision == revision,
                self.owner == owner, self.loading == nil,
+               !node.isFolder || node.childrenSyncStatus != 2,
                let updated = try? baseline.adding(node, knownBytes: bytes) {
                 self.loadedRevision = api.cloudDriveRevision
                 self.inventory = updated

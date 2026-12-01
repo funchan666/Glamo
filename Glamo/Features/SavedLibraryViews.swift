@@ -110,17 +110,8 @@ struct SharedCloudSaveButton: View {
                 if request == token { request = nil }
             }
             do {
-                let guest = ServiceID(owner)
-                let bytes: Int64
-                if let byteCount, byteCount > 0 || (!isFolder && byteCount == 0) {
-                    bytes = byteCount
-                } else if let cached = space.cachedSizeForShare(link: link, isFolder: isFolder, owner: guest) {
-                    bytes = cached
-                } else {
-                    bytes = try await api.bytesToSave(link: link, knownBytes: nil, isFolder: isFolder, owner: guest)
-                }
-                guard request == token, api.session?.userId.value == owner else { return }
-                let node = try await space.save(link: link, bytes: bytes, api: api, owner: guest)
+                let node = try await space.save(link: link, knownBytes: byteCount, isFolder: isFolder,
+                                                api: api, owner: ServiceID(owner))
                 guard request == token, api.session?.userId.value == owner else { return }
                 savedSnapshot = currentLookup
                 if phase == .active { ads.presentInterstitialIfReady(commerce: commerce) }
