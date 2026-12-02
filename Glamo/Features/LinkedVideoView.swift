@@ -31,24 +31,23 @@ private final class FeedStore: ObservableObject {
     @Published private(set) var hasMore = true
     @Published var error: String?
     @Published private(set) var emptySearch: BrowserLessonSearch?
-    @Published private(set) var resolvedShare: DriveCollection?
-    @Published private(set) var resolvedShareOwner: String?
+    @Published private(set) var sharedResultOwner: String?
     private var feedID: String?
     private var cursor: String?
     private var roundVideoIDs = Set<String>()
     private var requestQuery = ""
     private(set) var query = ""
     private var generation = UUID()
-    private var resultsRequest = UUID()
     private var collectionPage = 1
 
     var playbackContinuation: SearchPlaybackContinuation? {
-        guard resolvedShareOwner == nil, !entries.contains(where: { $0.clip.isDirect == true }) else { return nil }
+        guard !entries.contains(where: { $0.clip.isDirect == true }) else { return nil }
         return SearchPlaybackContinuation(query: query, feedID: feedID, cursor: cursor, hasMore: hasMore)
     }
 
     private var serverQuery: String {
         let input = requestQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: input), let id = DriveCollection.incomingLinkID(url) { return id }
         guard let url = WebAddress.media(input) else { return requestQuery }
         return url.pathComponents.last { component in
             component != "/" && component != "." && component != ".." && component.nilIfBlank != nil
@@ -66,41 +65,19 @@ private final class FeedStore: ObservableObject {
 
     func loadResults(api: APIClient, search: String, refresh: Bool) async {
         guard refresh || !loading, let owner = api.session?.userId.value else { return }
-        let request = UUID()
-        resultsRequest = request
-        guard refresh, let link = sharedLinkID(search) else {
-            await load(api: api, search: refresh ? search : nil, allowsNewRounds: false)
-            return
-        }
-
-        resetSearch(search)
-        let token = generation
-        loading = true
-        hasMore = false
-        defer { if generation == token { loading = false } }
-        do {
-            let resource = try await api.sharedResource(link: link, owner: ServiceID(owner))
-            try Task.checkCancellation()
-            guard generation == token, resultsRequest == request, api.session?.userId.value == owner else { return }
-            resolvedShareOwner = owner
-            resolvedShare = resource
-        } catch is CancellationError { }
-        catch {
-            if generation == token, resultsRequest == request, api.session?.userId.value == owner {
-                self.error = error.localizedDescription
-            }
-        }
+        guard refresh || sharedResultOwner == nil || sharedResultOwner == owner else { return }
+        await load(api: api, search: refresh ? search : nil, allowsNewRounds: false,
+                   sharedOwner: isSharedSearch(search) ? owner : nil)
     }
 
-    private func sharedLinkID(_ search: String) -> String? {
+    private func isSharedSearch(_ search: String) -> Bool {
         let input = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let url = URL(string: input), let id = DriveCollection.incomingLinkID(url) { return id }
+        if let url = URL(string: input), DriveCollection.incomingLinkID(url) != nil { return true }
         if let url = WebAddress.media(input) {
-            if ["mp4", "mov", "m4v", "m3u8"].contains(url.pathExtension.lowercased()) { return nil }
-            return url.path.split(separator: "/").last.map(String.init)
+            return !["mp4", "mov", "m4v", "m3u8"].contains(url.pathExtension.lowercased())
+                && !url.path.split(separator: "/").isEmpty
         }
-        if input.range(of: #"^[A-Za-z0-9]{6}$"#, options: .regularExpression) != nil { return input }
-        return nil
+        return input.range(of: #"^[A-Za-z0-9]{6}$"#, options: .regularExpression) != nil
     }
 
     func install(_ clips: [LessonClip]) {
@@ -134,7 +111,6 @@ private final class FeedStore: ObservableObject {
 
     func invalidatePendingLoad() {
         generation = UUID()
-        resultsRequest = UUID()
         loading = false
     }
 
@@ -143,10 +119,11 @@ private final class FeedStore: ObservableObject {
         return index >= entries.count - 3
     }
 
-    func load(api: APIClient, search: String? = nil, allowsNewRounds: Bool = true) async {
+    func load(api: APIClient, search: String? = nil, allowsNewRounds: Bool = true, sharedOwner: String? = nil) async {
         if let search {
             resetSearch(search)
-            if let url = WebAddress.media(search.trimmingCharacters(in: .whitespacesAndNewlines)),
+            sharedResultOwner = sharedOwner
+            if sharedOwner == nil, let url = WebAddress.media(search.trimmingCharacters(in: .whitespacesAndNewlines)),
                ["mp4", "mov", "m4v", "m3u8"].contains(url.pathExtension.lowercased()) {
                 let id = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
                 var clip = LessonClip(id: "url-" + id, title: url.deletingPathExtension().lastPathComponent,
@@ -208,8 +185,6 @@ private final class FeedStore: ObservableObject {
         entries = []; feedID = nil; cursor = nil; hasMore = true; loading = false
         query = search; requestQuery = search; roundVideoIDs = []
         emptySearch = nil
-        resolvedShare = nil
-        resolvedShareOwner = nil
         error = nil
     }
 }
@@ -221,7 +196,6 @@ struct VideoSearchResultsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @EnvironmentObject private var api: APIClient
-    @EnvironmentObject private var library: LibraryStore
     @StateObject private var results = FeedStore()
     @State private var loadedOwner: String?
     @State private var recordedResult = false
@@ -238,22 +212,19 @@ struct VideoSearchResultsView: View {
                         LazyVStack(alignment: .leading, spacing: 14) {
                             if api.session == nil {
                                 ConnectionPanel()
-                            } else if let shareOwner = results.resolvedShareOwner, shareOwner != api.session?.userId.value {
+                            } else if let shareOwner = results.sharedResultOwner, shareOwner != api.session?.userId.value {
                                 AccountLoadingIndicator(title: "Opening link…").frame(maxWidth: .infinity)
-                            } else if results.entries.isEmpty, results.resolvedShare == nil {
+                            } else if results.entries.isEmpty {
                                 emptyResults(in: contentSpace.size)
                                     .frame(minHeight: max(0, contentSpace.size.height - 36))
                             } else {
-                                Group {
-                                    if let resource = results.resolvedShare {
-                                        DriveCollectionRows(collections: [resource])
-                                    }
-                                    if !results.entries.isEmpty {
-                                        DriveRemoteVideoRows(clips: results.entries.map(\.clip),
-                                                             searchContinuation: results.playbackContinuation, fileListStyle: true)
-                                    }
+                                if let owner = results.sharedResultOwner {
+                                    DriveCollectionRows(collections: sharedVideos)
+                                        .environment(\.sharedPreviewOwner, owner)
+                                } else {
+                                    DriveRemoteVideoRows(clips: results.entries.map(\.clip),
+                                                         searchContinuation: results.playbackContinuation, fileListStyle: true)
                                 }
-                                .environment(\.sharedPreviewOwner, results.resolvedShareOwner)
                                 if let error = results.error {
                                     ErrorNote(message: error)
                                     ActionButton(title: "Try again", primary: false) { loadMore() }
@@ -289,18 +260,12 @@ struct VideoSearchResultsView: View {
             recordedResult = true
             onSearchResult(search, clip)
         }
-        .onChange(of: results.resolvedShare) { _, resource in
-            guard !recordedResult, let resource else { return }
-            recordedResult = true
-            if let clip = resource.clip { onSearchResult(search, clip) }
-            else { library.record(link: search, title: resource.title) }
-        }
         .onDisappear { results.invalidatePendingLoad() }
         .fullScreenCover(item: $browserSearch) { PolicyBrowser(document: $0, webSearch: true) }
     }
 
     private var header: some View {
-        let hasResults = !results.entries.isEmpty || results.resolvedShare != nil
+        let hasResults = !results.entries.isEmpty
         return HStack(spacing: 10) {
             IconButton(symbol: .back, label: "Back", glass: true) { dismiss() }
             ViewThatFits(in: .horizontal) {
@@ -324,9 +289,18 @@ struct VideoSearchResultsView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
     private var resultCount: some View {
-        let count = results.entries.count + (results.resolvedShare == nil ? 0 : 1)
+        let count = results.entries.count
         return LocalizedText(count == 1 ? "%@ item" : "%@ items", count.formatted(.number.locale(locale)))
             .font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary).monospacedDigit()
+    }
+
+    private var sharedVideos: [DriveCollection] {
+        results.entries.map { entry in
+            let clip = entry.clip
+            return DriveCollection(id: clip.id, title: clip.title, coverURL: clip.coverURL, isFolder: false, clip: clip,
+                                   externalLinks: clip.shortLink.map(DriveCollection.linkID)?.nilIfBlank,
+                                   mediaKind: .video, fileURL: clip.originalURL, byteCount: clip.byteCount)
+        }
     }
 
     @ViewBuilder private func emptyResults(in space: CGSize) -> some View {
