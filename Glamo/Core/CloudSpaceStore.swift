@@ -447,15 +447,27 @@ private struct CloudSpaceInventory {
             }
             return true
         }
+        let details = (try? await api.cloudResourceDetails(links: unresolved.map(\.link), owner: owner)) ?? [:]
+        try Task.checkCancellation()
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+        var unmeasuredFolders: [(SizeSource, DriveCollection)] = []
+        for source in unresolved {
+            guard let detail = details[source.link], detail.isFolder == source.isFolder else { continue }
+            if let bytes = detail.byteCount, bytes > 0 || (!source.isFolder && bytes == 0) {
+                shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
+            } else if source.isFolder {
+                unmeasuredFolders.append((source, detail))
+            }
+        }
         try await withThrowingTaskGroup(of: (SizeSource, Int64?).self) { group in
-            var pending = unresolved.makeIterator()
+            var pending = unmeasuredFolders.makeIterator()
             var running = 0
             while true {
                 try Task.checkCancellation()
-                while running < 2, let source = pending.next() {
+                while running < 2, let (source, detail) = pending.next() {
                     group.addTask(priority: .utility) {
                         let bytes = try? await api.bytesToSave(link: source.link, knownBytes: nil,
-                                                              isFolder: source.isFolder, owner: owner)
+                                                              isFolder: true, owner: owner, detail: detail)
                         return (source, bytes)
                     }
                     running += 1

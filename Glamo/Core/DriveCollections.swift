@@ -68,6 +68,22 @@ struct DriveCollection: Codable, Identifiable, Hashable {
 struct LandingResource: Decodable {
     let fields: [String: LandingValue]
     init(from decoder: Decoder) throws { fields = try decoder.singleValueContainer().decode([String: LandingValue].self) }
+
+    var shortLinkAliases: [String] {
+        let disk = fields["netDiskInfo"]?.object ?? fields
+        let advertisement = fields["advertisementInfo"]?.object ?? [:]
+        var seen = Set<String>()
+        let explicit = [disk["landingPage"]?.text, advertisement["externalLinks"]?.text, fields["externalLinks"]?.text]
+            .compactMap { $0.map(DriveCollection.linkID)?.nilIfBlank }
+            .filter { seen.insert($0).inserted }
+        if !explicit.isEmpty { return explicit }
+
+        let extra = fields["extraInfo"]?.object ?? [:]
+        guard disk["isFolder"]?.flag == true, let raw = extra["externalLinks"]?.text,
+              let link = DriveCollection.linkID(raw).nilIfBlank else { return [] }
+        return [link]
+    }
+
     func collection(id requestedID: String? = nil, inheritedSort: String? = nil) -> DriveCollection? {
         let disk = fields["netDiskInfo"]?.object ?? fields
         let extra = fields["extraInfo"]?.object ?? [:]
@@ -160,7 +176,7 @@ struct LandingResourcePage: Decodable {
 
 private enum FolderSizeWork: Sendable {
     case folder(link: String, ancestors: Set<String>)
-    case file(link: String)
+    case files(links: [String])
 }
 
 private struct FolderSizePart: Sendable {
@@ -195,10 +211,21 @@ extension APIClient {
         switch work {
         case .folder(let link, let ancestors):
             return try await measureFolderContents(link: link, owner: owner, ancestors: ancestors)
-        case .file(let link):
-            let details = try await cloudResourceDetail(link: link, owner: owner)
-            guard !details.isFolder, let bytes = details.byteCount else { throw CloudSpaceError.unavailable }
-            return FolderSizePart(bytes: bytes, children: [])
+        case .files(let links):
+            let details = try await cloudResourceDetails(links: links, owner: owner)
+            try Task.checkCancellation()
+            guard session?.userId == owner else { throw GlamoError.unauthorized }
+            var size: Int64 = 0
+            // A source can appear in more than one entry. Charge each entry even when its lookup was shared.
+            for link in links {
+                guard let file = details[link], !file.isFolder, let bytes = file.byteCount else {
+                    throw CloudSpaceError.unavailable
+                }
+                let (newSize, overflow) = size.addingReportingOverflow(bytes)
+                guard !overflow else { throw CloudSpaceError.unavailable }
+                size = newSize
+            }
+            return FolderSizePart(bytes: size, children: [])
         }
     }
 
@@ -214,6 +241,7 @@ extension APIClient {
             try Task.checkCancellation()
             guard session?.userId == owner else { throw GlamoError.unauthorized }
             let result = try await collectionPage(link: link, page: page, pageSize: 100)
+            var fileLinks: [String] = []
             for entry in result.list {
                 guard let child = entry.collection(), seen.insert(child.id).inserted else {
                     throw CloudSpaceError.unavailable
@@ -223,9 +251,11 @@ extension APIClient {
                     guard !overflow else { throw CloudSpaceError.unavailable }
                     size = newSize
                 } else if let childLink = child.externalLinks {
-                    children.append(child.isFolder ? .folder(link: childLink, ancestors: path) : .file(link: childLink))
+                    if child.isFolder { children.append(.folder(link: childLink, ancestors: path)) }
+                    else { fileLinks.append(childLink) }
                 } else { throw CloudSpaceError.unavailable }
             }
+            if !fileLinks.isEmpty { children.append(.files(links: fileLinks)) }
             if let total = result.total {
                 guard let reported = Int(total.value), reported >= 0,
                       expected == nil || expected == reported else { throw CloudSpaceError.unavailable }

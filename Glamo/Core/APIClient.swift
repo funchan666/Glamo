@@ -125,6 +125,7 @@ final class APIClient: ObservableObject {
         let isFolder: Bool
     }
     private var cloudDetails: [CloudDetailKey: (item: DriveCollection, expires: ContinuousClock.Instant)] = [:]
+    private var cloudBatchDetails: [CloudDetailKey: (item: DriveCollection, expires: ContinuousClock.Instant)] = [:]
     private var cloudDetailRequests: [CloudDetailKey: Task<DriveCollection, Error>] = [:]
     private var cloudSizes: [CloudSizeKey: (bytes: Int64, expires: ContinuousClock.Instant)] = [:]
     private var cloudSizeRequests: [CloudSizeKey: Task<Int64, Error>] = [:]
@@ -254,15 +255,63 @@ final class APIClient: ObservableObject {
         var seen = Set<String>()
         let links = raw.map(DriveCollection.linkID).filter { !$0.isEmpty && seen.insert($0).inserted }
         guard !links.isEmpty else { return [] }
-        let body = try JSONSerialization.data(withJSONObject: links.map {
-            ["externalLinks": $0, "packageName": configuration.servicePackageName]
-        })
-        let entries: [LandingResource] = try await perform("/app-api/flow/land-page/info_by_links_list", method: "POST", body: body)
+        let entries = try await landingResources(links: links)
         let byID = Dictionary(entries.compactMap { entry -> (String, DriveCollection)? in
             guard let item = entry.collection(), seen.contains(item.id) else { return nil }
             return (item.id, item)
         }, uniquingKeysWith: { first, _ in first })
         return links.compactMap { byID[$0] }
+    }
+
+    private func landingResources(links: [String], owner: ServiceID? = nil) async throws -> [LandingResource] {
+        let body = try JSONSerialization.data(withJSONObject: links.map {
+            ["externalLinks": $0, "packageName": configuration.servicePackageName]
+        })
+        return try await perform("/app-api/flow/land-page/info_by_links_list", method: "POST", body: body,
+                                 emptyDataValue: [], scope: owner.map(CloudRequestScope.drive))
+    }
+
+    func cloudResourceDetails(links: [String], owner: ServiceID) async throws -> [String: DriveCollection] {
+        try Task.checkCancellation()
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        var keys: [String: CloudDetailKey] = [:]
+        for input in links {
+            guard let link = DriveCollection.linkID(input).nilIfBlank else { continue }
+            keys[input] = CloudDetailKey(owner: owner, link: link)
+        }
+        guard !keys.isEmpty else { return [:] }
+
+        let now = ContinuousClock.now
+        // Batch details can omit fields needed by explicit play or download requests.
+        cloudBatchDetails = cloudBatchDetails.filter { $0.key.owner == owner && $0.value.expires > now }
+        let missing = Set(keys.values).filter { cloudBatchDetails[$0] == nil }.map(\.link).sorted()
+        let batchSize = CloudDrivePage.pageSize
+        for offset in stride(from: 0, to: missing.count, by: batchSize) {
+            let batch = Array(missing[offset..<min(offset + batchSize, missing.count)])
+            let requested = Set(batch)
+            let entries = try await landingResources(links: batch, owner: owner)
+            try Task.checkCancellation()
+            guard session?.userId == owner else { throw GlamoError.unauthorized }
+
+            var matched: [String: DriveCollection] = [:]
+            var ambiguous: Set<String> = []
+            for entry in entries {
+                for link in entry.shortLinkAliases where requested.contains(link) && !ambiguous.contains(link) {
+                    guard let item = entry.collection(id: link) else { continue }
+                    if let first = matched[link], first != item {
+                        matched.removeValue(forKey: link)
+                        ambiguous.insert(link)
+                    } else {
+                        matched[link] = item
+                    }
+                }
+            }
+            let expires = ContinuousClock.now.advanced(by: .seconds(60))
+            for (link, item) in matched {
+                cloudBatchDetails[CloudDetailKey(owner: owner, link: link)] = (item, expires)
+            }
+        }
+        return keys.compactMapValues { cloudBatchDetails[$0]?.item }
     }
     func collectionPage(link: String, page: Int, pageSize: Int = 10) async throws -> LandingResourcePage {
         guard let owner = session?.userId else { throw GlamoError.unauthorized }
@@ -310,9 +359,11 @@ final class APIClient: ObservableObject {
         return item
     }
 
-    func bytesToSave(link: String, knownBytes: Int64?, isFolder: Bool, owner: ServiceID) async throws -> Int64 {
+    func bytesToSave(link: String, knownBytes: Int64?, isFolder: Bool, owner: ServiceID,
+                     detail: DriveCollection? = nil) async throws -> Int64 {
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
+        if let detail, detail.isFolder != isFolder { throw CloudSpaceError.unavailable }
         if let knownBytes, knownBytes > 0 || (!isFolder && knownBytes == 0) { return knownBytes }
 
         let key = CloudSizeKey(resource: CloudDetailKey(owner: owner, link: link), isFolder: isFolder)
@@ -327,7 +378,9 @@ final class APIClient: ObservableObject {
 
         cloudSizes = cloudSizes.filter { $0.key.resource.owner == owner && $0.value.expires > now }
         let measuring = Task {
-            let resource = try await cloudResourceDetail(link: link, owner: owner)
+            let resource: DriveCollection
+            if let detail { resource = detail }
+            else { resource = try await cloudResourceDetail(link: link, owner: owner) }
             guard resource.isFolder == isFolder else { throw CloudSpaceError.unavailable }
             if let bytes = resource.byteCount, bytes > 0 || (!isFolder && bytes == 0) { return bytes }
             guard isFolder else { throw CloudSpaceError.unavailable }
