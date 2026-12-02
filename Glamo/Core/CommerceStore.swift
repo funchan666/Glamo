@@ -280,8 +280,9 @@ final class CommerceStore: NSObject, ObservableObject {
         error = nil
         message = nil
         do {
+            // The order package follows the installed app's StoreKit registration.
             let payload: [String: Any] = ["rightsName": product.productIdentifier, "price": product.price.stringValue,
-                "usdPrice": entry.usdPrice, "packageName": api.configuration.servicePackageName,
+                "usdPrice": entry.usdPrice, "packageName": api.configuration.bundleID,
                 "versionCode": api.configuration.version, "payType": "1", "source": "ios"]
             let data = try await api.paymentRequest(path: "/app-api/flow/rights-order/buy", body: payload, owner: owner)
             let response = try JSONDecoder().decode(APIEnvelope<ServiceID>.self, from: data)

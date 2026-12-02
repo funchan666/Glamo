@@ -7,24 +7,7 @@ extension Font {
     }
 }
 
-struct GlamDisplay: ViewModifier {
-    @Environment(\.locale) private var locale
-    var size: CGFloat = 46
-    var relativeTo: Font.TextStyle = .largeTitle
-
-    func body(content: Content) -> some View {
-        let language = AppLanguage.from(locale)
-        let usesLatin = language == .en || language == .es || language == .pt || language == .id
-        content.font(usesLatin ? .custom("InstrumentSerif-Regular", size: size, relativeTo: relativeTo)
-                               : .system(relativeTo, weight: .regular))
-    }
-}
-
 extension View {
-    func glamDisplay(_ size: CGFloat = 46, relativeTo: Font.TextStyle = .largeTitle) -> some View {
-        modifier(GlamDisplay(size: size, relativeTo: relativeTo))
-    }
-
     func driveFont(_ size: CGFloat, relativeTo style: Font.TextStyle, weight: Font.Weight = .regular) -> some View {
         modifier(DriveFont(size: size, style: style, weight: weight))
     }

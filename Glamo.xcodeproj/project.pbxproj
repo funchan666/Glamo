@@ -44,8 +44,6 @@
 		EC1210000000000000000031 /* Glamo/Features/SharedFileRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000032 /* Glamo/Features/SharedFileRow.swift */; };
 		EC1210000000000000000041 /* Glamo/Features/CloudFileDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000042 /* Glamo/Features/CloudFileDownloadView.swift */; };
 		EC1210000000000000000051 /* Glamo/Core/CloudSpaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000052 /* Glamo/Core/CloudSpaceStore.swift */; };
-		ED1700000000000000000001 /* Glamo/Resources/Fonts/InstrumentSerif-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = ED1700000000000000000002 /* Glamo/Resources/Fonts/InstrumentSerif-Regular.ttf */; };
-		ED1700000000000000000003 /* Glamo/Resources/Fonts/InstrumentSerif-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = ED1700000000000000000004 /* Glamo/Resources/Fonts/InstrumentSerif-OFL.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -97,8 +95,6 @@
 		EC1210000000000000000042 /* Glamo/Features/CloudFileDownloadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/CloudFileDownloadView.swift; sourceTree = SOURCE_ROOT; };
 		EC1210000000000000000052 /* Glamo/Core/CloudSpaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/CloudSpaceStore.swift; sourceTree = SOURCE_ROOT; };
 		EC62DF084BD6179B0CD0BFAA /* Glamo/Features/MembershipView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/MembershipView.swift; sourceTree = SOURCE_ROOT; };
-		ED1700000000000000000002 /* Glamo/Resources/Fonts/InstrumentSerif-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Glamo/Resources/Fonts/InstrumentSerif-Regular.ttf"; sourceTree = SOURCE_ROOT; };
-		ED1700000000000000000004 /* Glamo/Resources/Fonts/InstrumentSerif-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Glamo/Resources/Fonts/InstrumentSerif-OFL.txt"; sourceTree = SOURCE_ROOT; };
 		EFC3AA166887DDAA8FB0EBD0 /* Glamo/Core/CommerceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/CommerceStore.swift; sourceTree = SOURCE_ROOT; };
 		F2CDBB4A80FB9A168C05E16E /* Glamo/Core/PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/PlaybackController.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -159,8 +155,6 @@
 				E9FAF94BF00712214ACC6040 /* Glamo/Core/OfflineVideoCache.swift */,
 				5FCDD22FB8F1FD0DDEF208A9 /* Glamo/Core/VideoLibraryParity.swift */,
 				47A27C0CD55779B5085CB27B /* Glamo/Resources/Assets.xcassets */,
-				ED1700000000000000000002 /* Glamo/Resources/Fonts/InstrumentSerif-Regular.ttf */,
-				ED1700000000000000000004 /* Glamo/Resources/Fonts/InstrumentSerif-OFL.txt */,
 				1E86FD4AD3FF9F970DB0B719 /* Glamo/Resources/Commerce.json */,
 				B01A9BEACE5275588553E5AD /* Glamo/Resources/PrivacyInfo.xcprivacy */,
 				86E8C246447DD4C5D9405F57 /* Glamo/Resources/Info.plist */,
@@ -244,8 +238,6 @@
 				1AC0100000000000000000C9 /* InfoPlist.strings in Resources */,
 				1AC010000000000000000065 /* Localizable.strings in Resources */,
 				0A80A0B8549C3D5AB3BBC1FC /* Glamo/Resources/Assets.xcassets in Resources */,
-				ED1700000000000000000001 /* Glamo/Resources/Fonts/InstrumentSerif-Regular.ttf in Resources */,
-				ED1700000000000000000003 /* Glamo/Resources/Fonts/InstrumentSerif-OFL.txt in Resources */,
 				445B4DAFB0E123A139308F4D /* Glamo/Resources/Commerce.json in Resources */,
 				16EB816FD26D57C86FA63242 /* Glamo/Resources/PrivacyInfo.xcprivacy in Resources */,
 				A09B10000000000000000001 /* Glamo/Resources/LaunchScreen.storyboard in Resources */,

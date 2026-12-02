@@ -96,6 +96,10 @@ struct GlamoStartupHost: View {
     @State private var finished = false
     @State private var startupBegan = ContinuousClock.now
 
+    private var consentPresentationBlocked: Bool {
+        commerce.busy || commerce.preparingPurchase || accountAccess.isBusy || ads.busy || ads.isPresenting
+    }
+
     var body: some View {
         ZStack {
             // Mount once so local content and authentication prepare while the
@@ -129,6 +133,10 @@ struct GlamoStartupHost: View {
             if phase == .active, finished {
                 ads.didBecomeActive(commerce: commerce, accountAccess: accountAccess)
             }
+        }
+        .onChange(of: consentPresentationBlocked) { _, blocked in
+            guard !blocked, scenePhase == .active else { return }
+            ads.resumeConsent(commerce: commerce, accountAccess: accountAccess)
         }
     }
 }

@@ -352,8 +352,10 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                         }
                     }
                     self.consentInfoUpdated = true
+                    self.privacyOptionsRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
                 }
-                guard UIApplication.shared.applicationState == .active, mayPresent() else { return }
+                guard UIApplication.shared.applicationState == .active,
+                      !self.isPresenting, mayPresent() else { return }
                 self.isPresentingPrivacyForm = true
                 self.returnedFromBackground = false
                 defer { self.isPresentingPrivacyForm = false }
@@ -447,7 +449,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
 
     // Cold start includes pre-login guest preparation. Foreground returns use the same gate.
     func beginStartup(commerce: CommerceStore, accountAccess: AccountAccessFlow) {
-        beginConsentIfNeeded { !commerce.busy && !commerce.preparingPurchase && !accountAccess.isBusy }
+        resumeConsent(commerce: commerce, accountAccess: accountAccess)
         guard !startupStarted else { return }
         startupStarted = true
         requestAppOpen(commerce: commerce, accountAccess: accountAccess, coldStart: true)
@@ -460,12 +462,17 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 
     func didBecomeActive(commerce: CommerceStore, accountAccess: AccountAccessFlow) {
-        if !busy {
-            beginConsentIfNeeded { !commerce.busy && !commerce.preparingPurchase && !accountAccess.isBusy }
-        }
+        resumeConsent(commerce: commerce, accountAccess: accountAccess)
         guard returnedFromBackground else { return }
         returnedFromBackground = false
         requestAppOpen(commerce: commerce, accountAccess: accountAccess, coldStart: false)
+    }
+
+    func resumeConsent(commerce: CommerceStore, accountAccess: AccountAccessFlow) {
+        guard !busy else { return }
+        beginConsentIfNeeded { [weak self] in
+            self?.busy == false && !commerce.busy && !commerce.preparingPurchase && !accountAccess.isBusy
+        }
     }
 
     private func requestAppOpen(commerce: CommerceStore, accountAccess: AccountAccessFlow, coldStart: Bool) {

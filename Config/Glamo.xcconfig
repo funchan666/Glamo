@@ -2,8 +2,8 @@
 PRODUCT_BUNDLE_IDENTIFIER = im.seex.lobo
 // Bare host; the client adds https://.
 GLAMO_API_HOST = rnzxsw.ecloud.website
-// Guest login `source` and business `packageName`.
-GLAMO_SERVICE_PACKAGE_NAME = $(PRODUCT_BUNDLE_IDENTIFIER)
+// Production registration for guest login and media requests.
+GLAMO_SERVICE_PACKAGE_NAME = website.ecloudapp.drivefiles
 // Empty expansion preserves // in xcconfig URL values.
 GLAMO_WEBSITE_URL = https:/$()/www.ecloud.website/
 GLAMO_PRIVACY_URL = https:/$()/www.ecloud.website/privacy.html
