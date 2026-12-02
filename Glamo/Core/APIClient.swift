@@ -268,7 +268,7 @@ final class APIClient: ObservableObject {
             ["externalLinks": $0, "packageName": configuration.servicePackageName]
         })
         return try await perform("/app-api/flow/land-page/info_by_links_list", method: "POST", body: body,
-                                 emptyDataValue: [], scope: owner.map(CloudRequestScope.drive))
+                                 scope: owner.map(CloudRequestScope.drive))
     }
 
     func cloudResourceDetails(links: [String], owner: ServiceID) async throws -> [String: DriveCollection] {
@@ -289,7 +289,18 @@ final class APIClient: ObservableObject {
         for offset in stride(from: 0, to: missing.count, by: batchSize) {
             let batch = Array(missing[offset..<min(offset + batchSize, missing.count)])
             let requested = Set(batch)
-            let entries = try await landingResources(links: batch, owner: owner)
+            let entries: [LandingResource]
+            do {
+                entries = try await landingResources(links: batch, owner: owner)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch GlamoError.unauthorized {
+                throw GlamoError.unauthorized
+            } catch {
+                try Task.checkCancellation()
+                // Preserve usable chunks without retrying each missing link separately.
+                continue
+            }
             try Task.checkCancellation()
             guard session?.userId == owner else { throw GlamoError.unauthorized }
 
@@ -311,6 +322,7 @@ final class APIClient: ObservableObject {
                 cloudBatchDetails[CloudDetailKey(owner: owner, link: link)] = (item, expires)
             }
         }
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
         return keys.compactMapValues { cloudBatchDetails[$0]?.item }
     }
     func collectionPage(link: String, page: Int, pageSize: Int = 10) async throws -> LandingResourcePage {
