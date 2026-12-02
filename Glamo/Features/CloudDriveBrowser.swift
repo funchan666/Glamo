@@ -17,18 +17,15 @@ private final class CloudDirectoryPages: ObservableObject {
     private var generation = UUID()
     private var completedRevision: UInt?
     private var completedRefresh: Int?
+    private let loadsDetails: Bool
+
+    init(loadsDetails: Bool = false) { self.loadsDetails = loadsDetails }
 
     var displayNodes: [CloudDriveNode] { nodes.map(displayNode) }
 
     func displayNode(_ node: CloudDriveNode) -> CloudDriveNode {
         guard node.flowDetail == nil, let link = node.externalLinks?.nilIfBlank else { return node }
         return node.withFlowDetail(details[link])
-    }
-
-    func loadDetail(link: String, api: APIClient, owner: ServiceID) async {
-        guard let detail = try? await api.cloudResourceDetail(link: link, owner: owner),
-              !Task.isCancelled, api.session?.userId == owner else { return }
-        if details[link] != detail { details[link] = detail }
     }
 
     func refresh(api: APIClient, owner: ServiceID, parentID: Int64?, keyword: String? = nil,
@@ -58,10 +55,20 @@ private final class CloudDirectoryPages: ObservableObject {
             guard ticket == generation, api.session?.userId == owner else { return false }
             var seen = Set(page == 1 ? [] : nodes.map(\.id))
             let newNodes = result.list.filter { seen.insert($0.id).inserted }
+            if page == 1 { details = [:] }
             nodes = page == 1 ? newNodes : nodes + newNodes
             hasLoaded = true
             hasMore = !result.list.isEmpty && page * CloudDrivePage.pageSize < result.total
             nextPage = page + 1
+            if loadsDetails {
+                let links = newNodes.compactMap { $0.externalLinks?.nilIfBlank }
+                let supplemental = try? await api.cloudResourceDetails(links: links, owner: owner)
+                try Task.checkCancellation()
+                guard ticket == generation, api.session?.userId == owner else { return false }
+                if let supplemental, !supplemental.isEmpty {
+                    details.merge(supplemental) { _, updated in updated }
+                }
+            }
             return true
         } catch is CancellationError {
             return false
@@ -77,7 +84,6 @@ private final class CloudDirectoryPages: ObservableObject {
 private struct CloudListVersion: Equatable {
     let revision: UInt
     let refresh: Int
-    var link: String? = nil
 }
 
 struct CloudDriveListing: View {
@@ -97,7 +103,7 @@ struct CloudDriveListing: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.pauseLocalPlayback) private var pauseLocalPlayback
     @Environment(\.locale) private var locale
-    @StateObject private var pages = CloudDirectoryPages()
+    @StateObject private var pages = CloudDirectoryPages(loadsDetails: true)
     @State private var folder: CloudDriveNode?
     @State private var options: CloudDriveNode?
     @State private var media: Media?
@@ -267,10 +273,6 @@ struct CloudDriveListing: View {
         .multilineTextAlignment(.leading).padding(.leading, withCover ? 5 : 0)
         .padding(.vertical, 5).frame(minHeight: withCover ? 53 : 44)
         .contentShape(Rectangle())
-        .task(id: CloudListVersion(revision: api.cloudDriveRevision, refresh: refresh, link: node.externalLinks)) {
-            guard let link = node.externalLinks?.nilIfBlank else { return }
-            await pages.loadDetail(link: link, api: api, owner: owner)
-        }
     }
 
     private func open(_ node: CloudDriveNode) {
@@ -484,7 +486,8 @@ struct CloudFolderPage: View {
         }
         .driveScreenBackground()
         .task(id: refresh) {
-            guard let link = node.externalLinks?.nilIfBlank,
+            guard node.flowDetail == nil || refresh > 0,
+                  let link = node.externalLinks?.nilIfBlank,
                   let value = try? await api.cloudResourceDetail(link: link, owner: owner),
                   !Task.isCancelled, api.session?.userId == owner else { return }
             detail = value
