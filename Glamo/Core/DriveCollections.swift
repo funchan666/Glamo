@@ -158,24 +158,58 @@ struct LandingResourcePage: Decodable {
     let total: ServiceID?
 }
 
+private enum FolderSizeWork: Sendable {
+    case folder(link: String, ancestors: Set<String>)
+    case file(link: String)
+}
+
+private struct FolderSizePart: Sendable {
+    let bytes: Int64
+    let children: [FolderSizeWork]
+}
+
 extension APIClient {
-    // A folder's size can be omitted or zero before its contents are expanded.
-    // Walk its public listing on demand, without creating entries in the guest's drive.
-    func bytesToSave(link: String, knownBytes: Int64?, isFolder: Bool, owner: ServiceID) async throws -> Int64 {
-        if let knownBytes, knownBytes > 0 || (!isFolder && knownBytes == 0) { return knownBytes }
-        let resource = try await cloudResourceDetail(link: link, owner: owner)
-        guard resource.isFolder == isFolder else { throw CloudSpaceError.unavailable }
-        if let bytes = resource.byteCount, bytes > 0 || (!resource.isFolder && bytes == 0) { return bytes }
-        guard resource.isFolder else { throw CloudSpaceError.unavailable }
-        return try await folderBytes(link: resource.listingLink, owner: owner, ancestors: [])
+    // Nested directories share the same worker limit and never materialize cloud-drive nodes.
+    func folderBytes(link: String, owner: ServiceID) async throws -> Int64 {
+        try await withThrowingTaskGroup(of: FolderSizePart.self) { group in
+            var pending: [FolderSizeWork] = [.folder(link: link, ancestors: [])]
+            var running = 0
+            var total: Int64 = 0
+            while true {
+                try Task.checkCancellation()
+                while running < 2, let work = pending.popLast() {
+                    group.addTask { try await self.measureFolderPart(work, owner: owner) }
+                    running += 1
+                }
+                guard let result = try await group.next() else { return total }
+                running -= 1
+                let (updatedTotal, overflow) = total.addingReportingOverflow(result.bytes)
+                guard !overflow else { throw CloudSpaceError.unavailable }
+                total = updatedTotal
+                pending.append(contentsOf: result.children)
+            }
+        }
     }
 
-    private func folderBytes(link: String, owner: ServiceID, ancestors: Set<String>) async throws -> Int64 {
+    private func measureFolderPart(_ work: FolderSizeWork, owner: ServiceID) async throws -> FolderSizePart {
+        switch work {
+        case .folder(let link, let ancestors):
+            return try await measureFolderContents(link: link, owner: owner, ancestors: ancestors)
+        case .file(let link):
+            let details = try await cloudResourceDetail(link: link, owner: owner)
+            guard !details.isFolder, let bytes = details.byteCount else { throw CloudSpaceError.unavailable }
+            return FolderSizePart(bytes: bytes, children: [])
+        }
+    }
+
+    private func measureFolderContents(link: String, owner: ServiceID, ancestors: Set<String>) async throws -> FolderSizePart {
         guard !ancestors.contains(link) else { throw CloudSpaceError.unavailable }
         let path = ancestors.union([link])
         var size: Int64 = 0
+        var children: [FolderSizeWork] = []
         var seen = Set<String>()
         var page = 1
+        var expected: Int?
         while true {
             try Task.checkCancellation()
             guard session?.userId == owner else { throw GlamoError.unauthorized }
@@ -184,27 +218,26 @@ extension APIClient {
                 guard let child = entry.collection(), seen.insert(child.id).inserted else {
                     throw CloudSpaceError.unavailable
                 }
-                let bytes: Int64
                 if let known = child.byteCount, known > 0 || (!child.isFolder && known == 0) {
-                    bytes = known
+                    let (newSize, overflow) = size.addingReportingOverflow(known)
+                    guard !overflow else { throw CloudSpaceError.unavailable }
+                    size = newSize
                 } else if let childLink = child.externalLinks {
-                    if child.isFolder { bytes = try await folderBytes(link: childLink, owner: owner, ancestors: path) }
-                    else {
-                        let details = try await cloudResourceDetail(link: childLink, owner: owner)
-                        guard !details.isFolder, let reported = details.byteCount else { throw CloudSpaceError.unavailable }
-                        bytes = reported
-                    }
+                    children.append(child.isFolder ? .folder(link: childLink, ancestors: path) : .file(link: childLink))
                 } else { throw CloudSpaceError.unavailable }
-                let (newSize, overflow) = size.addingReportingOverflow(bytes)
-                guard !overflow else { throw CloudSpaceError.unavailable }
-                size = newSize
             }
-            if let total = result.total.flatMap({ Int($0.value) }) {
-                if seen.count == total { return size }
-                guard seen.count < total, !result.list.isEmpty else { throw CloudSpaceError.unavailable }
-            } else if result.list.isEmpty { return size }
+            if let total = result.total {
+                guard let reported = Int(total.value), reported >= 0,
+                      expected == nil || expected == reported else { throw CloudSpaceError.unavailable }
+                expected = reported
+            }
+            if let expected {
+                if seen.count == expected { break }
+                guard seen.count < expected, !result.list.isEmpty else { throw CloudSpaceError.unavailable }
+            } else if result.list.isEmpty { break }
             page += 1
         }
+        return FolderSizePart(bytes: size, children: children)
     }
 }
 

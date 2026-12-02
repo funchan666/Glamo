@@ -112,6 +112,11 @@ struct GlamoStartupHost: View {
             guard scenePhase == .active, !finished else { return }
             ads.beginStartup(commerce: commerce, accountAccess: accountAccess)
         }
+        .task(id: scenePhase == .active ? ads.interstitialPreloadKey(commerce: commerce) : nil) {
+            if scenePhase == .active, !Task.isCancelled {
+                ads.preloadInterstitial(commerce: commerce)
+            }
+        }
         .onReceive(ads.$startupFinished) { complete in
             if complete, !finished {
                 Logger(subsystem: "com.glamo.video", category: "Startup")

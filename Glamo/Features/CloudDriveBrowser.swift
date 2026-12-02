@@ -206,10 +206,9 @@ struct CloudDriveListing: View {
                 LinkedVideoView(search: "", initialClips: request.clips, selectedClipID: request.selectedID,
                                 onPlaybackStarted: { played = true }, authorizeCloudClip: { clip in
                                     guard let node = nodes[clip.id] else { throw GlamoError.invalidResponse }
-                                    var current = try await api.ownedCloudNode(node, owner: owner)
-                                    try capacity.requireUnlocked(current)
+                                    var current = try await authorizedNode(node)
                                     if current.playbackURL == nil, let link = current.externalLinks?.nilIfBlank {
-                                        current = current.withFlowDetail(try await api.sharedResource(link: link, owner: owner))
+                                        current = current.withFlowDetail(try await api.cloudResourceDetail(link: link, owner: owner))
                                     }
                                     guard let source = current.playbackURL else {
                                         throw GlamoError.service("Preview unavailable for this file.")
@@ -245,23 +244,24 @@ struct CloudDriveListing: View {
     private func nodeLabel(_ node: CloudDriveNode, withCover: Bool) -> some View {
         let duration = (node.flowDetail?.clip?.duration).map(DriveRemoteVideoRows.time)
         let size = node.displayFileSize.map { $0.formatted(.byteCount(style: .file).locale(locale)) }
-        let metrics = [duration, size].compactMap { $0 }.joined(separator: " · ")
+        let language = AppLanguage.from(locale)
+        let locked = capacity.isLocked(node) == true
+        let kind = node.isFolder ? L10n.text("Folder", language: language) : nil
+        let detail = locked ? L10n.text("Locked", language: language)
+            : [kind, duration, size].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: withCover ? 11 : 4) {
             if withCover { CloudNodeCover(node: node) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline)
-                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2).truncationMode(.middle)
-                if capacity.isLocked(node) == true {
-                    LocalizedText("Locked").driveFont(12, relativeTo: .caption, weight: .semibold)
-                        .foregroundStyle(GlamoStyle.danger)
-                } else {
-                    Group {
-                        if node.isFolder { LocalizedText("Folder") }
-                        if !metrics.isEmpty { Text(verbatim: metrics) }
-                    }
-                    .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
-                }
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2, reservesSpace: true)
+                    .truncationMode(.middle)
+                Text(verbatim: detail.isEmpty ? " " : detail)
+                    .driveFont(12, relativeTo: .caption, weight: locked ? .semibold : .regular)
+                    .foregroundStyle(locked ? GlamoStyle.danger : DriveStyle.secondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
+                    .accessibilityHidden(detail.isEmpty)
             }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if resolving?.id == node.id { ProgressView() }
         }
@@ -282,30 +282,48 @@ struct CloudDriveListing: View {
             options = node
         } else if node.isFolder {
             folder = node
+        } else if let source = node.playbackURL {
+            openVideo(node, url: source)
         } else { resolving = node }
+    }
+
+    private func authorizedNode(_ node: CloudDriveNode) async throws -> CloudDriveNode {
+        if capacity.isLocked(node) == true { try capacity.requireUnlocked(node) }
+        async let fetched = api.ownedCloudNode(node, owner: owner)
+        if capacity.isLocked(node) == nil { try await capacity.refresh(api: api, owner: owner, force: true) }
+        let current = pages.displayNode(try await fetched)
+        try Task.checkCancellation()
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+        try capacity.requireUnlocked(current)
+        return current
     }
 
     private func resolveMedia(_ node: CloudDriveNode) async {
         defer { if !Task.isCancelled, resolving?.id == node.id { resolving = nil } }
         do {
-            try await capacity.refresh(api: api, owner: owner, force: capacity.isLocked(node) == nil)
-            try capacity.requireUnlocked(node)
-            let current = pages.displayNode(try await api.ownedCloudNode(node, owner: owner))
+            let detail: DriveCollection?
+            var detailError: Error?
+            if let link = node.externalLinks?.nilIfBlank {
+                do { detail = try await api.cloudResourceDetail(link: link, owner: owner) }
+                catch {
+                    detail = nil
+                    detailError = error
+                }
+            } else { detail = nil }
             try Task.checkCancellation()
+            guard api.session?.userId == owner, resolving?.id == node.id else { return }
+            if let clip = detail?.clip {
+                openVideo(node.withFlowDetail(detail), url: clip.playbackURL)
+                return
+            }
+            let current = try await authorizedNode(node)
             guard api.session?.userId == owner, resolving?.id == node.id else { return }
             if let source = current.playbackURL {
                 openVideo(current, url: source)
-                return
-            }
-            guard let link = current.externalLinks?.nilIfBlank else { throw GlamoError.service("Preview unavailable for this file.") }
-            let detail = try await api.cloudResourceDetail(link: link, owner: owner)
-            try Task.checkCancellation()
-            try capacity.requireUnlocked(current)
-            guard api.session?.userId == owner, resolving?.id == node.id else { return }
-            if detail.isImage, let url = detail.previewImageURL {
+            } else if let detail, detail.isImage, let url = detail.previewImageURL {
                 media = .photo(current.withFlowDetail(detail), url)
-            } else if let clip = detail.clip {
-                openVideo(current.withFlowDetail(detail), url: clip.playbackURL)
+            } else if let detailError {
+                throw detailError
             } else { throw GlamoError.service("Preview unavailable for this file.") }
         } catch is CancellationError { }
         catch {
@@ -319,7 +337,8 @@ struct CloudDriveListing: View {
         var cloudNodes: [String: CloudDriveNode] = [:]
         let clips = pages.displayNodes.compactMap { item -> LessonClip? in
             let node = item.id == selected.id ? selected : item
-            guard !node.isFolder, capacity.isLocked(node) == false,
+            // The player verifies each selection before opening its stream.
+            guard !node.isFolder, capacity.isLocked(node) != true,
                   let source = node.id == selected.id ? url : node.playbackURL else { return nil }
             let clip = playbackClip(for: node, source: source)
             cloudNodes[clip.id] = node
@@ -342,7 +361,7 @@ struct CloudDriveListing: View {
         defer { played = false; playingNode = nil }
         guard played, (parentID ?? 0) > 0, api.session?.userId == owner, phase == .active,
               !SharedCloudSaveButton.hasActiveSave, !capacity.isSaving else { return }
-        ads.presentInterstitialIfReady(commerce: commerce)
+        ads.presentInterstitialIfReady(after: .folderReturn, commerce: commerce)
     }
 }
 

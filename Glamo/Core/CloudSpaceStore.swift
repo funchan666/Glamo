@@ -309,7 +309,7 @@ final class CloudSpaceStore: ObservableObject {
 }
 
 private struct CloudSpaceInventory {
-    private struct SizeSource: Hashable {
+    private struct SizeSource: Hashable, Sendable {
         let link: String
         let isFolder: Bool
     }
@@ -420,9 +420,8 @@ private struct CloudSpaceInventory {
         }
         let nodes = Dictionary(uniqueKeysWithValues: materialized.map { ($0.id, $0) })
         let parentIDs = Set(materialized.map(\.parentId))
-        var recoveredSizes: [Int64: Int64] = [:]
         var shareSizes: [SizeSource: RecoveredSize] = [:]
-        var attempted = Set<SizeSource>()
+        var missingSizes: [SizeSource: [Int64]] = [:]
         for node in materialized {
             try Task.checkCancellation()
             // A previously unexpanded saved folder represents its whole source
@@ -436,19 +435,44 @@ private struct CloudSpaceInventory {
                 if node.isFolder, shareSizes[source] == nil {
                     shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
                 }
-            } else if let measured = shareSizes[source] {
-                recoveredSizes[node.id] = measured.bytes
-            } else if let cached = previous?.shareSizes[source], cached.expires > .now {
+            } else {
+                missingSizes[source, default: []].append(node.id)
+            }
+        }
+        let unresolved = missingSizes.keys.filter { source in
+            guard shareSizes[source] == nil else { return false }
+            if let cached = previous?.shareSizes[source], cached.expires > .now {
                 shareSizes[source] = cached
-                recoveredSizes[node.id] = cached.bytes
-            } else if attempted.insert(source).inserted {
-                if let bytes = try? await api.bytesToSave(link: link, knownBytes: nil, isFolder: node.isFolder, owner: owner) {
+                return false
+            }
+            return true
+        }
+        try await withThrowingTaskGroup(of: (SizeSource, Int64?).self) { group in
+            var pending = unresolved.makeIterator()
+            var running = 0
+            while true {
+                try Task.checkCancellation()
+                while running < 2, let source = pending.next() {
+                    group.addTask(priority: .utility) {
+                        let bytes = try? await api.bytesToSave(link: source.link, knownBytes: nil,
+                                                              isFolder: source.isFolder, owner: owner)
+                        return (source, bytes)
+                    }
+                    running += 1
+                }
+                guard let (source, bytes) = try await group.next() else { break }
+                running -= 1
+                if let bytes {
                     shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
-                    recoveredSizes[node.id] = bytes
                 }
             }
         }
         try Task.checkCancellation()
+        var recoveredSizes: [Int64: Int64] = [:]
+        for (source, ids) in missingSizes {
+            guard let bytes = shareSizes[source]?.bytes else { continue }
+            for id in ids { recoveredSizes[id] = bytes }
+        }
         return try Self(nodes: nodes, recoveredSizes: recoveredSizes, shareSizes: shareSizes)
     }
 

@@ -120,8 +120,14 @@ final class APIClient: ObservableObject {
         let owner: ServiceID
         let link: String
     }
+    private struct CloudSizeKey: Hashable {
+        let resource: CloudDetailKey
+        let isFolder: Bool
+    }
     private var cloudDetails: [CloudDetailKey: (item: DriveCollection, expires: ContinuousClock.Instant)] = [:]
     private var cloudDetailRequests: [CloudDetailKey: Task<DriveCollection, Error>] = [:]
+    private var cloudSizes: [CloudSizeKey: (bytes: Int64, expires: ContinuousClock.Instant)] = [:]
+    private var cloudSizeRequests: [CloudSizeKey: Task<Int64, Error>] = [:]
 
     init(configuration: GlamoConfiguration = .current) {
         self.configuration = configuration
@@ -302,6 +308,38 @@ final class APIClient: ObservableObject {
         cloudDetails[key] = (item, ContinuousClock.now.advanced(by: .seconds(60)))
         try Task.checkCancellation()
         return item
+    }
+
+    func bytesToSave(link: String, knownBytes: Int64?, isFolder: Bool, owner: ServiceID) async throws -> Int64 {
+        try Task.checkCancellation()
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        if let knownBytes, knownBytes > 0 || (!isFolder && knownBytes == 0) { return knownBytes }
+
+        let key = CloudSizeKey(resource: CloudDetailKey(owner: owner, link: link), isFolder: isFolder)
+        let now = ContinuousClock.now
+        if let cached = cloudSizes[key], cached.expires > now { return cached.bytes }
+        if let measuring = cloudSizeRequests[key] {
+            let bytes = try await measuring.value
+            try Task.checkCancellation()
+            guard session?.userId == owner else { throw GlamoError.unauthorized }
+            return bytes
+        }
+
+        cloudSizes = cloudSizes.filter { $0.key.resource.owner == owner && $0.value.expires > now }
+        let measuring = Task {
+            let resource = try await cloudResourceDetail(link: link, owner: owner)
+            guard resource.isFolder == isFolder else { throw CloudSpaceError.unavailable }
+            if let bytes = resource.byteCount, bytes > 0 || (!isFolder && bytes == 0) { return bytes }
+            guard isFolder else { throw CloudSpaceError.unavailable }
+            return try await folderBytes(link: resource.listingLink, owner: owner)
+        }
+        cloudSizeRequests[key] = measuring
+        defer { cloudSizeRequests[key] = nil }
+        let bytes = try await measuring.value
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        cloudSizes[key] = (bytes, ContinuousClock.now.advanced(by: .seconds(20)))
+        try Task.checkCancellation()
+        return bytes
     }
 
     func rights() async throws -> UserRights {

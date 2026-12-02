@@ -31,6 +31,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var appOpenDeadline: Task<Void, Never>?
     private var appOpenAttempt: UUID?
     private var appOpenHistoryKey: String?
+    private let interstitialLog = Logger(subsystem: "com.glamo.video", category: "Interstitial")
     private var returnedFromBackground = false
     private var consentInfoUpdated = false
     private var consentSetupFinished = false
@@ -201,6 +202,21 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         completion?.resume(with: result)
     }
 
+    enum InterstitialTrigger: String {
+        case cloudSave = "cloud-save"
+        case folderReturn = "folder-return"
+    }
+
+    struct InterstitialPreloadKey: Equatable {
+        fileprivate let owner: String
+        fileprivate let unitID: String
+    }
+
+    func interstitialPreloadKey(commerce: CommerceStore) -> InterstitialPreloadKey? {
+        guard !isPresenting, let configuration = interstitialConfiguration(commerce: commerce) else { return nil }
+        return InterstitialPreloadKey(owner: configuration.owner, unitID: configuration.placement.unitID)
+    }
+
     private func interstitialConfiguration(commerce: CommerceStore)
         -> (placement: GoogleAdPlacement, interval: Double, owner: String)? {
         guard let owner = commerce.api.session?.userId.value, commerce.hasVerifiedRightsForCurrentAccount,
@@ -213,7 +229,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     func preloadInterstitial(commerce: CommerceStore) {
         guard !isPresenting, interstitialPreload == nil,
               let configuration = interstitialConfiguration(commerce: commerce) else { return }
-        let (placement, _, owner) = configuration
+        let (placement, interval, owner) = configuration
         if let preparedInterstitial, preparedInterstitial.owner == owner,
            preparedInterstitial.unitID == placement.unitID,
            preparedInterstitial.expires > .now { return }
@@ -222,37 +238,62 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         interstitialPreload = Task { [weak self] in
             guard let self else { return }
             defer { if !Task.isCancelled { self.interstitialPreload = nil } }
-            let expires = ContinuousClock.now.advanced(by: .seconds(60 * 60))
-            guard let ad = try? await InterstitialAd.load(with: placement.unitID, request: Request()),
-                  !Task.isCancelled,
-                  let current = self.interstitialConfiguration(commerce: commerce),
-                  current.owner == owner, current.placement.unitID == placement.unitID else { return }
-            self.preparedInterstitial = (ad, owner, placement.unitID, expires)
+            let source = placement.usesGetV2Unit ? "getV2" : "demo-fallback"
+            self.interstitialLog.info("Interstitial preload started, source=\(source, privacy: .public), intervalMinutes=\(interval)")
+            do {
+                let ad = try await InterstitialAd.load(with: placement.unitID, request: Request())
+                guard !Task.isCancelled, let current = self.interstitialConfiguration(commerce: commerce),
+                      current.owner == owner, current.placement.unitID == placement.unitID else { return }
+                let expires = ContinuousClock.now.advanced(by: .seconds(60 * 60))
+                self.preparedInterstitial = (ad, owner, placement.unitID, expires)
+                self.interstitialLog.info("Interstitial preload ready, source=\(source, privacy: .public)")
+            } catch {
+                guard !Task.isCancelled else { return }
+                let failure = error as NSError
+                self.interstitialLog.info("Interstitial preload failed, domain=\(failure.domain, privacy: .public), code=\(failure.code)")
+            }
         }
     }
 
-    func presentInterstitialIfReady(commerce: CommerceStore) {
+    func presentInterstitialIfReady(after trigger: InterstitialTrigger, commerce: CommerceStore) {
+        let event = trigger.rawValue
         guard !commerce.busy, !commerce.preparingPurchase,
               UIApplication.shared.applicationState == .active,
-              !busy, !isPreparingAppOpen, !isPresenting, !isPresentingPrivacyForm,
-              let configuration = interstitialConfiguration(commerce: commerce) else { return }
+              !busy, !isPreparingAppOpen, !isPresenting, !isPresentingPrivacyForm else {
+            interstitialLog.info("Interstitial skipped, event=\(event, privacy: .public), reason=presentation-busy")
+            return
+        }
+        guard let configuration = interstitialConfiguration(commerce: commerce) else {
+            interstitialLog.info("Interstitial skipped, event=\(event, privacy: .public), rightsVerified=\(commerce.hasVerifiedRightsForCurrentAccount), plus=\(commerce.premium), consentAllowsAds=\(self.canRequestAds)")
+            return
+        }
         let (placement, interval, owner) = configuration
         let historyKey = "glamo.interstitial.last-presentation.\(placement.isOfficialDemo ? "demo" : "production")"
         guard AppOpenTiming.isDue(intervalMinutes: interval,
-                                  lastShown: UserDefaults.standard.object(forKey: historyKey) as? Date) else { return }
+                                  lastShown: UserDefaults.standard.object(forKey: historyKey) as? Date) else {
+            interstitialLog.info("Interstitial skipped, event=\(event, privacy: .public), reason=interval, minutes=\(interval)")
+            return
+        }
         guard let inventory = preparedInterstitial, inventory.owner == owner,
               inventory.unitID == placement.unitID, inventory.expires > .now else {
+            interstitialLog.info("Interstitial skipped, event=\(event, privacy: .public), reason=inventory-not-ready")
             preloadInterstitial(commerce: commerce)
             return
         }
         preparedInterstitial = nil
         do { try inventory.ad.canPresent(from: nil) }
-        catch { preloadInterstitial(commerce: commerce); return }
+        catch {
+            let failure = error as NSError
+            interstitialLog.info("Interstitial cannot present, event=\(event, privacy: .public), domain=\(failure.domain, privacy: .public), code=\(failure.code)")
+            preloadInterstitial(commerce: commerce)
+            return
+        }
         presentingInterstitial = inventory.ad
         interstitialPresentationHistoryKey = historyKey
         refillInterstitial = { [weak self] in self?.preloadInterstitial(commerce: commerce) }
         inventory.ad.fullScreenContentDelegate = self
         isPresenting = true
+        interstitialLog.info("Interstitial presentation requested, event=\(event, privacy: .public)")
         inventory.ad.present(from: nil)
     }
 
@@ -549,6 +590,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         guard let current = presentingInterstitial, ad === current,
               let historyKey = interstitialPresentationHistoryKey else { return }
         UserDefaults.standard.set(Date(), forKey: historyKey)
+        interstitialLog.info("Interstitial full-screen presentation started")
     }
 
     func privacyOptions() async {
@@ -586,7 +628,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
     func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
         if let current = appOpenAd, ad === current { finishAppOpen(); return }
-        if let current = presentingInterstitial, ad === current { finishInterstitial(); return }
+        if let current = presentingInterstitial, ad === current {
+            let failure = error as NSError
+            interstitialLog.info("Interstitial presentation failed, domain=\(failure.domain, privacy: .public), code=\(failure.code)")
+            finishInterstitial()
+            return
+        }
         if let current = spaceAd, ad === current {
             finishSpaceAd("The ad could not load. Please try again.")
             return

@@ -247,13 +247,15 @@ struct GoogleAdPlacement {
     let appID: String
     let unitID: String
     let isOfficialDemo: Bool
+    let usesGetV2Unit: Bool
 
     static func resolve(for type: Int, packagedAppID: String?, release: ReleaseConfiguration?) -> GoogleAdPlacement? {
-        if GoogleDemoAds.isRequested {
-            guard let unitID = GoogleDemoAds.unit(for: type) else { return nil }
-            return GoogleDemoAds.placement(unitID: unitID, packagedAppID: packagedAppID)
+        guard !GoogleDemoAds.isRequested || packagedAppID == GoogleDemoAds.appID else { return nil }
+        if let placement = release?.googlePlacement(for: type, packagedAppID: packagedAppID) {
+            return placement
         }
-        return release?.googlePlacement(for: type, packagedAppID: packagedAppID)
+        guard let unitID = GoogleDemoAds.unit(for: type) else { return nil }
+        return GoogleDemoAds.placement(unitID: unitID, packagedAppID: packagedAppID)
     }
 }
 enum GoogleDemoAds {
@@ -268,7 +270,7 @@ enum GoogleDemoAds {
     }
     static func placement(unitID: String, packagedAppID: String?) -> GoogleAdPlacement? {
         guard isRequested, packagedAppID == appID else { return nil }
-        return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: true)
+        return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: true, usesGetV2Unit: false)
     }
     static func unit(for type: Int) -> String? {
         switch type {
@@ -280,8 +282,7 @@ enum GoogleDemoAds {
     }
 }
 private extension ReleaseConfiguration {
-    // Production: App ID comes from getV2 and must agree with the SDK's packaged identity.
-    // Never substitute a sample ad unit for a missing or invalid server value.
+    // The backend can select units for the App ID already configured in the SDK.
     func googlePlacement(for type: Int, packagedAppID: String?) -> GoogleAdPlacement? {
         let matches = (adList ?? []).filter {
             $0.adType == type && $0.advertiser?.lowercased() == "google"
@@ -296,7 +297,7 @@ private extension ReleaseConfiguration {
         let demoApp = appID == GoogleDemoAds.appID
         let demoUnit = GoogleDemoAds.unit(for: type) == unitID
         if demoApp && !demoUnit { return nil }
-        return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: demoApp && demoUnit)
+        return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: demoApp && demoUnit, usesGetV2Unit: true)
     }
 }
 extension ReleaseConfiguration {

@@ -498,7 +498,7 @@ struct LinkedVideoView: View {
                 updatePlayerPool(selection: activeID)
             }
             .task(id: AuthorizationRequest(id: activeID, retry: authorizationAttempt, visible: visible,
-                                           locked: selectedCloudLock, capacity: checksCloudAccess ? space.capacityBytes : 0,
+                                           locked: selectedCloudLock == true, capacity: checksCloudAccess ? space.capacityBytes : 0,
                                            revision: checksCloudAccess ? api.cloudDriveRevision : 0)) {
                 await authorizeSelection()
             }
@@ -578,6 +578,12 @@ struct LinkedVideoView: View {
 
     private func queuePoster(_ entry: PlaybackQueueEntry, safeInsets: EdgeInsets) -> some View {
         PlayerPoster(url: entry.clip.coverURL)
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 32).onEnded { value in
+                guard visible, activeID == entry.id, scenePhase == .active,
+                      isPlayerExitSwipe(value.translation) else { return }
+                exitPlayer()
+            })
             .overlay {
                 if checksCloudAccess && activeID == entry.id {
                     if let authorizationError {
@@ -610,7 +616,7 @@ struct LinkedVideoView: View {
         let id: String?
         let retry: Int
         let visible: Bool
-        let locked: Bool?
+        let locked: Bool
         let capacity: Int64
         let revision: UInt
     }
@@ -637,20 +643,10 @@ struct LinkedVideoView: View {
         do {
             let clip: LessonClip
             if let authorizeCloudClip {
-                if let sharedOwner { try await space.refresh(api: api, owner: ServiceID(sharedOwner)) }
                 clip = try await authorizeCloudClip(entry.clip)
             } else {
                 guard let sharedOwner else { throw GlamoError.unauthorized }
-                let link = entry.clip.shortLink?.nilIfBlank
-                if let link {
-                    let node = try await space.accessibleSharedNode(link: link, owner: ServiceID(sharedOwner), api: api)
-                    guard node != nil || (!ownedCloudPlayback && commerce.hasVerifiedMembership) else {
-                        throw GlamoError.service("Save this file to Ecloud to preview it.")
-                    }
-                } else if ownedCloudPlayback || !commerce.hasVerifiedMembership {
-                    throw GlamoError.service("Preview unavailable for this file.")
-                }
-                clip = entry.clip
+                clip = try await authorizedSharedClip(entry.clip, owner: ServiceID(sharedOwner))
             }
             try Task.checkCancellation()
             guard visible, canPlay, self.activeID == activeID else { return }
@@ -667,6 +663,23 @@ struct LinkedVideoView: View {
             }
         }
     }
+
+    private func authorizedSharedClip(_ clip: LessonClip, owner: ServiceID) async throws -> LessonClip {
+        let canPreviewUnsaved = !ownedCloudPlayback && commerce.hasVerifiedMembership
+        guard let link = clip.shortLink?.nilIfBlank else {
+            guard canPreviewUnsaved else { throw GlamoError.service("Preview unavailable for this file.") }
+            return clip
+        }
+        guard let node = try await space.accessibleSharedNode(link: link, owner: owner, api: api) else {
+            guard canPreviewUnsaved else { throw GlamoError.service("Save this file to Ecloud to preview it.") }
+            return clip
+        }
+        guard let source = node.playbackURL else { return clip }
+        return LessonClip(id: clip.id, title: node.name, playbackURL: source, coverURL: clip.coverURL,
+                          shortLink: link, channel: clip.channel, duration: clip.duration,
+                          isDirect: clip.isDirect, originalURL: clip.originalURL, byteCount: clip.byteCount)
+    }
+
     @ViewBuilder private var feedStatus: some View {
         if loadedFeedOwner != api.session?.userId.value || feed.loading {
             AccountLoadingIndicator(title: "Opening link…")
@@ -709,6 +722,7 @@ struct LinkedVideoView: View {
             .padding(.horizontal, 12).padding(.top, 8)
     }
     private func exitPlayer() {
+        visible = false
         players.releaseAll()
         dismiss()
     }
@@ -727,6 +741,10 @@ struct LinkedVideoView: View {
         if let initialCollection { await feed.loadCollection(initialCollection, api: api) }
         else { await feed.load(api: api, allowsNewRounds: initialSearchPage == nil) }
     }
+}
+
+private func isPlayerExitSwipe(_ translation: CGSize) -> Bool {
+    translation.width < -90 && abs(translation.width) > abs(translation.height) * 1.7
 }
 
 private struct PlaybackGateKey: EnvironmentKey { static let defaultValue = false }
@@ -949,8 +967,7 @@ private struct ClipPage: View {
             .simultaneousGesture(DragGesture(minimumDistance: 32).onEnded { value in
                 guard active, visible, phase == .active, !ads.isPresenting,
                       !pagingGate, !options, !editor, !scrubbing,
-                      value.translation.width < -90,
-                      abs(value.translation.width) > abs(value.translation.height) * 1.7 else { return }
+                      isPlayerExitSwipe(value.translation) else { return }
                 onSwipeExit()
             })
             .accessibilityHidden(true)

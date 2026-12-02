@@ -35,6 +35,7 @@ struct SharedCloudSaveButton: View {
     var isFolder = false
     var overVideo = false
     var showsLabel = false
+    var opensSavedFolder = false
     var onPresentationChange: (Bool) -> Void = { _ in }
     var didSave: (CloudDriveNode) -> Void = { _ in }
     @EnvironmentObject private var api: APIClient
@@ -43,6 +44,7 @@ struct SharedCloudSaveButton: View {
     @EnvironmentObject private var space: CloudSpaceStore
     @Environment(\.scenePhase) private var phase
     @State private var request: UUID?
+    @State private var isVisible = false
     @State private var savedSnapshot: Lookup?
     @State private var failure: String?
     @State private var showFailure = false
@@ -95,7 +97,12 @@ struct SharedCloudSaveButton: View {
             AccountDecisionDialog(title: "Save to Ecloud", message: failure ?? "", confirmTitle: "OK") { showFailure = false }
         }
         .onChange(of: showFailure || showSpace) { _, presented in onPresentationChange(presented) }
-        .onDisappear { request = nil; savedSnapshot = nil }
+        .onAppear { isVisible = true }
+        .onDisappear {
+            isVisible = false
+            request = nil
+            savedSnapshot = nil
+        }
     }
 
     private func save() {
@@ -110,11 +117,11 @@ struct SharedCloudSaveButton: View {
             defer {
                 Self.active.remove(key)
                 if request == token { request = nil }
-                if didComplete {
+                if didComplete, !opensSavedFolder {
                     Task { @MainActor in
-                        guard phase == .active, api.session?.userId.value == owner,
+                        guard isVisible, phase == .active, api.session?.userId.value == owner,
                               !Self.hasActiveSave, !space.isSaving else { return }
-                        ads.presentInterstitialIfReady(commerce: commerce)
+                        ads.presentInterstitialIfReady(after: .cloudSave, commerce: commerce)
                     }
                 }
             }
@@ -865,6 +872,11 @@ private struct SharedFlowResourceRow: View {
             hint = "Preview unavailable for this file."
             return
         }
+        if item.clip != nil, item.externalLinks != nil || commerce.hasVerifiedMembership {
+            if locked == true { hint = "This item is locked. Free up cloud space to unlock it." }
+            else { openPreview(savedNode) }
+            return
+        }
         if item.externalLinks != nil { check = UUID() }
         else if commerce.hasVerifiedMembership { openPreview(nil) }
         else { hint = "Preview unavailable for this file." }
@@ -969,7 +981,7 @@ private struct SharedDriveList: View {
         defer { playedFolderVideo = false }
         guard playedFolderVideo, parent != nil, api.session?.userId.value == owner, scenePhase == .active,
               !SharedCloudSaveButton.hasActiveSave, !space.isSaving else { return }
-        ads.presentInterstitialIfReady(commerce: commerce)
+        ads.presentInterstitialIfReady(after: .folderReturn, commerce: commerce)
     }
 
     private var rows: some View {
@@ -981,14 +993,9 @@ private struct SharedDriveList: View {
                     else if let openFolder { openFolder(item) } else { opened = item }
                 }) { ownedNode in
                     guard api.session?.userId.value == owner else { return }
-                    if var clip = item.clip {
-                        if let ownedNode, let url = ownedNode.playbackURL {
-                            clip = LessonClip(id: clip.id, title: ownedNode.name, playbackURL: url, coverURL: clip.coverURL,
-                                              shortLink: item.externalLinks, channel: clip.channel,
-                                              duration: clip.duration, byteCount: clip.byteCount)
-                        }
-                        let savedOnly = ownedNode != nil && !commerce.hasVerifiedMembership
-                        let queue = savedOnly ? [clip] : collections.compactMap(\.clip).map { $0.id == clip.id ? clip : $0 }
+                    if let clip = item.clip {
+                        let savedOnly = !commerce.hasVerifiedMembership
+                        let queue = savedOnly ? [clip] : collections.compactMap(\.clip)
                         playedFolderVideo = false
                         playing = SharedPlayback(owner: owner, clips: queue, selected: clip.id, owned: savedOnly)
                     } else {
@@ -1095,13 +1102,25 @@ private struct DriveCollectionContents: View {
     let openFolder: (DriveCollection) -> Void
     let back: () -> Void
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var ads: RewardedAds
+    @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var space: CloudSpaceStore
+    @Environment(\.scenePhase) private var phase
     @Environment(\.sharedPreviewOwner) private var sharedOwner
     @StateObject private var store = DriveCollectionStore()
     @State private var savedFolder: CloudDriveNode?
+    @State private var pendingSaveInterstitial: Int64?
 
     var body: some View {
         if let savedFolder, let sharedOwner {
             CloudFolderPage(node: savedFolder, owner: ServiceID(sharedOwner))
+                .task(id: savedFolder.id) {
+                    guard pendingSaveInterstitial == savedFolder.id else { return }
+                    pendingSaveInterstitial = nil
+                    guard !Task.isCancelled, phase == .active, api.session?.userId.value == sharedOwner,
+                          !SharedCloudSaveButton.hasActiveSave, !space.isSaving else { return }
+                    ads.presentInterstitialIfReady(after: .cloudSave, commerce: commerce)
+                }
         } else { sharedContents }
     }
 
@@ -1130,7 +1149,11 @@ private struct DriveCollectionContents: View {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if let owner = sharedOwner, let link = collection.externalLinks {
                             SharedCloudSaveButton(link: link, owner: owner, byteCount: collection.byteCount,
-                                                  isFolder: true, showsLabel: true, didSave: { savedFolder = $0 })
+                                                  isFolder: true, showsLabel: true, opensSavedFolder: true,
+                                                  didSave: { node in
+                                                      pendingSaveInterstitial = node.id
+                                                      savedFolder = node
+                                                  })
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                         if !store.items.isEmpty {
