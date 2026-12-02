@@ -247,15 +247,14 @@ struct GoogleAdPlacement {
     let appID: String
     let unitID: String
     let isOfficialDemo: Bool
-    let usesGetV2Unit: Bool
 
     static func resolve(for type: Int, packagedAppID: String?, release: ReleaseConfiguration?) -> GoogleAdPlacement? {
-        guard !GoogleDemoAds.isRequested || packagedAppID == GoogleDemoAds.appID else { return nil }
-        if let placement = release?.googlePlacement(for: type, packagedAppID: packagedAppID) {
-            return placement
+        if GoogleDemoAds.isRequested {
+            guard let unitID = GoogleDemoAds.unit(for: type) else { return nil }
+            return GoogleDemoAds.placement(unitID: unitID, packagedAppID: packagedAppID)
         }
-        guard let unitID = GoogleDemoAds.unit(for: type) else { return nil }
-        return GoogleDemoAds.placement(unitID: unitID, packagedAppID: packagedAppID)
+        guard packagedAppID != GoogleDemoAds.appID else { return nil }
+        return release?.googlePlacement(for: type, packagedAppID: packagedAppID)
     }
 }
 enum GoogleDemoAds {
@@ -270,7 +269,7 @@ enum GoogleDemoAds {
     }
     static func placement(unitID: String, packagedAppID: String?) -> GoogleAdPlacement? {
         guard isRequested, packagedAppID == appID else { return nil }
-        return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: true, usesGetV2Unit: false)
+        return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: true)
     }
     static func unit(for type: Int) -> String? {
         switch type {
@@ -294,10 +293,7 @@ private extension ReleaseConfiguration {
               appID.range(of: #"^ca-app-pub-[0-9]{16}~[0-9]{10}$"#, options: .regularExpression) != nil,
               unitID.range(of: #"^ca-app-pub-[0-9]{16}/[0-9]{10}$"#, options: .regularExpression) != nil,
               appID.split(separator: "~").first == unitID.split(separator: "/").first else { return nil }
-        let demoApp = appID == GoogleDemoAds.appID
-        let demoUnit = GoogleDemoAds.unit(for: type) == unitID
-        if demoApp && !demoUnit { return nil }
-        return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: demoApp && demoUnit, usesGetV2Unit: true)
+        return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: false)
     }
 }
 extension ReleaseConfiguration {

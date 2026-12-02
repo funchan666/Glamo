@@ -1,14 +1,13 @@
-// Glamo — fixed TEST configuration (toolkit baseline, Clipo 0d55c2d).
-// Replace only after the user confirms testing passed and supplies production values.
+// Ecloud production service endpoints and advertising for the Glamo app target.
 PRODUCT_BUNDLE_IDENTIFIER = im.seex.lobo
 // Bare host; the client adds https://.
-GLAMO_API_HOST = devapi.io-jp.com
+GLAMO_API_HOST = rnzxsw.ecloud.website
 // Guest login `source` and business `packageName`.
 GLAMO_SERVICE_PACKAGE_NAME = $(PRODUCT_BUNDLE_IDENTIFIER)
-// Placeholder links for testing. Empty expansion preserves // in xcconfig URL values.
-GLAMO_WEBSITE_URL = https:/$()/example.com/
-GLAMO_PRIVACY_URL = https:/$()/example.com/
-GLAMO_TERMS_URL = https:/$()/example.com/
+// Empty expansion preserves // in xcconfig URL values.
+GLAMO_WEBSITE_URL = https:/$()/www.ecloud.website/
+GLAMO_PRIVACY_URL = https:/$()/www.ecloud.website/privacy.html
+GLAMO_TERMS_URL = https:/$()/www.ecloud.website/terms.html
 IPHONEOS_DEPLOYMENT_TARGET = 17.0
 SWIFT_VERSION = 5.0
 TARGETED_DEVICE_FAMILY = 1
@@ -16,8 +15,7 @@ MARKETING_VERSION = 1.0.0
 CURRENT_PROJECT_VERSION = 1
 CODE_SIGN_STYLE = Automatic
 DEVELOPMENT_TEAM =
-// Official Google iOS demo App ID. Valid getV2 units take priority in both modes.
-// Set NO and supply the matching App ID here when switching to your own units.
-GLAMO_ADS_TEST_MODE = YES
-GLAMO_GOOGLE_ADS_APP_ID = ca-app-pub-3940256099942544~1458002511
+// Production ad units are provided by getV2.adList for this App ID.
+GLAMO_ADS_TEST_MODE = NO
+GLAMO_GOOGLE_ADS_APP_ID = ca-app-pub-4423220037289714~5504830192
 OTHER_LDFLAGS = $(inherited) -ObjC

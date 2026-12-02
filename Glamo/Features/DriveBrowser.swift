@@ -1101,7 +1101,6 @@ struct DriveFileCell: View {
 private struct DriveBrowserFileCard: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.locale) private var locale
     @State private var measuredDuration: Double?
     let movie: PracticeRecording
     let tile: Bool
@@ -1169,7 +1168,6 @@ private struct DriveBrowserFileCard: View {
     private var listCard: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                                                   : AnyLayout(HStackLayout(spacing: 12))
-        let size = movie.byteCount.map { $0.formatted(.byteCount(style: .file).locale(locale)) }
         return HStack(spacing: 2) {
             Button(action: play) {
                 HStack(spacing: 6) {
@@ -1187,16 +1185,8 @@ private struct DriveBrowserFileCard: View {
                             Text(verbatim: parts.joined(separator: " · "))
                                 .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
                                 .lineLimit(2)
-                            if typeSize.isAccessibilitySize, let size {
-                                Text(verbatim: size).font(.caption).foregroundStyle(DriveStyle.secondary)
-                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if !typeSize.isAccessibilitySize, let size {
-                        Text(verbatim: size)
-                            .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
-                            .lineLimit(1).fixedSize()
                     }
                 }
                 .padding(.leading, 6).padding(.vertical, 5)
@@ -1256,11 +1246,10 @@ private struct DriveFileMetadata: View {
     @Environment(\.locale) private var locale
     var body: some View {
         let format = movie.fileExtension.uppercased()
-        let size = movie.byteCount.map { $0.formatted(.byteCount(style: .file).locale(locale)) }
         let duration = showsDuration ? movie.duration.map(durationLabel) : nil
         let date = showsDate ? movie.date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(locale)) : nil
-        let parts = if showsDate { [size, date].compactMap { $0 } }
-                    else { [format.isEmpty ? nil : format, detail ?? size, duration].compactMap { $0 } }
+        let parts = if showsDate { [date].compactMap { $0 } }
+                    else { [format.isEmpty ? nil : format, detail, duration].compactMap { $0 } }
         Text(verbatim: parts.joined(separator: " · "))
             .font(.glam(.caption)).monospacedDigit()
             .foregroundStyle(GlamoStyle.secondary).lineLimit(2)

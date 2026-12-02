@@ -238,7 +238,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         interstitialPreload = Task { [weak self] in
             guard let self else { return }
             defer { if !Task.isCancelled { self.interstitialPreload = nil } }
-            let source = placement.usesGetV2Unit ? "getV2" : "demo-fallback"
+            let source = placement.isOfficialDemo ? "google-demo" : "getV2"
             self.interstitialLog.info("Interstitial preload started, source=\(source, privacy: .public), intervalMinutes=\(interval)")
             do {
                 let ad = try await InterstitialAd.load(with: placement.unitID, request: Request())
@@ -505,7 +505,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                     self.appOpenLog.error("App-open configuration missing, invalid or inconsistent with the packaged App ID")
                     self.finishAppOpen(attempt: attempt, reason: "ad-configuration-unavailable"); return
                 }
-                let interval = commerce.release?.appOpenInterval ?? (GoogleDemoAds.isRequested ? 0 : nil)
+                let interval = commerce.release?.appOpenInterval ?? (placement.isOfficialDemo ? 0 : nil)
                 let key = "glamo.app-open.last-impression.\(commerce.api.configuration.servicePackageName).\(commerce.api.configuration.apiBaseURL?.host ?? "none").\(placement.isOfficialDemo ? "demo" : "production")"
                 self.appOpenLog.info("App-open rights/configuration ready; intervalMinutes=\(interval ?? -1)")
                 if self.appOpenAttempt == attempt { self.appOpenStage = "ad-preparation" }

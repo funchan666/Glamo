@@ -255,7 +255,6 @@ private struct DriveRemoteVideoRow: View {
     var viewingHistory = false
     let play: (() -> Void)?
     @EnvironmentObject private var library: LibraryStore
-    @Environment(\.locale) private var locale
     @Environment(\.sharedPreviewOwner) private var sharedOwner
     @State private var measuredDuration: Double?
     @State private var measuringDuration = false
@@ -305,9 +304,6 @@ private struct DriveRemoteVideoRow: View {
         if let duration = clip.duration, duration.isFinite, duration > 0 {
             LocalizedText("Duration · %@", DriveRemoteVideoRows.time(duration)).monospacedDigit()
         }
-        if let bytes = clip.byteCount, bytes > 0 {
-            Text(verbatim: bytes.formatted(.byteCount(style: .file).locale(locale))).monospacedDigit()
-        }
     }
 
     private var thumbnail: some View {
@@ -334,10 +330,6 @@ private struct DriveRemoteVideoRow: View {
             LocalizedText("Duration · %@", DriveRemoteVideoRows.time(duration)).monospacedDigit()
         } else {
             LocalizedText(measuringDuration ? "Loading…" : "Duration unavailable")
-        }
-        if let bytes = library.savedVideo(clip.id)?.byteCount ?? clip.byteCount, bytes > 0 {
-            Text(verbatim: bytes.formatted(.byteCount(style: .file).locale(locale)))
-                .monospacedDigit()
         }
         if let record = library.savedVideo(clip.id) {
             LocalizedText(record.state.title)
@@ -378,7 +370,6 @@ struct DriveRemoteVideoRows: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
-    @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.sharedPreviewOwner) private var sharedOwner
     @State private var playing: RemotePlaybackRequest?
@@ -431,12 +422,8 @@ struct DriveRemoteVideoRows: View {
     private func savedRow(_ clip: LessonClip) -> some View {
         let record = library.savedVideo(clip.id)
         let position = viewingHistory ? library.remotePlayback.first(where: { $0.id == clip.id })?.viewing : nil
-        let size = (record?.byteCount ?? clip.byteCount).flatMap { bytes in
-            bytes > 0 ? bytes.formatted(.byteCount(style: .file).locale(locale)) : nil
-        }
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                                                   : AnyLayout(HStackLayout(spacing: 8))
-        let inlineSize = viewingHistory || typeSize.isAccessibilitySize
         return HStack(spacing: 2) {
             Button {
                 open(clip)
@@ -449,13 +436,9 @@ struct DriveRemoteVideoRows: View {
                             Text(verbatim: library.favorites.first(where: { $0.id == clip.id })?.title ?? clip.title)
                                 .driveFont(15, relativeTo: .subheadline)
                                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).truncationMode(.middle)
-                            savedMetadata(record, clip: clip, position: position, size: inlineSize ? size : nil)
+                            savedMetadata(record, clip: clip, position: position)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if !inlineSize, let size {
-                        Text(verbatim: size).driveFont(14, relativeTo: .footnote)
-                            .foregroundStyle(DriveStyle.secondary).lineLimit(1).fixedSize()
                     }
                 }
                 .multilineTextAlignment(.leading)
@@ -468,10 +451,10 @@ struct DriveRemoteVideoRows: View {
     }
 
     private func savedMetadata(_ record: SavedVideo?, clip: LessonClip,
-                               position: FileViewingPosition?, size: String?) -> some View {
+                               position: FileViewingPosition?) -> some View {
         let duration = position.map { Self.time($0.seconds) + " / " + Self.time($0.duration) }
             ?? (record?.duration ?? clip.duration).map(Self.time)
-        let detail = [rowDate, duration, size].compactMap { $0 }.joined(separator: " · ")
+        let detail = [rowDate, duration].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 2) {
             if !detail.isEmpty { Text(verbatim: detail).monospacedDigit().lineLimit(2) }
             if let record, !viewingHistory, record.state != .ready || detail.isEmpty {
@@ -1405,42 +1388,22 @@ struct PlaybackSettingsSheet: View {
     }
 }
 
-enum MediaStorageSize {
-    static func bytes(at url: URL) -> Int64? {
-        let keys: Set<URLResourceKey> = [.fileSizeKey, .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
-        guard let values = try? url.resourceValues(forKeys: keys), values.isSymbolicLink != true else { return nil }
-        if values.isRegularFile == true { return values.fileSize.map(Int64.init) }
-        guard values.isDirectory == true, let scan = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys)) else { return nil }
-        var size: Int64 = 0
-        for case let file as URL in scan {
-            guard let item = try? file.resourceValues(forKeys: keys), item.isSymbolicLink != true else { continue }
-            if item.isRegularFile == true { size += Int64(item.fileSize ?? 0) }
-        }
-        return size
-    }
-}
-
 struct StorageManagementSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.pauseLocalPlayback) private var pauseLocalPlayback
     @EnvironmentObject private var library: LibraryStore
-    @Environment(\.locale) private var locale
-    @State private var sizes: [UUID: Int64] = [:]
     @State private var options: PracticeRecording?
-    private var revision: [String] { library.movies.map { $0.id.uuidString } + library.savedVideos.map { "\($0.id):\($0.state.rawValue)" } }
     var body: some View {
         GeometryReader { container in
             VStack(spacing: 0) {
                 SheetHeading(title: "File storage") { dismiss() }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        ForEach(library.movies.sorted { (sizes[$0.id] ?? $0.byteCount ?? 0) > (sizes[$1.id] ?? $1.byteCount ?? 0) }) { file in
+                        ForEach(library.movies) { file in
                             Button { options = file } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(verbatim: file.displayName).font(.glam(.subheadline, weight: .medium)).lineLimit(2).truncationMode(.middle)
-                                    Text(verbatim: (sizes[file.id] ?? file.byteCount ?? 0).formatted(.byteCount(style: .file).locale(locale)))
-                                        .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
-                                }.multilineTextAlignment(.leading).padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                                Text(verbatim: file.displayName).font(.glam(.subheadline, weight: .medium))
+                                    .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
+                                    .padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                                     .contentShape(Rectangle())
                             }.buttonStyle(PressStyle()).glamoCard(radius: 14)
                         }
@@ -1458,13 +1421,6 @@ struct StorageManagementSheet: View {
             }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }.driveScreenBackground()
             .driveDialog(item: $options) { DriveItemSheet(item: .file($0), pausePlayback: pauseLocalPlayback) }
-            .task(id: revision) {
-                let files = library.movies.map { ($0.id, library.url(for: $0)) }
-                let result = await Task.detached(priority: .utility) {
-                    Dictionary(files.map { ($0.0, MediaStorageSize.bytes(at: $0.1) ?? 0) }, uniquingKeysWith: { first, _ in first })
-                }.value
-                if !Task.isCancelled { sizes = result }
-            }
     }
 }
 

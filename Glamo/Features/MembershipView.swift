@@ -398,34 +398,18 @@ private var plusArtwork: some View {
 }
 
 struct AccountView: View {
-    private struct UsageRequest: Equatable {
-        let owner: ServiceID
-        let revision: UInt
-    }
-
     @Environment(\.driveBottomOverlayInset) private var bottomOverlayInset
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
-    @EnvironmentObject private var capacity: CloudSpaceStore
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var deviceCapacity: Int64?
-    @State private var deviceAvailable: Int64?
-    @State private var measuredFileBytes: Int64?
     @State private var copiedAccountID = false
     @State private var paywall = false
     @State private var storagePresented = false
     @State private var cloudSpacePresented = false
-    let isActive: Bool
     let showActivity: () -> Void
-
-    private var usageRequest: UsageRequest? {
-        guard isActive, scenePhase == .active, let owner = api.session?.userId else { return nil }
-        return UsageRequest(owner: owner, revision: api.cloudDriveRevision)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -447,12 +431,8 @@ struct AccountView: View {
                                     Spacer(minLength: 8)
                                     disclosureChevron
                                 }
-                                CloudSpaceBalance()
-                                if let used = capacity.usedBytes, capacity.capacityBytes > 0 {
-                                    DriveMeter(value: min(1, Double(used) / Double(capacity.capacityBytes)),
-                                               tint: used > capacity.capacityBytes ? GlamoStyle.danger : DriveStyle.accent, thickness: 6)
-                                        .accessibilityHidden(true)
-                                }
+                                CloudSpaceUsageSummary()
+                                DriveMeter(value: 0, thickness: 6).accessibilityHidden(true)
                             }
                             .padding(.horizontal, 16).padding(.vertical, 12)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -471,11 +451,6 @@ struct AccountView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .driveScreenBackground()
-        .task(id: storageRevision) { await refreshStorage() }
-        .task(id: usageRequest) {
-            guard let request = usageRequest else { return }
-            try? await capacity.refresh(api: api, owner: request.owner, force: capacity.usedBytes == nil)
-        }
         .task(id: copiedAccountID) {
             guard copiedAccountID else { return }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
@@ -555,43 +530,11 @@ struct AccountView: View {
         .contentShape(shape)
     }
 
-    private var localBytes: Int64? {
-        library.movies.isEmpty && library.savedVideos.isEmpty ? 0 : measuredFileBytes
-    }
-    private var storageRevision: [String] {
-        library.movies.map { $0.id.uuidString } + library.savedVideos.map { "\($0.id):\($0.state.rawValue)" }
-    }
-
-    private func refreshStorage() async {
-        let revision = storageRevision
-        let files = library.movies.map { library.url(for: $0) }
-            + library.savedVideos.filter { $0.state == .ready }.compactMap { library.offlineURL(for: $0) }
-        let result = await Task.detached(priority: .utility) {
-            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            let capacity = try? documents?.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
-            let sizes = files.map { MediaStorageSize.bytes(at: $0) }
-            let bytes: Int64? = sizes.allSatisfy { $0 != nil } ? sizes.compactMap { $0 }.reduce(0, +) : nil
-            return (bytes, capacity?.volumeTotalCapacity.map(Int64.init), capacity?.volumeAvailableCapacityForImportantUsage)
-        }.value
-        guard !Task.isCancelled, revision == storageRevision else { return }
-        measuredFileBytes = result.0
-        deviceCapacity = result.1
-        deviceAvailable = result.2
-    }
-
     private var librarySummary: some View {
         let count = library.movies.count + library.folders.count + library.favorites.count
-        let size = localBytes
         let heading = LocalizedText("On this device").driveFont(16, relativeTo: .subheadline, weight: .medium)
-        let usage = Group {
-            if size == 0 {
-                Text(verbatim: "0/5GB")
-            } else if let size {
-                Text(verbatim: size.formatted(.byteCount(style: .file).locale(locale)))
-            } else {
-                LocalizedText("Calculating…")
-            }
-        }.driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
+        let usage = Text(verbatim: "0/5GB")
+            .driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
         return Button { storagePresented = true } label: {
             HStack(spacing: 8) {
                 ViewThatFits(in: .horizontal) {
@@ -621,11 +564,9 @@ struct AccountView: View {
         .accessibilityHint(storageDetails(itemCount: count))
     }
 
-    @ViewBuilder private var storageMeter: some View {
-        if let localBytes, let deviceCapacity, deviceCapacity > 0 {
-            DriveMeter(value: Double(localBytes) / Double(deviceCapacity),
-                       tint: Color(red: 0.18, green: 0.78, blue: 0.35), thickness: 8)
-        }
+    private var storageMeter: some View {
+        DriveMeter(value: 0, tint: Color(red: 0.18, green: 0.78, blue: 0.35), thickness: 8)
+            .accessibilityHidden(true)
     }
 
     private var disclosureChevron: some View {
@@ -639,10 +580,6 @@ struct AccountView: View {
         let language = AppLanguage.from(locale)
         let count = L10n.format(itemCount == 1 ? "%@ item" : "%@ items",
                                 [itemCount.formatted(.number.locale(locale))], language: language)
-        if let deviceAvailable {
-            let free = L10n.format("%@ free on this device", [deviceAvailable.formatted(.byteCount(style: .file).locale(locale))], language: language)
-            return Text(verbatim: "\(count). \(free)")
-        }
         return Text(verbatim: count)
     }
 
@@ -678,6 +615,18 @@ struct AccountView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+private struct CloudSpaceUsageSummary: View {
+    @EnvironmentObject private var capacity: CloudSpaceStore
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let total = capacity.capacityBytes.formatted(.byteCount(style: .file).locale(locale))
+        Text(verbatim: "\(0.formatted(.number.locale(locale))) / \(total)")
+            .driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -739,11 +688,11 @@ struct CloudSpaceNotice: View {
             if let awardedGB {
                 LocalizedText("%@ GB added until 04:00 UTC.", awardedGB.formatted(.number.locale(locale)))
                     .driveFont(16, relativeTo: .body)
-                CloudSpaceBalance()
+                balance
                 Button { dismiss() } label: { LocalizedText("OK") }.buttonStyle(DriveDialogButtonStyle(primary: true))
             } else {
-                CloudSpaceBalance()
-                if !commerce.hasVerifiedRightsForCurrentAccount || (capacity.remainingBytes == nil && !capacity.isRefreshing) {
+                balance
+                if !commerce.hasVerifiedRightsForCurrentAccount || (insufficient && capacity.remainingBytes == nil && !capacity.isRefreshing) {
                     Button { pendingTask = Task { await reload() } } label: { LocalizedText("Retry") }
                         .buttonStyle(DriveDialogButtonStyle()).disabled(working)
                 }
@@ -775,6 +724,11 @@ struct CloudSpaceNotice: View {
         }
     }
 
+    @ViewBuilder private var balance: some View {
+        if insufficient { CloudSpaceBalance() }
+        else { CloudSpaceUsageSummary() }
+    }
+
     private func reload() async {
         guard !working else { return }
         working = true
@@ -785,7 +739,7 @@ struct CloudSpaceNotice: View {
             guard let owner = api.session?.userId else { throw GlamoError.unauthorized }
             if !commerce.hasVerifiedRightsForCurrentAccount { await commerce.refresh() }
             try Task.checkCancellation()
-            try await capacity.refresh(api: api, owner: owner, force: true)
+            if insufficient { try await capacity.refresh(api: api, owner: owner, force: true) }
         } catch { self.error = error.localizedDescription }
     }
 

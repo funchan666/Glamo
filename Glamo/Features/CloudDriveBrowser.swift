@@ -243,12 +243,11 @@ struct CloudDriveListing: View {
 
     private func nodeLabel(_ node: CloudDriveNode, withCover: Bool) -> some View {
         let duration = (node.flowDetail?.clip?.duration).map(DriveRemoteVideoRows.time)
-        let size = node.displayFileSize.map { $0.formatted(.byteCount(style: .file).locale(locale)) }
         let language = AppLanguage.from(locale)
         let locked = capacity.isLocked(node) == true
         let kind = node.isFolder ? L10n.text("Folder", language: language) : nil
         let detail = locked ? L10n.text("Locked", language: language)
-            : [kind, duration, size].compactMap { $0 }.joined(separator: " · ")
+            : [kind, duration].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: withCover ? 11 : 4) {
             if withCover { CloudNodeCover(node: node) }
             VStack(alignment: .leading, spacing: 3) {

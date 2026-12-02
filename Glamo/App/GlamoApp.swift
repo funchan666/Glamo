@@ -351,7 +351,7 @@ struct GlamoRootView: View {
                          usesVideoWindow: usesFilesVideoWindow, playVideos: playFilesVideos)
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.files) }.tag(GlamoTab.files)
-            AccountView(isActive: tab == .profile && destinations.isEmpty, showActivity: { openActivity(.all) })
+            AccountView(showActivity: { openActivity(.all) })
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.profile) }.tag(GlamoTab.profile)
         }

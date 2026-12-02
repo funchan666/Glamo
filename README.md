@@ -12,7 +12,11 @@ Open `Glamo.xcodeproj` and select the shared `Glamo` scheme. The minimum deploym
 
 - Imported videos are copied into the app's local library. Existing files are read from the same index. Folders, file names, and viewing positions live in that index.
 - Ecloud Plus removes ads. The first release design also includes up to 10 TB of cloud storage and previews of unsaved shared photos and videos. Cloud space uses the guest’s saved file sizes. Free accounts have 5 GB and can claim 2 GB of temporary space once per day after finishing a rewarded ad. The daily reset is 04:00 UTC. Saving shared files is available in this version. Uploading local files to the cloud is deferred. Open Plus to see available plans and restore purchases.
-- Purchase configuration remains on the test environment. Product metadata and local prices are supplied by StoreKit.
+- The app uses the production API. StoreKit supplies product metadata and local prices for the existing product IDs. The purchase distribution channel and server receipt configuration determine sandbox behavior.
+
+## Service configuration
+
+Both Debug and Release use `https://rnzxsw.ecloud.website`. The website, privacy policy, and terms point to `https://www.ecloud.website`. The app uses Ecloud's AdMob App ID and takes the app-open, interstitial, and rewarded units from the production `getV2` response.
 
 ## Verification
 
