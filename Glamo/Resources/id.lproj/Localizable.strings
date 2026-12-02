@@ -175,6 +175,7 @@
 "Purchase cancelled." = "Pembelian dibatalkan.";
 "Purchase confirmation failed." = "Konfirmasi pembelian gagal.";
 "Purchase confirmed." = "Pembelian dikonfirmasi.";
+"Purchase confirmed. Plus access has not updated yet." = "Pembelian dikonfirmasi. Akses Plus belum diperbarui.";
 "Purchase could not be completed." = "Pembelian tidak dapat diselesaikan.";
 "Purchase help" = "Bantuan pembelian";
 "Purchase is pending confirmation. %@" = "Pembelian menunggu konfirmasi. %@";
@@ -263,6 +264,7 @@
 "Your purchase is waiting for approval." = "Pembelian menunggu persetujuan.";
 "Your connection to Ecloud expired. Try again." = "Koneksi ke Ecloud telah berakhir. Coba lagi.";
 "month" = "bulan";
+"week" = "minggu";
 "per %@" = "per %@";
 "year" = "tahun";
 "Retry" = "Coba lagi";
@@ -274,6 +276,7 @@
 "More views added. Your ad progress stays the same." = "Kuota tontonan ditambahkan. Tahap iklan tetap sama.";
 "Your viewing allowance has been updated." = "Kuota tontonan telah diperbarui.";
 "Purchase status is waiting to sync. Please try again when connected." = "Status pembelian menunggu sinkronisasi. Coba lagi saat terhubung.";
+"Purchase is awaiting confirmation. Use Restore purchases to try again." = "Pembelian menunggu konfirmasi. Ketuk Pulihkan pembelian untuk mencoba lagi.";
 "No reward was received. Finish the ad to receive your reward." = "Hadiah belum diterima. Selesaikan iklan untuk menerima hadiah.";
 
 "Follow system" = "Ikuti sistem";
@@ -343,6 +346,7 @@
 
 "Billed every %@" = "Ditagih setiap %@";
 "Billed monthly" = "Ditagih setiap bulan";
+"Billed weekly" = "Ditagih setiap minggu";
 "Billed yearly" = "Ditagih setiap tahun";
 "Review the price from Apple, then tap Upgrade Now to continue." = "Periksa harga dari Apple, lalu ketuk Tingkatkan sekarang untuk melanjutkan.";
 

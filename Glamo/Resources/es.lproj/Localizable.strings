@@ -175,6 +175,7 @@
 "Purchase cancelled." = "Compra cancelada.";
 "Purchase confirmation failed." = "Error al confirmar la compra.";
 "Purchase confirmed." = "Compra confirmada.";
+"Purchase confirmed. Plus access has not updated yet." = "Compra confirmada. El acceso a Plus aún no se ha actualizado.";
 "Purchase could not be completed." = "No se pudo completar la compra.";
 "Purchase help" = "Ayuda con compras";
 "Purchase is pending confirmation. %@" = "La compra está pendiente de confirmación. %@";
@@ -263,6 +264,7 @@
 "Your purchase is waiting for approval." = "Tu compra está pendiente de aprobación.";
 "Your connection to Ecloud expired. Try again." = "Tu conexión con Ecloud ha caducado. Inténtalo de nuevo.";
 "month" = "mes";
+"week" = "semana";
 "per %@" = "por %@";
 "year" = "año";
 "Retry" = "Reintentar";
@@ -274,6 +276,7 @@
 "More views added. Your ad progress stays the same." = "Se añadieron visualizaciones. La etapa de anuncios no cambia.";
 "Your viewing allowance has been updated." = "Se actualizó tu cupo de visualizaciones.";
 "Purchase status is waiting to sync. Please try again when connected." = "El estado de la compra está pendiente de sincronización. Inténtalo cuando tengas conexión.";
+"Purchase is awaiting confirmation. Use Restore purchases to try again." = "La compra está pendiente de confirmación. Toca Restaurar compras para volver a intentarlo.";
 "No reward was received. Finish the ad to receive your reward." = "No se recibió ninguna recompensa. Completa el anuncio para obtenerla.";
 
 "Follow system" = "Seguir el sistema";
@@ -343,6 +346,7 @@
 
 "Billed every %@" = "Se cobra cada %@";
 "Billed monthly" = "Se cobra cada mes";
+"Billed weekly" = "Se cobra cada semana";
 "Billed yearly" = "Se cobra cada año";
 "Review the price from Apple, then tap Upgrade Now to continue." = "Revisa el precio de Apple y toca Mejorar plan ahora para continuar.";
 

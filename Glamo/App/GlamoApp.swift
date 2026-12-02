@@ -333,10 +333,6 @@ struct GlamoRootView: View {
                   destinations.isEmpty, !player.expanded else { return }
             openIncomingLink(share.link)
         }
-        .onOpenURL { url in
-            guard let id = DriveCollection.incomingLinkID(url) else { return }
-            openIncomingLink(id)
-        }
     }
 
     private var visitorShare: VisitorShare? {

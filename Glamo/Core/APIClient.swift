@@ -474,6 +474,8 @@ final class APIClient: ObservableObject {
     }
 
     // Payment requests use the immutable order owner. They never silently rebind to a renewed guest.
+    private static let purchaseConfirmationPath = "/app-api/flow/rights-order/buySuccess"
+
     func paymentRequest(path: String, body: [String: Any], owner: VisitorSession) async throws -> Data {
         guard configuration.isReady, let base = configuration.apiBaseURL else { throw GlamoError.configuration }
         var request = URLRequest(url: base.appendingPathComponent(path))
@@ -484,17 +486,28 @@ final class APIClient: ObservableObject {
         request.setValue("Bearer \(owner.accessToken)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await send(request)
         guard let http = response as? HTTPURLResponse else { throw GlamoError.invalidResponse }
+        struct Status: Decodable { let code: Int; let msg: String? }
+        let status = try? JSONDecoder().decode(Status.self, from: data)
+        if path == Self.purchaseConfirmationPath {
+            let businessCode = status.map { String($0.code) } ?? "unreadable"
+            let sandboxFlag = (body["sandBoxTest"] as? Bool).map { $0 ? "true" : "false" } ?? "missing"
+            let sandboxNull = status?.msg?.contains("sandBoxTest") == true && status?.msg?.contains("null") == true
+            diagnostics.notice("Purchase confirmation HTTP \(http.statusCode, privacy: .public), business \(businessCode, privacy: .public), sent sandbox flag \(sandboxFlag, privacy: .public), server sandbox null \(sandboxNull, privacy: .public)")
+        }
         if http.statusCode == 401 { throw GlamoError.unauthorized }
         guard (200..<300).contains(http.statusCode) else { throw GlamoError.service("Purchase service is unavailable (\(http.statusCode)).") }
-        struct Status: Decodable { let code: Int; let msg: String? }
-        let status = try JSONDecoder().decode(Status.self, from: data)
+        guard let status else { throw GlamoError.invalidResponse }
         guard status.code == 0 else { throw GlamoError.service(status.msg ?? "Purchase confirmation failed.") }
         return data
     }
 
     func confirmPurchaseStatus(body: [String: Any], owner: VisitorSession) async throws {
-        let data = try await paymentRequest(path: "/app-api/flow/rights-order/buySuccess", body: body, owner: owner)
-        let result = try JSONDecoder().decode(APIEnvelope<Bool>.self, from: data)
+        let data = try await paymentRequest(path: Self.purchaseConfirmationPath, body: body, owner: owner)
+        guard let result = try? JSONDecoder().decode(APIEnvelope<Bool>.self, from: data) else {
+            diagnostics.error("Purchase confirmation response did not contain a readable result.")
+            throw GlamoError.invalidResponse
+        }
+        diagnostics.notice("Purchase confirmation accepted \(result.data == true, privacy: .public)")
         guard result.data == true else { throw GlamoError.service(result.msg?.nilIfBlank ?? "Purchase confirmation failed.") }
     }
 

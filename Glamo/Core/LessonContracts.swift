@@ -333,7 +333,7 @@ struct UserRights: Decodable {
 }
 struct CommerceConfiguration: Decodable {
     struct Product: Decodable, Identifiable {
-        enum BillingPeriod: String, Decodable { case month, year }
+        enum BillingPeriod: String, Decodable { case week, month, year }
         let id: String
         let usdPrice: String // Fixed USD plan value (999 / 9999); send unchanged, no currency conversion.
         let label: String

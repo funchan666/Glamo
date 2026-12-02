@@ -1,0 +1,127 @@
+workflows:
+  ecloud-ios-app-store:
+    name: Ecloud iOS App Store
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    integrations:
+      app_store_connect: Ecloud
+
+    environment:
+      xcode: "27.1"
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: im.seex.lobo
+      vars:
+        BUNDLE_ID: "im.seex.lobo"
+        XCODE_PROJECT: "Glamo.xcodeproj"
+        XCODE_SCHEME: "Glamo"
+        APP_STORE_APPLE_ID: "6841900559"
+
+    scripts:
+      - name: Verify project and App Store Connect app
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          test -f "$XCODE_PROJECT/project.pbxproj"
+          test -f "$XCODE_PROJECT/xcshareddata/xcschemes/$XCODE_SCHEME.xcscheme"
+
+          project_bundle="$(awk -F '=' '$1 ~ /^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER[[:space:]]*$/ {
+            gsub(/[[:space:]]/, "", $2)
+            print $2
+          }' Config/Glamo.xcconfig)"
+          if [[ "$project_bundle" != "$BUNDLE_ID" ]]; then
+            echo "Project Bundle ID is '$project_bundle', expected '$BUNDLE_ID'." >&2
+            exit 1
+          fi
+
+          app-store-connect apps get "$APP_STORE_APPLE_ID" --json | python3 -c '
+          import json
+          import sys
+
+          response = json.load(sys.stdin)
+          app = response.get("data", response)
+          bundle = app["attributes"]["bundleId"]
+          if str(app["id"]) != sys.argv[1] or bundle != sys.argv[2]:
+              raise SystemExit(f"Apple ID {sys.argv[1]} has Bundle ID {bundle}, expected {sys.argv[2]}.")
+          ' "$APP_STORE_APPLE_ID" "$BUNDLE_ID"
+
+      - name: Set up App Store signing
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          xcode-project use-profiles \
+            --project "$XCODE_PROJECT" \
+            --archive-method app-store \
+            --custom-export-options '{"manageAppVersionAndBuildNumber":false}'
+
+      - name: Archive and export Ecloud
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          latest_build="$(app-store-connect get-latest-build-number "$APP_STORE_APPLE_ID" --platform IOS --all-versions)"
+          next_build="$(python3 - "$latest_build" "${BUILD_NUMBER:-1}" <<'PY'
+          import re
+          import sys
+
+          latest, current = sys.argv[1:]
+          if latest and not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", latest):
+              raise SystemExit("App Store Connect returned an invalid build number.")
+          if not re.fullmatch(r"[0-9]+", current):
+              raise SystemExit("Codemagic returned an invalid build number.")
+          apple_next = int(latest.split(".", 1)[0]) + 1 if latest else 1
+          print(max(apple_next, int(current)))
+          PY
+          )"
+          echo "Using build number $next_build"
+
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --config Release \
+            --archive-flags=-onlyUsePackageVersionsFromResolvedFile \
+            --archive-xcargs "COMPILER_INDEX_STORE_ENABLE=NO CURRENT_PROJECT_VERSION=$next_build"
+
+          python3 - "$next_build" <<'PY'
+          import os
+          import plistlib
+          import re
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          packages = list(Path("build/ios/ipa").glob("*.ipa"))
+          if len(packages) != 1:
+              raise SystemExit("Expected one exported IPA.")
+          package = packages[0]
+          with ZipFile(package) as archive:
+              plists = [name for name in archive.namelist()
+                        if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)]
+              if len(plists) != 1:
+                  raise SystemExit("Expected one main app Info.plist in the IPA.")
+              info = plistlib.loads(archive.read(plists[0]))
+
+          for key, expected in {
+              "CFBundleDisplayName": "Ecloud",
+              "CFBundleIdentifier": os.environ["BUNDLE_ID"],
+              "CFBundleVersion": sys.argv[1],
+          }.items():
+              if info.get(key) != expected:
+                  raise SystemExit(f"{key} is {info.get(key)!r}, expected {expected!r}.")
+
+          output = package.with_name("Ecloud.ipa")
+          if package != output:
+              package.rename(output)
+          print(f"Verified Ecloud {info['CFBundleShortVersionString']} ({info['CFBundleVersion']})")
+          PY
+
+    artifacts:
+      - build/ios/ipa/Ecloud.ipa
+      - build/ios/xcarchive/*.xcarchive/dSYMs/*.dSYM
+      - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false

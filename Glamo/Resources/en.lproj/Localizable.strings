@@ -175,6 +175,7 @@
 "Purchase cancelled." = "Purchase cancelled.";
 "Purchase confirmation failed." = "Purchase confirmation failed.";
 "Purchase confirmed." = "Purchase confirmed.";
+"Purchase confirmed. Plus access has not updated yet." = "Purchase confirmed. Plus access has not updated yet.";
 "Purchase could not be completed." = "Purchase could not be completed.";
 "Purchase help" = "Purchase help";
 "Purchase is pending confirmation. %@" = "Purchase is pending confirmation. %@";
@@ -263,6 +264,7 @@
 "Your purchase is waiting for approval." = "Your purchase is waiting for approval.";
 "Your connection to Ecloud expired. Try again." = "Your connection to Ecloud expired. Try again.";
 "month" = "month";
+"week" = "week";
 "per %@" = "per %@";
 "year" = "year";
 "Retry" = "Retry";
@@ -274,6 +276,7 @@
 "More views added. Your ad progress stays the same." = "More views added. Your ad progress stays the same.";
 "Your viewing allowance has been updated." = "Your viewing allowance has been updated.";
 "Purchase status is waiting to sync. Please try again when connected." = "Purchase status is waiting to sync. Please try again when connected.";
+"Purchase is awaiting confirmation. Use Restore purchases to try again." = "Purchase is awaiting confirmation. Use Restore purchases to try again.";
 "No reward was received. Finish the ad to receive your reward." = "No reward was received. Finish the ad to receive your reward.";
 
 "Follow system" = "Follow system";
@@ -343,6 +346,7 @@
 
 "Billed every %@" = "Billed every %@";
 "Billed monthly" = "Billed monthly";
+"Billed weekly" = "Billed weekly";
 "Billed yearly" = "Billed yearly";
 "Review the price from Apple, then tap Upgrade Now to continue." = "Review the price from Apple, then tap Upgrade Now to continue.";
 

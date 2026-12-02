@@ -241,8 +241,13 @@ struct MembershipView: View {
     private func planOption(_ plan: CommerceConfiguration.Product) -> some View {
         let selected = selectedPlan?.id == plan.id
         let price = appleProduct(for: plan).map { commerce.price($0) } ?? "USD \(plan.displayPriceUSD)"
-        let monthly = plan.period == .month
-        let duration = L10n.text(monthly ? "month" : "year", language: AppLanguage.from(locale))
+        let billing: String
+        switch plan.period {
+        case .week: billing = "Billed weekly"
+        case .month: billing = "Billed monthly"
+        case .year: billing = "Billed yearly"
+        }
+        let duration = L10n.text(plan.period.rawValue, language: AppLanguage.from(locale))
         let shape = RoundedRectangle(cornerRadius: DriveStyle.cardRadius)
 
         return Button { selectedID = plan.id } label: {
@@ -252,7 +257,7 @@ struct MembershipView: View {
                         .driveFont(18, relativeTo: .body, weight: .semibold)
                         .monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
-                    LocalizedText(monthly ? "Billed monthly" : "Billed yearly")
+                    LocalizedText(billing)
                         .driveFont(12, relativeTo: .caption)
                         .foregroundStyle(DriveStyle.secondary)
                         .fixedSize(horizontal: false, vertical: true)

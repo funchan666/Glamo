@@ -175,6 +175,7 @@
 "Purchase cancelled." = "購入をキャンセルしました。";
 "Purchase confirmation failed." = "購入の確認に失敗しました。";
 "Purchase confirmed." = "購入を確認しました。";
+"Purchase confirmed. Plus access has not updated yet." = "購入が確認されました。Plusの利用状況はまだ更新されていません。";
 "Purchase could not be completed." = "購入を完了できませんでした。";
 "Purchase help" = "購入のヘルプ";
 "Purchase is pending confirmation. %@" = "購入は確認待ちです。%@";
@@ -263,6 +264,7 @@
 "Your purchase is waiting for approval." = "購入は承認待ちです。";
 "Your connection to Ecloud expired. Try again." = "Ecloudとの接続が切れました。もう一度お試しください。";
 "month" = "月";
+"week" = "週";
 "per %@" = "/ %@";
 "year" = "年";
 "Retry" = "再試行";
@@ -274,6 +276,7 @@
 "More views added. Your ad progress stays the same." = "視聴回数が追加されました。広告の進行段階は変わりません。";
 "Your viewing allowance has been updated." = "視聴回数が更新されました。";
 "Purchase status is waiting to sync. Please try again when connected." = "購入状況の同期を待っています。接続後にもう一度お試しください。";
+"Purchase is awaiting confirmation. Use Restore purchases to try again." = "購入の確認を待っています。「購入を復元」をタップして再試行してください。";
 "No reward was received. Finish the ad to receive your reward." = "報酬は受け取れませんでした。広告を最後まで見て報酬を受け取りましょう。";
 
 "Follow system" = "システム設定に従う";
@@ -343,6 +346,7 @@
 
 "Billed every %@" = "%@ごとに請求";
 "Billed monthly" = "毎月請求";
+"Billed weekly" = "毎週請求";
 "Billed yearly" = "毎年請求";
 "Review the price from Apple, then tap Upgrade Now to continue." = "Appleの価格を確認し、「今すぐアップグレード」をタップして続けてください。";
 

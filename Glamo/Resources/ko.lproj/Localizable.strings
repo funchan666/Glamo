@@ -175,6 +175,7 @@
 "Purchase cancelled." = "구매가 취소되었습니다.";
 "Purchase confirmation failed." = "구매 확인에 실패했습니다.";
 "Purchase confirmed." = "구매가 확인됐어요.";
+"Purchase confirmed. Plus access has not updated yet." = "구매가 확인되었습니다. Plus 이용 상태가 아직 업데이트되지 않았습니다.";
 "Purchase could not be completed." = "구매를 완료하지 못했습니다.";
 "Purchase help" = "구매 도움말";
 "Purchase is pending confirmation. %@" = "구매 확인 대기 중입니다. %@";
@@ -263,6 +264,7 @@
 "Your purchase is waiting for approval." = "구매 승인 대기 중입니다.";
 "Your connection to Ecloud expired. Try again." = "Ecloud 연결이 만료됐어요. 다시 시도해 주세요.";
 "month" = "월";
+"week" = "주";
 "per %@" = "/ %@";
 "year" = "년";
 "Retry" = "다시 시도";
@@ -274,6 +276,7 @@
 "More views added. Your ad progress stays the same." = "시청 횟수가 추가되었습니다. 광고 진행 단계는 유지됩니다.";
 "Your viewing allowance has been updated." = "시청 한도가 업데이트되었습니다.";
 "Purchase status is waiting to sync. Please try again when connected." = "구매 상태 동기화가 대기 중입니다. 연결 후 다시 시도하세요.";
+"Purchase is awaiting confirmation. Use Restore purchases to try again." = "구매 확인을 기다리고 있습니다. 구매 복원을 눌러 다시 시도하세요.";
 "No reward was received. Finish the ad to receive your reward." = "보상이 지급되지 않았습니다. 광고를 끝까지 보면 보상을 받을 수 있습니다.";
 
 "Follow system" = "시스템 설정 따르기";
@@ -343,6 +346,7 @@
 
 "Billed every %@" = "%@마다 결제";
 "Billed monthly" = "매월 결제";
+"Billed weekly" = "매주 결제";
 "Billed yearly" = "매년 결제";
 "Review the price from Apple, then tap Upgrade Now to continue." = "Apple에서 확인한 가격을 검토한 후 지금 업그레이드를 탭해 계속하세요.";
 
