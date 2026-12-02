@@ -11,9 +11,9 @@ workflows:
       xcode: "27.1"
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: im.seex.lobo
+        bundle_identifier: website.ecloudapp.drivefiles
       vars:
-        BUNDLE_ID: "im.seex.lobo"
+        BUNDLE_ID: "website.ecloudapp.drivefiles"
         XCODE_PROJECT: "Glamo.xcodeproj"
         XCODE_SCHEME: "Glamo"
         APP_STORE_APPLE_ID: "6841900559"

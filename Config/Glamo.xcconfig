@@ -1,5 +1,5 @@
 // Ecloud production service endpoints and advertising for the Glamo app target.
-PRODUCT_BUNDLE_IDENTIFIER = im.seex.lobo
+PRODUCT_BUNDLE_IDENTIFIER = website.ecloudapp.drivefiles
 // Bare host; the client adds https://.
 GLAMO_API_HOST = rnzxsw.ecloud.website
 // Production registration for guest login and media requests.
