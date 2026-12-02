@@ -13,14 +13,9 @@ struct CloudResourceFileRow: View {
                 }
                 .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: item.title).driveFont(15, relativeTo: .subheadline)
-                        .lineLimit(2).truncationMode(.middle)
-                    if let bytes = item.byteCount {
-                        Text(verbatim: bytes.formatted(.byteCount(style: .file)))
-                            .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                Text(verbatim: item.title).driveFont(15, relativeTo: .subheadline)
+                    .lineLimit(2).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.leading, 16).padding(.vertical, 5)
             .frame(minHeight: 53).contentShape(Rectangle())
