@@ -31,8 +31,6 @@ final class CommerceStore: NSObject, ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var loadingProducts = false
     @Published private(set) var preparingPurchase = false
-    @Published private(set) var loadingPlans = false
-    @Published private(set) var plansError: String?
     @Published var message: String?
     @Published var error: String?
     private(set) var policy: CommerceConfiguration?
@@ -126,51 +124,43 @@ final class CommerceStore: NSObject, ObservableObject {
         } catch { if refreshID == id, self.error == nil { self.error = error.localizedDescription } }
         retryPending()
     }
-    // Fetch metadata when the paywall opens; this never creates an order or payment.
-    func loadPlans() async {
-        guard !loadingPlans, !preparingPurchase, !busy else { return }
-        loadingPlans = true
-        plansError = nil
-        products = []
-        defer { loadingPlans = false }
-        for entry in policy?.products ?? [] {
-            do {
-                let product = try await requestProduct(entry.id)
-                try Task.checkCancellation()
-                products.append(product)
-            } catch is CancellationError { return }
-            catch { plansError = error.localizedDescription }
-        }
-        if products.isEmpty, plansError == nil {
-            plansError = "This plan isn’t available from Apple yet. Please try again later."
-        }
-    }
-
-    // Payment still requires an explicit action after Apple terms are visible.
     func purchase(planID: String) async {
-        guard !busy, !preparingPurchase, !loadingPlans else { return }
+        guard !busy, !preparingPurchase else { return }
         error = nil
         message = nil
         guard let owner = api.session else { error = "Your connection is not ready. Please try again shortly."; return }
-        guard ledgerAvailable, policy?.products.contains(where: { $0.id == planID }) == true,
-              let displayedProduct = products.first(where: { $0.productIdentifier == planID }) else {
+        guard ledgerAvailable, let plan = policy?.products.first(where: { $0.id == planID }) else {
             error = "Purchases are temporarily unavailable. Please try again later."; return
         }
         guard SKPaymentQueue.canMakePayments() else { error = "Purchases are not allowed on this device."; return }
+        let displayedProduct = products.first { $0.productIdentifier == planID }
         preparingPurchase = true
         defer { preparingPurchase = false }
         do {
             let product = try await requestProduct(planID)
             try Task.checkCancellation()
             guard api.session?.userId.value == owner.userId.value else { throw GlamoError.unauthorized }
-            products.removeAll { $0.productIdentifier == product.productIdentifier }
+            products.removeAll { $0.productIdentifier == planID }
+            let expectedUnit: SKProduct.PeriodUnit = plan.period == .month ? .month : .year
+            guard product.subscriptionPeriod?.unit == expectedUnit,
+                  product.subscriptionPeriod?.numberOfUnits == 1 else {
+                throw GlamoError.service("This plan isn’t available from Apple yet. Please try again later.")
+            }
             products.append(product)
-            // If Apple changed the offer after display, show it before another purchase tap.
-            guard displayedProduct.price == product.price,
-                  displayedProduct.priceLocale == product.priceLocale,
-                  displayedProduct.subscriptionPeriod?.unit == product.subscriptionPeriod?.unit,
-                  displayedProduct.subscriptionPeriod?.numberOfUnits == product.subscriptionPeriod?.numberOfUnits else {
-                throw GlamoError.service("Apple updated this plan. Review the price and billing period, then continue.")
+            if let displayedProduct {
+                guard displayedProduct.price == product.price,
+                      displayedProduct.priceLocale == product.priceLocale else {
+                    message = "Apple updated this plan. Review the price and billing period, then continue."
+                    return
+                }
+            } else {
+                // A new storefront or changed price needs a fresh tap with Apple's terms visible.
+                let reference = Decimal(string: plan.displayPriceUSD, locale: Locale(identifier: "en_US_POSIX"))
+                guard let reference, product.priceLocale.currencyCode == "USD",
+                      product.price.decimalValue == reference else {
+                    message = "Review the price from Apple, then tap Upgrade Now to continue."
+                    return
+                }
             }
             await refresh()
             try Task.checkCancellation()
@@ -223,25 +213,6 @@ final class CommerceStore: NSObject, ObservableObject {
         formatter.numberStyle = .currency
         formatter.locale = product.priceLocale
         return formatter.string(from: product.price) ?? product.price.stringValue
-    }
-    func period(_ product: SKProduct, locale: Locale) -> String {
-        guard let period = product.subscriptionPeriod else { return "" }
-        var components = DateComponents()
-        let unit: NSCalendar.Unit
-        switch period.unit {
-        case .day: unit = .day; components.day = period.numberOfUnits
-        case .week: unit = .weekOfMonth; components.weekOfMonth = period.numberOfUnits
-        case .month: unit = .month; components.month = period.numberOfUnits
-        case .year: unit = .year; components.year = period.numberOfUnits
-        @unknown default: return ""
-        }
-        let formatter = DateComponentsFormatter()
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = locale
-        formatter.calendar = calendar
-        formatter.allowedUnits = unit
-        formatter.unitsStyle = .full
-        return formatter.string(from: components) ?? ""
     }
     private func buy(_ product: SKProduct) async {
         guard !busy else { return }
@@ -299,7 +270,7 @@ final class CommerceStore: NSObject, ObservableObject {
         } catch { self.error = error.localizedDescription; busy = false }
     }
     func restore() {
-        guard !busy, !preparingPurchase, !loadingPlans else { return }
+        guard !busy, !preparingPurchase else { return }
         guard api.session != nil, ledgerAvailable else { error = "Your connection or purchase records are not ready. Please try again shortly."; return }
         busy = true
         error = nil

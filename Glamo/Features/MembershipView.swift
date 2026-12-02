@@ -22,16 +22,15 @@ struct MembershipView: View {
     @State private var managingSubscriptions = false
     @State private var purchaseTask: Task<Void, Never>?
 
-    private var plans: [SKProduct] {
-        (commerce.policy?.products ?? []).compactMap { entry in
-            commerce.products.first { $0.productIdentifier == entry.id }
-        }
+    private var plans: [CommerceConfiguration.Product] { commerce.policy?.products ?? [] }
+    private var selectedPlan: CommerceConfiguration.Product? {
+        plans.first(where: { $0.id == selectedID }) ?? plans.first
     }
-    private var selectedPlan: SKProduct? {
-        plans.first(where: { $0.productIdentifier == selectedID }) ?? plans.first
+    private func appleProduct(for plan: CommerceConfiguration.Product) -> SKProduct? {
+        commerce.products.first { $0.productIdentifier == plan.id }
     }
     private var purchasing: Bool { commerce.preparingPurchase || commerce.busy || purchaseTask != nil }
-    private var interactionLocked: Bool { purchasing || commerce.loadingPlans || ads.busy || ads.isPresenting }
+    private var interactionLocked: Bool { purchasing || ads.busy || ads.isPresenting }
     private var canSubscribe: Bool { api.session != nil && selectedPlan != nil && !interactionLocked }
 
     var body: some View {
@@ -102,7 +101,6 @@ struct MembershipView: View {
         }
         .driveScreenBackground()
         .presentationBackground(DriveStyle.background)
-        .task { await commerce.loadPlans() }
         .task(id: api.session?.userId.value) {
             if api.session != nil { await commerce.refresh() }
         }
@@ -160,20 +158,15 @@ struct MembershipView: View {
                 activeMembership
             } else {
                 if api.session == nil { ConnectionPanel() }
-                if !plans.isEmpty {
+                if plans.isEmpty {
+                    ErrorNote(message: "Subscription setup is incomplete. Please contact support.")
+                } else {
                     planPicker(compact: compact)
-                } else if commerce.loadingPlans || commerce.loadingProducts {
-                    AccountLoadingIndicator(title: "Loading prices…")
-                        .frame(maxWidth: .infinity)
-                        .padding(12)
-                }
-                if let error = commerce.plansError {
-                    ErrorNote(message: error)
-                    Button {
-                        Task { await commerce.loadPlans() }
-                    } label: {
-                        LocalizedText("Reload plans")
-                    }.buttonStyle(CompactActionStyle()).disabled(interactionLocked)
+                    if plans.contains(where: { appleProduct(for: $0) == nil }) {
+                        LocalizedText("USD reference prices. Apple confirms your local price before payment.")
+                            .font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -216,8 +209,8 @@ struct MembershipView: View {
     }
 
     private var purchaseButtonTitle: String {
+        if commerce.loadingProducts { return "Loading prices…" }
         if commerce.preparingPurchase { return "Preparing subscription…" }
-        if commerce.loadingProducts || commerce.loadingPlans { return "Loading prices…" }
         if purchaseTask != nil { return "Waiting for Apple…" }
         if commerce.busy { return "Please wait…" }
         return "Upgrade Now"
@@ -239,43 +232,27 @@ struct MembershipView: View {
 
     private func planPicker(compact: Bool) -> some View {
         VStack(spacing: compact ? 10 : 24) {
-            ForEach(plans, id: \.productIdentifier) { plan in
+            ForEach(plans) { plan in
                 planOption(plan)
             }
         }
     }
 
-    private func planCopy(_ product: SKProduct) -> (duration: String, billing: String) {
-        let language = AppLanguage.from(locale)
-        if let period = product.subscriptionPeriod, period.numberOfUnits == 1 {
-            switch period.unit {
-            case .month:
-                return (L10n.text("month", language: language), L10n.text("Billed monthly", language: language))
-            case .year:
-                return (L10n.text("year", language: language), L10n.text("Billed yearly", language: language))
-            default:
-                break
-            }
-        }
-        let duration = commerce.period(product, locale: locale)
-        let billing = duration.isEmpty ? product.localizedTitle : L10n.format("Billed every %@", [duration], language: language)
-        return (duration, billing)
-    }
-
-    private func planOption(_ product: SKProduct) -> some View {
-        let selected = selectedPlan?.productIdentifier == product.productIdentifier
-        let price = commerce.price(product)
-        let copy = planCopy(product)
+    private func planOption(_ plan: CommerceConfiguration.Product) -> some View {
+        let selected = selectedPlan?.id == plan.id
+        let price = appleProduct(for: plan).map { commerce.price($0) } ?? "USD \(plan.displayPriceUSD)"
+        let monthly = plan.period == .month
+        let duration = L10n.text(monthly ? "month" : "year", language: AppLanguage.from(locale))
         let shape = RoundedRectangle(cornerRadius: DriveStyle.cardRadius)
 
-        return Button { selectedID = product.productIdentifier } label: {
+        return Button { selectedID = plan.id } label: {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: copy.duration.isEmpty ? price : "\(price)/\(copy.duration)")
-                        .driveFont(16, relativeTo: .body, weight: .medium)
+                    Text(verbatim: "\(price)/\(duration)")
+                        .driveFont(18, relativeTo: .body, weight: .semibold)
                         .monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: copy.billing)
+                    LocalizedText(monthly ? "Billed monthly" : "Billed yearly")
                         .driveFont(12, relativeTo: .caption)
                         .foregroundStyle(DriveStyle.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -301,7 +278,7 @@ struct MembershipView: View {
         }
         .buttonStyle(PressStyle()).disabled(interactionLocked)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("membership.plan.\(product.productIdentifier)")
+        .accessibilityIdentifier("membership.plan.\(plan.id)")
     }
 
     private var renewalDisclosure: some View {
@@ -348,7 +325,7 @@ struct MembershipView: View {
         guard canSubscribe, let plan = selectedPlan else { return }
         attemptedPurchaseAction = true
         purchaseTask = Task {
-            await commerce.purchase(planID: plan.productIdentifier)
+            await commerce.purchase(planID: plan.id)
             purchaseTask = nil
         }
     }

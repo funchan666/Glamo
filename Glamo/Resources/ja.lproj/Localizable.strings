@@ -344,6 +344,7 @@
 "Billed every %@" = "%@ごとに請求";
 "Billed monthly" = "毎月請求";
 "Billed yearly" = "毎年請求";
+"Review the price from Apple, then tap Upgrade Now to continue." = "Appleの価格を確認し、「今すぐアップグレード」をタップして続けてください。";
 
 "Apple updated this plan. Review the price and billing period, then continue." = "Appleのプラン情報が更新されました。価格と請求周期を確認してから続けてください。";
 
