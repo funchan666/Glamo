@@ -701,6 +701,8 @@
 "No results" = "لا توجد نتائج";
 "Try a different search." = "جرّب بحثًا مختلفًا.";
 "Couldn’t load files" = "تعذّر تحميل الملفات";
+"Couldn’t load cloud files" = "تعذّر تحميل ملفات التخزين السحابي";
+"You can still browse files on this device." = "لا يزال بإمكانك تصفّح الملفات على هذا الجهاز.";
 "No transfers yet" = "لا توجد عمليات نقل بعد";
 
 // Player queue and file feedback.

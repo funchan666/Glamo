@@ -10,7 +10,7 @@ private final class CloudDirectoryPages: ObservableObject {
     @Published private(set) var nodes: [CloudDriveNode] = []
     @Published private var details: [String: DriveCollection] = [:]
     @Published private(set) var loading = false
-    @Published private(set) var error: String?
+    @Published private(set) var loadFailed = false
     @Published private(set) var hasMore = false
     @Published private(set) var hasLoaded = false
     private var nextPage = 1
@@ -50,7 +50,7 @@ private final class CloudDirectoryPages: ObservableObject {
         let ticket = generation
         let page = nextPage
         loading = true
-        error = nil
+        loadFailed = false
         defer { if ticket == generation { loading = false } }
         do {
             let result = try await api.cloudDrivePage(parentID: parentID, keyword: keyword, page: page, owner: owner)
@@ -67,7 +67,7 @@ private final class CloudDirectoryPages: ObservableObject {
             return false
         } catch {
             if generation == ticket, api.session?.userId == owner {
-                self.error = error.localizedDescription
+                loadFailed = true
             }
             return false
         }
@@ -168,14 +168,14 @@ struct CloudDriveListing: View {
                         }
                     }
                 }
-            } else if showsEmptyState, pages.hasLoaded, !pages.loading, pages.error == nil {
+            } else if showsEmptyState, pages.hasLoaded, !pages.loading, !pages.loadFailed {
                 DriveWorkspaceEmpty(artwork: keyword == nil ? "DriveShelf" : "DriveSearchEmptyArtwork",
                                     artworkWidth: 132, title: keyword == nil ? "This folder is empty" : "No results",
                                     message: keyword == nil ? "Save files here from a shared link." : "Try a different search.") {
                     EmptyView()
                 }
             }
-            CloudPageFooter(pages: pages, showsLoadFailureCard: showsEmptyState) {
+            CloudPageFooter(pages: pages, showsFailureArtwork: showsEmptyState, showsDeviceFiles: parentID == 0) {
                 Task { await pages.load(api: api, owner: owner, parentID: parentID, keyword: keyword) }
             }
         }
@@ -222,9 +222,14 @@ struct CloudDriveListing: View {
                     .environment(\.ownedCloudPlayback, true)
                     .environment(\.sharedPreviewOwner, owner.value)
                     .onChange(of: playingNode.flatMap { capacity.isLocked($0) }) { _, locked in
-                        if locked == true { media = nil }
+                        if locked == true {
+                            played = false
+                            media = nil
+                        }
                     }
-                    .task { if parentID != nil, phase == .active { ads.preloadInterstitial(commerce: commerce) } }
+                    .task {
+                        if (parentID ?? 0) > 0, phase == .active { ads.preloadInterstitial(commerce: commerce) }
+                    }
             }
         }
     }
@@ -335,30 +340,43 @@ struct CloudDriveListing: View {
 
     private func returnedFromMedia() {
         defer { played = false; playingNode = nil }
-        guard played, parentID != nil, api.session?.userId == owner, phase == .active else { return }
+        guard played, (parentID ?? 0) > 0, api.session?.userId == owner, phase == .active,
+              !SharedCloudSaveButton.hasActiveSave, !capacity.isSaving else { return }
         ads.presentInterstitialIfReady(commerce: commerce)
+    }
+}
+
+struct CloudFilesUnavailable: View {
+    let showsDeviceFiles: Bool
+    let retry: () -> Void
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    var body: some View {
+        DriveWorkspaceEmpty(artwork: "DriveConnectionArtwork", artworkWidth: verticalSizeClass == .compact ? 72 : 112,
+                            title: showsDeviceFiles ? "Couldn’t load cloud files" : "Couldn’t load files",
+                            message: showsDeviceFiles ? "You can still browse files on this device." : nil,
+                            messageWidth: 280) {
+            Button(action: retry) { LocalizedText("Try again") }
+                .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+        }
+        .padding(.top, verticalSizeClass == .compact ? 4 : 18)
     }
 }
 
 private struct CloudPageFooter: View {
     @ObservedObject var pages: CloudDirectoryPages
-    var showsLoadFailureCard = false
+    var showsFailureArtwork = false
+    var showsDeviceFiles = false
     let load: () -> Void
 
     var body: some View {
-        if let message = pages.error {
-            if showsLoadFailureCard && pages.nodes.isEmpty {
-                DriveWorkspaceEmpty(artwork: "DriveConnectionArtwork", artworkWidth: 88,
-                                    title: "Couldn’t load files", message: message, messageWidth: 280) {
-                    Button(action: load) { LocalizedText("Retry") }
-                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false, radius: 14))
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
-                .driveGlassCard()
+        if pages.loadFailed {
+            if showsFailureArtwork && pages.nodes.isEmpty {
+                CloudFilesUnavailable(showsDeviceFiles: showsDeviceFiles, retry: load)
             } else {
-                ErrorNote(message: message)
-                Button(action: load) { LocalizedText("Retry") }
+                LocalizedText("Couldn’t load files")
+                    .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                Button(action: load) { LocalizedText("Try again") }
                     .buttonStyle(DriveEmptyActionStyle())
             }
         } else if pages.loading || !pages.hasLoaded {

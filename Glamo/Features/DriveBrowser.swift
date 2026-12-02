@@ -8,7 +8,7 @@ struct DriveBrowser: View {
     private enum ImportSource { case files, photos, newFolder }
     enum Surface {
         case files(search: () -> Void, profile: () -> Void)
-        case search(close: () -> Void)
+        case search
     }
 
     @Environment(\.driveBottomOverlayInset) private var bottomOverlayInset
@@ -48,6 +48,7 @@ struct DriveBrowser: View {
     let play: (PracticeRecording, [PracticeRecording]) -> Void
     let pausePlayback: () -> Void
     let showActivity: () -> Void
+    let isActive: Bool
     var folderVisibility: (Bool) -> Void = { _ in }
     var usesVideoWindow = false
     var playVideos: (([PracticeRecording]) -> Void)? = nil
@@ -108,9 +109,9 @@ struct DriveBrowser: View {
                 case .files(let search, let profile):
                     fileWorkspace(folders: folders, movies: movies, canUseGrid: canUseGrid,
                                   width: paneWidth, height: paneHeight, search: search, profile: profile)
-                case .search(let close):
+                case .search:
                     searchWorkspace(folders: folders, movies: movies, width: paneWidth,
-                                    canUseGrid: canUseGrid, close: close)
+                                    canUseGrid: canUseGrid)
                 }
             }
             .padding(pane)
@@ -146,7 +147,8 @@ struct DriveBrowser: View {
             importPhoto(selected)
         }
         .onChange(of: library.importingVideo) { _, importing in
-            if !importing, library.fileImport?.failures.contains(where: { $0.message == DeviceSpaceFailure.message }) == true {
+            if isActive, !importing,
+               library.fileImport?.failures.contains(where: { $0.message == DeviceSpaceFailure.message }) == true {
                 showingDeviceSpace = true
             }
         }
@@ -172,13 +174,13 @@ struct DriveBrowser: View {
     }
 
     private func searchWorkspace(folders: [VideoFolder], movies: [PracticeRecording],
-                                 width: CGFloat, canUseGrid: Bool, close: @escaping () -> Void) -> some View {
+                                 width: CGFloat, canUseGrid: Bool) -> some View {
         let hasItems = !folders.isEmpty || !movies.isEmpty || !remoteFiles.isEmpty || !packageCollections.isEmpty
         let hasHistory = !recentSearches.isEmpty
         let compact = verticalSizeClass == .compact
 
         return VStack(spacing: 0) {
-            searchBar(compact: width < 360 || typeSize >= .xxLarge, close: close)
+            searchBar(compact: width < 360 || typeSize >= .xxLarge)
                 .padding(.horizontal, DriveStyle.pageInset)
                 .padding(.top, compact ? 4 : 16).padding(.bottom, 8)
                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
@@ -219,11 +221,11 @@ struct DriveBrowser: View {
                                                 artworkWidth: min(width * 0.56, contentSpace.size.height * 0.40, 240),
                                                 title: "Recent searches",
                                                 message: "Search a video URL, code or file name to get started.") { EmptyView() }
-                                .frame(minHeight: max(0, contentSpace.size.height - 36))
+                                .frame(minHeight: max(0, contentSpace.size.height - 36 - bottomOverlayInset))
                         }
                     }
                     .padding(.horizontal, DriveStyle.pageInset)
-                    .padding(.top, compact ? 4 : 12).padding(.bottom, 24)
+                    .padding(.top, compact ? 4 : 12).padding(.bottom, 24 + bottomOverlayInset)
                     .frame(maxWidth: 680).frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -232,7 +234,7 @@ struct DriveBrowser: View {
         }
         .onAppear { query = linkDraft }
         .dismissKeyboardOnOutsideTap($searchFocused, scope: "drive-search-input")
-        .accessibilityAction(.escape, close)
+        .accessibilityAction(.escape) { searchFocused = false }
     }
 
     private func fileWorkspace(folders: [VideoFolder], movies: [PracticeRecording], canUseGrid: Bool,
@@ -268,7 +270,7 @@ struct DriveBrowser: View {
                                 .driveDialog(isPresented: $creatingCloudFolder) {
                                     CloudDriveEditor(owner: owner, parentID: 0, node: nil)
                                 }
-                        } else { ConnectionPanel() }
+                        } else { ConnectionPanel(forCloudDrive: true) }
                     } else if hasItems {
                         fileListToolbar(canUseGrid: canUseGrid, videos: videos).padding(.top, 4)
                         if prefersGrid && canUseGrid {
@@ -620,7 +622,7 @@ struct DriveBrowser: View {
         else { library.error = message }
     }
 
-    private func searchBar(compact: Bool, close: @escaping () -> Void) -> some View {
+    private func searchBar(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 searchField(compact: compact)
@@ -631,15 +633,6 @@ struct DriveBrowser: View {
                         .disabled(!canSubmitSearch)
                         .accessibilityIdentifier("drive.search.submit")
                 }
-                Button(action: close) {
-                    Glyph(symbol: .close, size: 14, tint: DriveStyle.ink)
-                        .frame(width: 46, height: 46)
-                        .glamoGlass(in: Circle(), tint: .white, interactive: true)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("drive.search.close")
             }
             if compact, !searchTerm.isEmpty {
                 ActionButton(title: "Search videos", action: submitSearch)
@@ -1354,270 +1347,6 @@ struct DriveSharedFilesView: View {
     }
 }
 
-struct DriveRecentView: View {
-    enum History: String, Hashable {
-        case saved = "Saved History"
-        case viewed = "View History"
-
-        var title: String { self == .saved ? "Saved" : "Viewed" }
-    }
-
-    @Environment(\.driveBottomOverlayInset) private var bottomOverlayInset
-    @EnvironmentObject private var library: LibraryStore
-    @Environment(\.locale) private var locale
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var options: DriveItem?
-    @State private var clearingHistory = false
-    let history: History?
-    let play: (PracticeRecording, [PracticeRecording]) -> Void
-    let pausePlayback: () -> Void
-    let browse: () -> Void
-    let search: () -> Void
-    let showActivity: () -> Void
-    let showProfile: () -> Void
-    let showHistory: (History) -> Void
-    let back: () -> Void
-
-    var body: some View {
-        let saved = library.favoriteFiles.sorted { $0.date > $1.date }
-        let viewed = library.recentlyPlayedFiles.sorted {
-            ($0.viewing?.date ?? .distantPast) > ($1.viewing?.date ?? .distantPast)
-        }
-
-        GeometryReader { container in
-            VStack(spacing: 0) {
-                Group {
-                    if let history { historyHeader(history) } else { recentHeader }
-                }
-                .padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
-                .frame(maxWidth: 680).frame(maxWidth: .infinity)
-
-                ScrollView {
-                    Group {
-                        if let history {
-                            historyContent(history, files: history == .saved ? saved : viewed)
-                                .padding(.top, 20)
-                        } else if saved.isEmpty && viewed.isEmpty && library.favorites.isEmpty && library.recentRemotePlayback.isEmpty {
-                            DriveWorkspaceEmpty(artwork: "DriveRecentArtwork",
-                                                artworkWidth: min(container.size.width * 0.46, container.size.height * 0.37, 204),
-                                                title: "No recent activity", message: "Files you save or open will appear here.",
-                                                messageWidth: 180) {
-                                Button(action: browse) {
-                                    LocalizedText("Browse files")
-                                        .driveFont(20, relativeTo: .headline, weight: .semibold)
-                                        .foregroundStyle(DriveStyle.link)
-                                        .padding(.horizontal, 12)
-                                        .frame(minHeight: 44)
-                                        .contentShape(Rectangle())
-                                }.buttonStyle(PressStyle())
-                            }
-                            .frame(minHeight: max(0, container.size.height - 82 - bottomOverlayInset))
-                        } else {
-                            VStack(alignment: .leading, spacing: 10) {
-                                recentSection(.saved, queue: saved)
-                                recentSection(.viewed, queue: viewed)
-                            }
-                            .padding(.top, 8)
-                        }
-                    }
-                    .padding(.horizontal, DriveStyle.pageInset).padding(.bottom, 24 + bottomOverlayInset)
-                    .frame(maxWidth: 680).frame(maxWidth: .infinity)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-            }
-        }
-        .driveScreenBackground()
-        .driveDialog(item: $options) { item in
-            DriveItemSheet(item: item, pausePlayback: pausePlayback)
-        }
-        .overlay {
-            if clearingHistory, let history {
-                AccountDecisionDialog(title: history == .saved ? "Clear saved videos?" : "Clear playback history?",
-                                      message: history == .saved
-                                        ? "Saved offline copies will be removed. Your imported videos and playback history stay available."
-                                        : "Your videos, saved copies and resume positions will stay available.",
-                                      confirmTitle: "Clear", destructive: true, cancel: { clearingHistory = false }) {
-                    do {
-                        if history == .saved { try library.clearSavedVideos() }
-                        else { try library.clearPlaybackHistory() }
-                    } catch { library.error = error.localizedDescription }
-                    clearingHistory = false
-                }
-            }
-        }
-    }
-
-    private var recentHeader: some View {
-        DriveWorkspaceHeader(title: "Recents") {
-            DriveHeaderToolGroup {
-                IconButton(symbol: .search, label: "Search files and folders", tint: DriveStyle.ink, action: search)
-                IconButton(symbol: .driveActivity, label: "Transfers", tint: DriveStyle.ink, action: showActivity)
-            }
-            DriveProfileButton(action: showProfile)
-        }
-    }
-
-    private func historyHeader(_ section: History) -> some View {
-        HStack(spacing: 8) {
-            IconButton(symbol: .back, label: "Back", tint: DriveStyle.ink, glass: true, glyphSize: 13, action: back)
-            LocalizedText(section.title)
-                .driveFont(22, relativeTo: .headline, weight: .medium).accessibilityAddTraits(.isHeader)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-            IconButton(symbol: .close, label: section == .saved ? "Clear saved videos" : "Clear playback history",
-                       tint: GlamoStyle.danger, glass: true, glyphSize: 15) {
-                pausePlayback()
-                clearingHistory = true
-            }
-        }
-    }
-
-    private func historyContent(_ section: History, files: [PracticeRecording]) -> some View {
-        let entries = historyEntries(section, files: files)
-        let byDay = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.date) }
-        return VStack(alignment: .leading, spacing: 22) {
-            if entries.isEmpty { historyEmpty(section) }
-            ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: day.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)))
-                        .driveFont(20, relativeTo: .subheadline).foregroundStyle(DriveStyle.secondary)
-                        .padding(.horizontal, 12)
-                        .accessibilityAddTraits(.isHeader)
-                    historyEntriesRows(byDay[day] ?? [], section: section, queue: files)
-                }
-            }
-        }
-    }
-
-    private func recentSection(_ section: History, queue: [PracticeRecording]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { showHistory(section) } label: {
-                HStack(spacing: 8) {
-                    LocalizedText(section.rawValue).driveFont(20, relativeTo: .subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary)
-                        .rotationEffect(.degrees(180))
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(DriveStyle.secondary)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityAddTraits(.isHeader)
-            let entries = Array(historyEntries(section, files: queue).prefix(3))
-            if entries.isEmpty {
-                historyEmpty(section)
-            } else {
-                historyEntriesRows(entries, section: section, queue: queue)
-            }
-        }
-    }
-
-    private func historyEmpty(_ section: History) -> some View {
-        LocalizedText(section == .saved ? "No videos here yet" : "No playback history")
-            .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .driveGlassCard()
-    }
-
-    private struct HistoryEntry: Identifiable {
-        let id: String
-        let date: Date
-        var file: PracticeRecording?
-        var clip: LessonClip?
-    }
-    private func historyEntries(_ section: History, files: [PracticeRecording]) -> [HistoryEntry] {
-        let remote = section == .saved ? library.favorites : library.recentRemotePlayback.map(\.clip)
-        let entries = files.map { HistoryEntry(id: $0.id.uuidString, date: historyDate($0, section: section), file: $0) }
-            + remote.map { clip in
-                HistoryEntry(id: "remote-" + clip.id,
-                             date: section == .saved ? library.savedVideo(clip.id)?.addedAt ?? .distantPast
-                                : library.remotePlayback.first { $0.id == clip.id }?.viewing.date ?? .distantPast,
-                             clip: clip)
-            }
-        let sorted = entries.sorted { $0.date > $1.date }
-        return section == .viewed ? Array(sorted.prefix(20)) : sorted
-    }
-    private func historyEntriesRows(_ entries: [HistoryEntry], section: History, queue: [PracticeRecording]) -> some View {
-        DriveGroupedRows(items: entries, separatorInset: section == .viewed ? 88 : 56) { entry in
-            let date = entry.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
-            if let file = entry.file {
-                historyRow(file, section: section, queue: queue, detail: date)
-            } else if let clip = entry.clip {
-                let remoteDate = entry.date == .distantPast ? nil : date
-                DriveRemoteVideoRows(clips: [clip], viewingHistory: section == .viewed,
-                                     playbackQueue: section == .saved ? library.favorites : library.recentRemotePlayback.map(\.clip),
-                                     hasCard: false, rowInset: 6, rowDate: remoteDate)
-            }
-        }
-    }
-
-    private func historyRow(_ file: PracticeRecording, section: History, queue: [PracticeRecording],
-                            detail: String) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 8))
-        let viewed = section == .viewed
-        let thumbSize: CGFloat = viewed ? 64 : 32
-        let resume: FileViewingPosition? = file.viewing.flatMap { position in
-            viewed && position.seconds > 0 && position.seconds < position.duration - 1 ? position : nil
-        }
-        let size = file.byteCount.map { $0.formatted(.byteCount(style: .file).locale(locale)) }
-        return HStack(spacing: 2) {
-            Button { play(file, queue) } label: {
-                HStack(spacing: 6) {
-                    layout {
-                        DriveThumbnail(movie: file)
-                            .frame(width: thumbSize, height: thumbSize)
-                            .overlay(alignment: .bottom) {
-                                if let resume {
-                                    DriveMeter(value: resume.seconds / resume.duration, tint: DriveStyle.accent)
-                                }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: viewed ? 12 : 8))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: file.displayName)
-                                .driveFont(15, relativeTo: .subheadline)
-                                .foregroundStyle(DriveStyle.ink).multilineTextAlignment(.leading)
-                                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).truncationMode(.middle)
-                                .fixedSize(horizontal: false, vertical: true)
-                            let duration = (file.duration ?? file.viewing?.duration).map(durationLabel)
-                            let parts = [detail, duration, viewed || typeSize.isAccessibilitySize ? size : nil]
-                                .compactMap { $0 }
-                            Text(verbatim: parts.joined(separator: " · "))
-                                .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
-                                .lineLimit(2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if !viewed && !typeSize.isAccessibilitySize, let size {
-                        Text(verbatim: size)
-                            .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
-                            .lineLimit(1).fixedSize()
-                    }
-                }
-                .padding(.leading, 6).padding(.vertical, viewed ? 8 : 5)
-                .frame(minHeight: viewed ? 80 : 53)
-                .contentShape(Rectangle())
-            }.buttonStyle(PressStyle())
-                .accessibilityHint(Text(LocalizedStringKey(resume == nil ? "Play" : "Continue playing")))
-            DriveListOptionsButton(item: .file(file), pausePlayback: pausePlayback) {
-                options = .file(file)
-            }
-        }
-    }
-
-    private func historyDate(_ file: PracticeRecording, section: History) -> Date {
-        switch section {
-        case .saved: file.date
-        case .viewed: file.viewing?.date ?? file.date
-        }
-    }
-}
-
 private struct DriveDatedFiles<Row: View>: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -1917,7 +1646,7 @@ struct DriveWorkspaceEmpty<Actions: View>: View {
     let artwork: String
     let artworkWidth: CGFloat
     let title: String
-    let message: String
+    let message: String?
     var messageWidth: CGFloat = 238
     @ViewBuilder let actions: () -> Actions
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -1932,9 +1661,11 @@ struct DriveWorkspaceEmpty<Actions: View>: View {
             }
             LocalizedText(title)
                 .driveFont(20, relativeTo: .headline, weight: .semibold).accessibilityAddTraits(.isHeader)
-            LocalizedText(message)
-                .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
-                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : messageWidth)
+            if let message {
+                LocalizedText(message)
+                    .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : messageWidth)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { actions() }.fixedSize(horizontal: true, vertical: false)
                 VStack(spacing: 8) { actions() }

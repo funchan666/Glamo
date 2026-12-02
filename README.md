@@ -2,9 +2,9 @@
 
 Ecloud is a local video library for iPhone. Import videos from Files or Photos, organize them in folders, and browse by name or date in grid or list view. Files supports selecting multiple videos.
 
-Open a file to play it. The player shares its queue and position with the in-app mini player. Recent shows watched files and resumes unfinished playback. Activity shows local import results and files produced by the editor.
+Open a file to play it. The player shares its queue and position with the in-app mini player. Activity shows local import and export results.
 
-The Files tab also has the original video URL field. Shared URLs and short codes open the existing online player through the guest session and viewing allowance. The former discovery catalog, makeup tools, and online downloads have been removed.
+Home opens directly to search, with recent searches and support for file names, shared URLs, and short codes. Shared URLs and codes open a result list through the guest session, with playback available from a selected video.
 
 Open `Glamo.xcodeproj` and select the shared `Glamo` scheme. The minimum deployment target is iOS 17. The Duo layout paths use the iOS 27.1 SDK. The app supports portrait and landscape.
 

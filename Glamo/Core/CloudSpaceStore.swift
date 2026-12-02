@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import OSLog
 
 enum CloudSpaceError: LocalizedError {
     case insufficientSpace, unavailable, copyNotCreated
@@ -15,6 +16,9 @@ enum CloudSpaceError: LocalizedError {
 
 @MainActor
 final class CloudSpaceStore: ObservableObject {
+    #if DEBUG
+    private static let diagnostics = Logger(subsystem: "com.glamo.video", category: "CloudSave")
+    #endif
     private static let gb: Int64 = 1_000_000_000
     private static let maximumGB = Int64.max / gb
     private static let defaultBaseGB = 5
@@ -43,6 +47,7 @@ final class CloudSpaceStore: ObservableObject {
     private var loading: (revision: UInt, task: Task<Void, Error>)?
     private var generation = UUID()
     private var saving: (id: UUID, task: Task<CloudDriveNode, Error>)?
+    private var pendingSaves = 0
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
@@ -57,6 +62,7 @@ final class CloudSpaceStore: ObservableObject {
     var usedBytes: Int64? { currentInventory?.totalBytes }
     var remainingBytes: Int64? { usedBytes.map { max(0, capacityBytes - $0) } }
     var canClaimReward: Bool { canClaimReward(grantedGB: rewardGB) }
+    var isSaving: Bool { pendingSaves > 0 }
 
     private func canClaimReward(grantedGB: Int) -> Bool {
         owner != nil && !plus && rewardGB > 0 && dailyRewards.count < dailyRewardLimit
@@ -231,6 +237,8 @@ final class CloudSpaceStore: ObservableObject {
     }
 
     func save(link: String, knownBytes: Int64?, isFolder: Bool, api: APIClient, owner: ServiceID) async throws -> CloudDriveNode {
+        pendingSaves += 1
+        defer { pendingSaves -= 1 }
         // Admission and the bind must not interleave with another local save.
         while let previous = saving {
             _ = await previous.task.result
@@ -240,18 +248,24 @@ final class CloudSpaceStore: ObservableObject {
         let task = Task<CloudDriveNode, Error> { @MainActor in
             defer { if self.saving?.id == ticket { self.saving = nil } }
             guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
-            if self.source !== api || self.usedBytes == nil {
-                try await self.refresh(api: api, owner: owner, force: self.currentInventory != nil)
-            }
+            #if DEBUG
+            let preflightStarted = ContinuousClock.now
+            #endif
+            let cachedBytes = self.source === api ? self.currentInventory?.cachedSizeForShare(link: link, isFolder: isFolder) : nil
+            async let readyInventory: Void = self.prepareSaveInventory(api: api, owner: owner)
             let bytes: Int64
             if let knownBytes, knownBytes > 0 {
                 bytes = knownBytes
-            } else if let cached = self.currentInventory?.cachedSizeForShare(link: link, isFolder: isFolder) {
-                bytes = cached
+            } else if let cachedBytes {
+                bytes = cachedBytes
             } else {
                 bytes = try await api.bytesToSave(link: link, knownBytes: knownBytes, isFolder: isFolder, owner: owner)
             }
+            try await readyInventory
             if self.currentInventory == nil { try await self.refresh(api: api, owner: owner) }
+            #if DEBUG
+            Self.diagnostics.debug("Checked inventory and size in \(String(describing: preflightStarted.duration(to: .now)), privacy: .public)")
+            #endif
             self.updateDay()
             guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
             guard let baseline = self.currentInventory, let used = baseline.totalBytes, bytes >= 0 else {
@@ -260,7 +274,14 @@ final class CloudSpaceStore: ObservableObject {
             let capacity = self.capacityBytes
             guard used <= capacity, bytes <= capacity - used else { throw CloudSpaceError.insufficientSpace }
             let revision = api.cloudDriveRevision
-            let node = try await api.bindCloudLink(link, parentID: 0, owner: owner)
+            let node: CloudDriveNode
+            do {
+                #if DEBUG
+                let bindStarted = ContinuousClock.now
+                defer { Self.diagnostics.debug("Bind finished in \(String(describing: bindStarted.duration(to: .now)), privacy: .public)") }
+                #endif
+                node = try await api.bindCloudLink(link, parentID: 0, owner: owner)
+            }
             guard baseline.nodes[node.id] == nil else { throw CloudSpaceError.copyNotCreated }
             guard node.id > 0, node.parentId == 0, node.externalLinks == link, node.isFolder == isFolder else {
                 throw GlamoError.invalidResponse
@@ -278,6 +299,12 @@ final class CloudSpaceStore: ObservableObject {
         }
         saving = (ticket, task)
         return try await task.value
+    }
+
+    private func prepareSaveInventory(api: APIClient, owner: ServiceID) async throws {
+        if source !== api || usedBytes == nil {
+            try await refresh(api: api, owner: owner, force: currentInventory != nil)
+        }
     }
 }
 
@@ -331,6 +358,7 @@ private struct CloudSpaceInventory {
     @MainActor
     static func load(api: APIClient, owner: ServiceID, resolving link: String?,
                      previous: Self?, reloadNodes: Bool) async throws -> Self {
+        var pageSize = 50
         func allPages(parentID: Int64?) async throws -> [CloudDriveNode] {
             var result: [CloudDriveNode] = []
             var seen = Set<Int64>()
@@ -338,7 +366,15 @@ private struct CloudSpaceInventory {
             var expected: Int?
             while true {
                 try Task.checkCancellation()
-                let response = try await api.cloudDrivePage(parentID: parentID, keyword: nil, page: page, owner: owner)
+                let response: CloudDrivePage
+                do {
+                    response = try await api.cloudDrivePage(parentID: parentID, keyword: nil, page: page,
+                                                            owner: owner, pageSize: pageSize)
+                } catch let error as CloudDriveServiceError where page == 1 && pageSize != CloudDrivePage.pageSize
+                    && (error.code == 400 || error.code == 422) {
+                    pageSize = CloudDrivePage.pageSize
+                    continue
+                }
                 guard response.total >= 0, expected == nil || response.total == expected else {
                     throw CloudSpaceError.unavailable
                 }

@@ -179,7 +179,7 @@ extension APIClient {
         while true {
             try Task.checkCancellation()
             guard session?.userId == owner else { throw GlamoError.unauthorized }
-            let result = try await collectionPage(link: link, page: page)
+            let result = try await collectionPage(link: link, page: page, pageSize: 100)
             for entry in result.list {
                 guard let child = entry.collection(), seen.insert(child.id).inserted else {
                     throw CloudSpaceError.unavailable
@@ -202,7 +202,7 @@ extension APIClient {
             if let total = result.total.flatMap({ Int($0.value) }) {
                 if seen.count == total { return size }
                 guard seen.count < total, !result.list.isEmpty else { throw CloudSpaceError.unavailable }
-            } else if result.list.count < 10 { return size }
+            } else if result.list.isEmpty { return size }
             page += 1
         }
     }

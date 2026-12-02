@@ -258,10 +258,10 @@ final class APIClient: ObservableObject {
         }, uniquingKeysWith: { first, _ in first })
         return links.compactMap { byID[$0] }
     }
-    func collectionPage(link: String, page: Int) async throws -> LandingResourcePage {
+    func collectionPage(link: String, page: Int, pageSize: Int = 10) async throws -> LandingResourcePage {
         guard let owner = session?.userId else { throw GlamoError.unauthorized }
         return try await perform("/app-api/flow/land-page/list_by_links_page", query: [
-            "externalLinks": link, "pageNo": String(page), "pageSize": "10", "packageName": configuration.servicePackageName
+            "externalLinks": link, "pageNo": String(page), "pageSize": String(pageSize), "packageName": configuration.servicePackageName
         ], scope: .drive(owner))
     }
     func resolveSavedVideo(_ clip: LessonClip) async throws -> LessonClip {
@@ -310,8 +310,9 @@ final class APIClient: ObservableObject {
 
     private static let cloudResourcePath = "/app-api/ecloud/resource"
 
-    func cloudDrivePage(parentID: Int64?, keyword: String?, page: Int, owner: ServiceID) async throws -> CloudDrivePage {
-        var query = ["pageNo": String(page), "pageSize": String(CloudDrivePage.pageSize),
+    func cloudDrivePage(parentID: Int64?, keyword: String?, page: Int, owner: ServiceID,
+                        pageSize: Int = CloudDrivePage.pageSize) async throws -> CloudDrivePage {
+        var query = ["pageNo": String(page), "pageSize": String(pageSize),
                      "packageName": configuration.servicePackageName]
         if let parentID { query["parentId"] = String(parentID) }
         if let keyword = keyword?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank {

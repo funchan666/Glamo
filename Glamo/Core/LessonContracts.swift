@@ -201,7 +201,12 @@ struct AdConfiguration: Decodable {
         adType = try values.decode(Int.self, forKey: .adType)
         advertiser = try values.decodeIfPresent(String.self, forKey: .advertiser)
         config = try values.decode(AdUnitConfiguration.self, forKey: .config)
-        displayInterval = try values.decodeMediaNumber(forKey: .displayInterval)
+        if adType == 3 {
+            // An invalid interstitial interval must not discard the rest of getV2.
+            displayInterval = try? values.decodeMediaNumber(forKey: .displayInterval)
+        } else {
+            displayInterval = try values.decodeMediaNumber(forKey: .displayInterval)
+        }
     }
 }
 
@@ -266,7 +271,12 @@ enum GoogleDemoAds {
         return GoogleAdPlacement(appID: appID, unitID: unitID, isOfficialDemo: true)
     }
     static func unit(for type: Int) -> String? {
-        switch type { case 1: appOpenUnit; case 5: rewardedUnit; default: nil }
+        switch type {
+        case 1: appOpenUnit
+        case 3: interstitialUnit
+        case 5: rewardedUnit
+        default: nil
+        }
     }
 }
 private extension ReleaseConfiguration {
@@ -292,6 +302,13 @@ private extension ReleaseConfiguration {
 extension ReleaseConfiguration {
     var appOpenInterval: Double? {
         adList?.first { $0.adType == 1 && $0.advertiser?.lowercased() == "google" }?.displayInterval
+    }
+
+    var interstitialInterval: Double? {
+        let matches = (adList ?? []).filter { $0.adType == 3 && $0.advertiser?.lowercased() == "google" }
+        guard matches.count == 1, let interval = matches.first?.displayInterval,
+              interval >= 0, (interval * 60).isFinite else { return nil }
+        return interval
     }
 }
 

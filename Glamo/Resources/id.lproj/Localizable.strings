@@ -701,6 +701,8 @@
 "No results" = "Tidak ada hasil";
 "Try a different search." = "Coba pencarian lain.";
 "Couldn’t load files" = "Tidak dapat memuat file";
+"Couldn’t load cloud files" = "Tidak dapat memuat file cloud";
+"You can still browse files on this device." = "Anda masih bisa melihat file di perangkat ini.";
 "No transfers yet" = "Belum ada transfer";
 
 // Player queue and file feedback.

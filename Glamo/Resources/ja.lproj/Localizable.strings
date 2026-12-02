@@ -701,6 +701,8 @@
 "No results" = "検索結果がありません";
 "Try a different search." = "別のキーワードで検索してください。";
 "Couldn’t load files" = "ファイルを読み込めませんでした";
+"Couldn’t load cloud files" = "クラウドのファイルを読み込めませんでした";
+"You can still browse files on this device." = "この端末に保存されたファイルは引き続き閲覧できます。";
 "No transfers yet" = "転送履歴はありません";
 
 // Player queue and file feedback.

@@ -49,6 +49,7 @@ struct SharedCloudSaveButton: View {
     @State private var showSpace = false
     private struct SaveKey: Hashable { let owner: String; let link: String }
     private static var active = Set<SaveKey>()
+    static var hasActiveSave: Bool { !active.isEmpty }
     private struct Lookup: Equatable {
         let key: SaveKey
         let revision: UInt
@@ -105,17 +106,25 @@ struct SharedCloudSaveButton: View {
         failure = nil
         ads.preloadInterstitial(commerce: commerce)
         Task { @MainActor in
+            var didComplete = false
             defer {
                 Self.active.remove(key)
                 if request == token { request = nil }
+                if didComplete {
+                    Task { @MainActor in
+                        guard phase == .active, api.session?.userId.value == owner,
+                              !Self.hasActiveSave, !space.isSaving else { return }
+                        ads.presentInterstitialIfReady(commerce: commerce)
+                    }
+                }
             }
             do {
                 let node = try await space.save(link: link, knownBytes: byteCount, isFolder: isFolder,
                                                 api: api, owner: ServiceID(owner))
                 guard request == token, api.session?.userId.value == owner else { return }
                 savedSnapshot = currentLookup
-                if phase == .active { ads.presentInterstitialIfReady(commerce: commerce) }
                 didSave(node)
+                didComplete = true
             } catch is CancellationError { }
             catch CloudSpaceError.insufficientSpace {
                 if request == token, api.session?.userId.value == owner { showSpace = true }
@@ -892,6 +901,7 @@ private struct SharedDriveList: View {
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var ads: RewardedAds
     @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var space: CloudSpaceStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var opened: DriveCollection?
     @State private var savedFolder: CloudDriveNode?
@@ -919,11 +929,21 @@ private struct SharedDriveList: View {
             if hasCard { rows.driveGlassCard() }
             else { rows }
         }
+        .task(id: space.owner) {
+            let visitor = ServiceID(owner)
+            guard space.owner == visitor, collections.contains(where: { $0.externalLinks != nil }) else { return }
+            try? await space.refresh(api: api, owner: visitor)
+        }
         .fullScreenCover(item: $opened) {
             DriveCollectionBrowser(initial: $0).environment(\.sharedPreviewOwner, owner)
         }
         .fullScreenCover(item: $savedFolder) { folder in
             CloudFolderPage(node: folder, owner: ServiceID(owner))
+        }
+        .task {
+            if scenePhase == .active, api.session?.userId.value == owner {
+                ads.preloadInterstitial(commerce: commerce)
+            }
         }
         .fullScreenCover(item: $preview, onDismiss: { returnedToFolder() }) { request in
             CloudResourcePreview(item: request.item, owner: request.owner, owned: request.owned,
@@ -947,7 +967,8 @@ private struct SharedDriveList: View {
 
     private func returnedToFolder() {
         defer { playedFolderVideo = false }
-        guard playedFolderVideo, api.session?.userId.value == owner, scenePhase == .active else { return }
+        guard playedFolderVideo, parent != nil, api.session?.userId.value == owner, scenePhase == .active,
+              !SharedCloudSaveButton.hasActiveSave, !space.isSaving else { return }
         ads.presentInterstitialIfReady(commerce: commerce)
     }
 

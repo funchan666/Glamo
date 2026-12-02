@@ -701,6 +701,8 @@
 "No results" = "Sin resultados";
 "Try a different search." = "Prueba con otra búsqueda.";
 "Couldn’t load files" = "No se pudieron cargar los archivos";
+"Couldn’t load cloud files" = "No se pudieron cargar los archivos de la nube";
+"You can still browse files on this device." = "Aún puedes consultar los archivos de este dispositivo.";
 "No transfers yet" = "Aún no hay transferencias";
 
 // Player queue and file feedback.

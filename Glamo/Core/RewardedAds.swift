@@ -39,11 +39,11 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var spaceAd: RewardedAd?
     private var spaceCompletion: CheckedContinuation<Int, Error>?
     private var spaceResult: Result<Int, Error>?
-    private var preparedInterstitial: (ad: InterstitialAd, owner: String, expires: ContinuousClock.Instant)?
+    private var preparedInterstitial: (ad: InterstitialAd, owner: String, unitID: String, expires: ContinuousClock.Instant)?
     private var interstitialPreload: Task<Void, Never>?
     private var presentingInterstitial: InterstitialAd?
+    private var interstitialPresentationHistoryKey: String?
     private var refillInterstitial: (() -> Void)?
-    private let interstitialHistoryKey = "glamo.interstitial.last-presentation.demo"
     private var unavailableReward: (() -> Void)?
     private var rewardGranted = false
     private var rewardAttempt: UUID?
@@ -201,11 +201,21 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         completion?.resume(with: result)
     }
 
+    private func interstitialConfiguration(commerce: CommerceStore)
+        -> (placement: GoogleAdPlacement, interval: Double, owner: String)? {
+        guard let owner = commerce.api.session?.userId.value, commerce.hasVerifiedRightsForCurrentAccount,
+              !commerce.premium, canRequestAds,
+              let placement = GoogleAdPlacement.resolve(for: 3, packagedAppID: packagedAppID, release: commerce.release),
+              let interval = commerce.release?.interstitialInterval ?? (placement.isOfficialDemo ? 2 : nil) else { return nil }
+        return (placement, interval, owner)
+    }
+
     func preloadInterstitial(commerce: CommerceStore) {
-        guard let placement = GoogleDemoAds.placement(unitID: GoogleDemoAds.interstitialUnit, packagedAppID: packagedAppID),
-              let owner = commerce.api.session?.userId.value, commerce.hasVerifiedRightsForCurrentAccount,
-              !commerce.premium, canRequestAds, !isPresenting, interstitialPreload == nil else { return }
+        guard !isPresenting, interstitialPreload == nil,
+              let configuration = interstitialConfiguration(commerce: commerce) else { return }
+        let (placement, _, owner) = configuration
         if let preparedInterstitial, preparedInterstitial.owner == owner,
+           preparedInterstitial.unitID == placement.unitID,
            preparedInterstitial.expires > .now { return }
         preparedInterstitial = nil
         startSDKIfNeeded()
@@ -214,20 +224,24 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             defer { if !Task.isCancelled { self.interstitialPreload = nil } }
             let expires = ContinuousClock.now.advanced(by: .seconds(60 * 60))
             guard let ad = try? await InterstitialAd.load(with: placement.unitID, request: Request()),
-                  !Task.isCancelled, self.canRequestAds, commerce.api.session?.userId.value == owner,
-                  commerce.hasVerifiedRightsForCurrentAccount, !commerce.premium else { return }
-            self.preparedInterstitial = (ad, owner, expires)
+                  !Task.isCancelled,
+                  let current = self.interstitialConfiguration(commerce: commerce),
+                  current.owner == owner, current.placement.unitID == placement.unitID else { return }
+            self.preparedInterstitial = (ad, owner, placement.unitID, expires)
         }
     }
 
     func presentInterstitialIfReady(commerce: CommerceStore) {
-        guard let owner = commerce.api.session?.userId.value, commerce.hasVerifiedRightsForCurrentAccount,
-              !commerce.premium, !commerce.busy, !commerce.preparingPurchase,
+        guard !commerce.busy, !commerce.preparingPurchase,
               UIApplication.shared.applicationState == .active,
-              canRequestAds, !busy, !isPreparingAppOpen, !isPresenting,
-              AppOpenTiming.isDue(intervalMinutes: 2,
-                                  lastShown: UserDefaults.standard.object(forKey: interstitialHistoryKey) as? Date) else { return }
-        guard let inventory = preparedInterstitial, inventory.owner == owner, inventory.expires > .now else {
+              !busy, !isPreparingAppOpen, !isPresenting, !isPresentingPrivacyForm,
+              let configuration = interstitialConfiguration(commerce: commerce) else { return }
+        let (placement, interval, owner) = configuration
+        let historyKey = "glamo.interstitial.last-presentation.\(placement.isOfficialDemo ? "demo" : "production")"
+        guard AppOpenTiming.isDue(intervalMinutes: interval,
+                                  lastShown: UserDefaults.standard.object(forKey: historyKey) as? Date) else { return }
+        guard let inventory = preparedInterstitial, inventory.owner == owner,
+              inventory.unitID == placement.unitID, inventory.expires > .now else {
             preloadInterstitial(commerce: commerce)
             return
         }
@@ -235,6 +249,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         do { try inventory.ad.canPresent(from: nil) }
         catch { preloadInterstitial(commerce: commerce); return }
         presentingInterstitial = inventory.ad
+        interstitialPresentationHistoryKey = historyKey
         refillInterstitial = { [weak self] in self?.preloadInterstitial(commerce: commerce) }
         inventory.ad.fullScreenContentDelegate = self
         isPresenting = true
@@ -249,6 +264,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
 
     private func finishInterstitial() {
         presentingInterstitial = nil
+        interstitialPresentationHistoryKey = nil
         isPresenting = false
         let refill = refillInterstitial
         refillInterstitial = nil
@@ -530,8 +546,9 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 
     func adWillPresentFullScreenContent(_ ad: FullScreenPresentingAd) {
-        guard let current = presentingInterstitial, ad === current else { return }
-        UserDefaults.standard.set(Date(), forKey: interstitialHistoryKey)
+        guard let current = presentingInterstitial, ad === current,
+              let historyKey = interstitialPresentationHistoryKey else { return }
+        UserDefaults.standard.set(Date(), forKey: historyKey)
     }
 
     func privacyOptions() async {

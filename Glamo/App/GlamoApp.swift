@@ -183,12 +183,12 @@ struct GlamoStartupView: View {
 }
 
 enum GlamoTab: Int, CaseIterable, Hashable {
-    case recent, files, profile
+    case home, files, profile
 
     var name: String {
         switch self {
         case .files: "Files"
-        case .recent: "Home"
+        case .home: "Home"
         case .profile: "Profile"
         }
     }
@@ -196,7 +196,7 @@ enum GlamoTab: Int, CaseIterable, Hashable {
     var symbol: GlamoGlyph {
         switch self {
         case .files: .tabFiles
-        case .recent: .tabHome
+        case .home: .tabHome
         case .profile: .tabProfile
         }
     }
@@ -205,11 +205,9 @@ enum GlamoTab: Int, CaseIterable, Hashable {
 
 struct GlamoRootView: View {
     private enum Destination: Hashable {
-        case search
         case activity
         case sharedFiles
         case incomingLink(String)
-        case history(DriveRecentView.History)
     }
 
     private struct VisitorShare: Hashable {
@@ -223,7 +221,7 @@ struct GlamoRootView: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
-    @SceneStorage("drive.mainTab") private var tab: GlamoTab = .recent
+    @SceneStorage("drive.mainTab") private var tab: GlamoTab = .home
     @StateObject private var player = DrivePlaybackSession()
     @State private var destinations: [Destination] = []
     @State private var handledVisitorShares = Set<VisitorShare>()
@@ -240,16 +238,17 @@ struct GlamoRootView: View {
             let paneHeight = container.size.height - pane.top - pane.bottom
             let dockedMovie = player.expanded ? nil : library.movies.first { $0.id == player.currentID }
             let isMainPage = destinations.isEmpty && (tab != .files || !folderOpen)
-            let hidesMiniPlayer = destinations.last == .search && searching
+            let editingSearch = isMainPage && tab == .home && searching
+            let showsDock = isMainPage && !editingSearch
             let showsVideoWindow = usesFilesVideoWindow && tab == .files && destinations.isEmpty
                 && paneWidth >= 320 && paneHeight >= 500 && !typeSize.isAccessibilitySize
                 && !driveHasReservedRegion(container)
             let footer = VStack(spacing: 5) {
-                if let movie = dockedMovie, !hidesMiniPlayer {
+                if let movie = dockedMovie, !editingSearch {
                     playbackFooter(movie, showsVideoWindow: showsVideoWindow)
                         .pageHorizontalMargins()
                 }
-                if isMainPage {
+                if showsDock {
                     GlamoTabDock(selection: $tab, compact: paneHeight < 420)
                         .padding(.horizontal, DriveStyle.pageInset)
                 }
@@ -266,13 +265,13 @@ struct GlamoRootView: View {
                         }
                         .toolbar(.hidden, for: .navigationBar)
                 }
-                .environment(\.driveBottomOverlayInset, isMainPage ? dockOverlayHeight : 0)
-                if !isMainPage, dockedMovie != nil, !hidesMiniPlayer {
+                .environment(\.driveBottomOverlayInset, showsDock ? dockOverlayHeight : 0)
+                if !isMainPage, dockedMovie != nil {
                     footer
                 }
             }
             .overlay(alignment: .bottom) {
-                if isMainPage {
+                if showsDock {
                     // Content can pass behind the floating dock; only its end padding
                     // clears the measured footer, including the optional mini player.
                     footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
@@ -336,12 +335,14 @@ struct GlamoRootView: View {
 
     private var tabs: some View {
         TabView(selection: $tab) {
-            recentPage()
+            DriveBrowser(surface: .search, isSearching: $searching, play: open, pausePlayback: player.pause,
+                         showActivity: { openActivity(.imports) }, isActive: tab == .home && destinations.isEmpty)
                 .toolbar(.hidden, for: .tabBar)
-                .tabItem { tabLabel(.recent) }.tag(GlamoTab.recent)
+                .tabItem { tabLabel(.home) }.tag(GlamoTab.home)
             DriveBrowser(surface: .files(search: openFileSearch, profile: { tab = .profile }),
                          isSearching: .constant(false), play: openFile, pausePlayback: player.pause,
-                         showActivity: { openActivity(.imports) }, folderVisibility: { folderOpen = $0 },
+                         showActivity: { openActivity(.imports) }, isActive: tab == .files && destinations.isEmpty,
+                         folderVisibility: { folderOpen = $0 },
                          usesVideoWindow: usesFilesVideoWindow, playVideos: playFilesVideos)
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.files) }.tag(GlamoTab.files)
@@ -359,25 +360,13 @@ struct GlamoRootView: View {
     @ViewBuilder
     private func destinationView(_ destination: Destination) -> some View {
         switch destination {
-        case .search:
-            DriveBrowser(surface: .search(close: closeDestination), isSearching: $searching,
-                         play: open, pausePlayback: player.pause, showActivity: { openActivity(.imports) })
         case .activity:
             DriveActivityView(filter: $activityFilter, play: open, browse: openFiles, back: closeDestination)
         case .sharedFiles:
             DriveSharedFilesView(play: open, pausePlayback: player.pause, browse: openFiles, back: closeDestination)
         case .incomingLink(let link):
             IncomingSharedResourceView(link: link, back: closeDestination)
-        case .history(let history):
-            recentPage(history)
         }
-    }
-
-    private func recentPage(_ history: DriveRecentView.History? = nil) -> some View {
-        DriveRecentView(history: history, play: open, pausePlayback: player.pause, browse: openFiles,
-                        search: openFileSearch, showActivity: { openActivity(.all) },
-                        showProfile: { tab = .profile }, showHistory: { destinations.append(.history($0)) },
-                        back: closeDestination)
     }
 
     private func dockClearance(in container: GeometryProxy, pane: EdgeInsets, includesPlayer: Bool) -> CGFloat {
@@ -430,7 +419,7 @@ struct GlamoRootView: View {
     }
 
     private func openFileSearch() {
-        if destinations.last != .search { destinations.append(.search) }
+        tab = .home
     }
 
     private func openIncomingLink(_ link: String) {
@@ -578,6 +567,7 @@ private struct GlamoTabDock: View {
 
 // A network recovery surface, not a second login or consent gate.
 struct ConnectionPanel: View {
+    var forCloudDrive = false
     @EnvironmentObject private var api: APIClient
     @State private var error: String?
     @State private var connecting = false
@@ -586,12 +576,16 @@ struct ConnectionPanel: View {
     var body: some View {
         VStack(spacing: 16) {
             if let error {
-                MessagePanel(title: "Couldn’t connect to Ecloud", message: error)
-                ActionButton(title: "Try again", busy: connecting) { attempt += 1 }
+                if forCloudDrive {
+                    CloudFilesUnavailable(showsDeviceFiles: true) { attempt += 1 }
+                } else {
+                    MessagePanel(title: "Couldn’t connect to Ecloud", message: error)
+                    ActionButton(title: "Try again", busy: connecting) { attempt += 1 }
+                }
             } else {
                 AccountLoadingIndicator(title: "Connecting to Ecloud…")
             }
-            PolicyLinks()
+            if !forCloudDrive { PolicyLinks() }
         }
         .frame(maxWidth: 440).frame(maxWidth: .infinity)
         .task(id: attempt) {

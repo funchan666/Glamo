@@ -701,6 +701,8 @@
 "No results" = "No results";
 "Try a different search." = "Try a different search.";
 "Couldn’t load files" = "Couldn’t load files";
+"Couldn’t load cloud files" = "Couldn’t load cloud files";
+"You can still browse files on this device." = "You can still browse files on this device.";
 "No transfers yet" = "No transfers yet";
 
 // Player queue and file feedback.
