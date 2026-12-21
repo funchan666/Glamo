@@ -312,11 +312,10 @@ struct CloudDriveListing: View {
         } else if parentID == 0 {
             DriveWorkspaceEmpty(artwork: "DriveCloudArtwork", artworkWidth: 176,
                                 title: "No files yet", message: "Upload files or save them from a shared link.") {
-                if let emptyAction {
-                    Button(action: emptyAction) { LocalizedText("Upload to Ecloud") }
-                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
-                        .accessibilityIdentifier("drive.upload")
-                }
+                Button { emptyAction?() } label: { LocalizedText("Upload to Ecloud") }
+                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                    .disabled(emptyAction == nil)
+                    .accessibilityIdentifier("drive.upload")
             }
             .padding(.top, 36)
         } else {

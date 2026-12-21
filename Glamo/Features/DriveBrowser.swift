@@ -5,7 +5,7 @@ import UIKit
 import AVFoundation
 
 struct DriveBrowser: View {
-    private enum ImportSource { case files, photos, newFolder, upload }
+    private enum ImportSource { case files, photos, newFolder, upload(ServiceID?) }
     enum Surface {
         case files(search: () -> Void, profile: () -> Void)
         case search(focusRequest: Binding<Bool>, browse: () -> Void)
@@ -124,8 +124,7 @@ struct DriveBrowser: View {
             if focused { showingMatches = true }
         }
         .onChange(of: incomingShareID) { _, _ in
-            searchFocused = false
-            showingMatches = false
+            leaveSearch()
             showingSearchGuide = false
             confirmingClearSearches = false
             refocusAfterResults = false
@@ -146,7 +145,9 @@ struct DriveBrowser: View {
             folderVisibility(id != nil)
         }
         .onDisappear { isSearching = false }
-        .modifier(DriveImportPresenter(picker: $picker, folderID: folder?.id, isActive: isActive))
+        .modifier(DriveImportPresenter(picker: $picker, folderID: folder?.id, isActive: isActive) {
+            if addingInCloud { showsCloudFiles = false }
+        })
         .driveDialog(isPresented: $choosingImportSource, onDismiss: presentImportPicker) { importSources }
         .driveDialog(isPresented: $showNewFolder) {
             DriveNameSheet(title: "New folder", startingName: "") { name in
@@ -161,7 +162,10 @@ struct DriveBrowser: View {
             if refocusAfterResults, isActive { searchFocused = true }
         }) { request in
             VideoSearchResultsView(search: request.query, returnToSearch: { clear in
-                if clear { query = "" }
+                if clear {
+                    query = ""
+                    linkDraft = ""
+                }
                 refocusAfterResults = true
             }) { query, clip in
                 library.record(link: query, title: clip.title)
@@ -572,7 +576,7 @@ struct DriveBrowser: View {
                 Divider().overlay(DriveStyle.separator)
                 if addingInCloud {
                     LocalizedText("Cloud drive").driveFont(14, relativeTo: .subheadline)
-                    importSourceButton(.upload, title: "Upload to Ecloud", detail: "Choose files to upload to your cloud drive.",
+                    importSourceButton(.upload(api.session?.userId), title: "Upload to Ecloud", detail: "Choose files to upload to your cloud drive.",
                                        glyph: .driveActivity, tint: GlamoStyle.paper)
                         .disabled(api.session == nil)
                 }
@@ -630,14 +634,12 @@ struct DriveBrowser: View {
         importSource = nil
         guard isActive, canAddFiles else { return }
         switch source {
-        case .upload:
-            guard let owner = api.session?.userId else { return }
+        case .upload(let owner):
+            guard let owner, owner == api.session?.userId else { return }
             picker.openFiles(uploadTo: owner)
         case .files:
-            if addingInCloud { showsCloudFiles = false }
             picker.openFiles()
         case .photos:
-            if addingInCloud { showsCloudFiles = false }
             picker.openPhotos()
         case .newFolder:
             if addingInCloud { creatingCloudFolder = true } else { showNewFolder = true }
@@ -1054,7 +1056,7 @@ private struct DriveImportPresenter: ViewModifier {
     @Binding var picker: DriveMediaPicker
     let folderID: UUID?
     let isActive: Bool
-    var didPickLocalFiles: (() -> Void)? = nil
+    let didPickLocalMedia: () -> Void
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.pauseLocalPlayback) private var pausePlayback
@@ -1074,7 +1076,7 @@ private struct DriveImportPresenter: ViewModifier {
                         guard api.session?.userId == owner else { return }
                         uploadingFiles = UploadSelection(files: urls, owner: owner)
                     } else {
-                        didPickLocalFiles?()
+                        didPickLocalMedia()
                         Task { await library.importFiles(urls, into: folderID) }
                     }
                 case .failure(let failure): showImportError(failure)
@@ -1086,6 +1088,7 @@ private struct DriveImportPresenter: ViewModifier {
             .onChange(of: selectedPhoto) { _, selected in
                 guard let selected else { return }
                 selectedPhoto = nil
+                didPickLocalMedia()
                 importPhoto(selected)
             }
             .onChange(of: library.importingVideo) { _, importing in
@@ -1208,27 +1211,36 @@ private struct HomeHistory: View {
     }
 
     private var savedFilesPrompt: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 14) {
-                LocalizedText("Save files here from a shared link.")
-                    .driveFont(16, relativeTo: .body, weight: .medium)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(action: search) {
+        Button(action: search) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
+                    LocalizedText("Save files here from a shared link.")
+                        .driveFont(16, relativeTo: .body, weight: .medium)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 7) {
                         Glyph(symbol: .search, size: 15, tint: GlamoStyle.onAccent)
                         LocalizedText("Search")
+                            .driveFont(17, relativeTo: .body, weight: .semibold)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 44)
+                    .foregroundStyle(GlamoStyle.onAccent)
+                    .glamoGlass(in: Capsule(), tint: DriveStyle.link, prominent: true)
                 }
-                .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
-                .keyboardInputRegion("drive-search-input")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !typeSize.isAccessibilitySize {
+                    DriveEmptyIllustration("DriveSharedArtwork", size: typeSize >= .xxLarge ? 80 : 112)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !typeSize.isAccessibilitySize {
-                DriveEmptyIllustration("DriveSharedArtwork", size: typeSize >= .xxLarge ? 80 : 112)
-            }
+            .multilineTextAlignment(.leading)
+            .padding(20)
+            .driveGlassCard()
+            .contentShape(Rectangle())
         }
-        .padding(20)
-        .driveGlassCard()
+        .buttonStyle(PressStyle())
+        .keyboardInputRegion("drive-search-input")
+        .accessibilityLabel("Search")
+        .accessibilityHint("Save files here from a shared link.")
     }
 }
 
@@ -1709,9 +1721,9 @@ struct DriveActivityView: View {
         }
         .driveScreenBackground()
         .modifier(DriveImportPresenter(picker: $picker, folderID: hasFailures ? batch?.folderID : nil,
-                                       isActive: !choosingExportVideo, didPickLocalFiles: {
+                                       isActive: !choosingExportVideo) {
             if filter == .failed { filter = .imports }
-        }))
+        })
         .fullScreenCover(isPresented: $choosingExportVideo) {
             EditorSheet(exportOnly: true)
         }
