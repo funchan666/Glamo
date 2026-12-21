@@ -333,6 +333,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     func atContentBreak(_ trigger: InterstitialTrigger, commerce: CommerceStore, owner: String?,
                         then proceed: @escaping () -> Void = {}) {
         guard commerce.api.session?.userId.value == owner, presentingInterstitial == nil else { return }
+        cancelForegroundOpportunity()
         var presenting = false
         defer { if !presenting { proceed() } }
         let event = trigger.rawValue
@@ -380,6 +381,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
 
     func cancelPendingNavigation() {
         afterInterstitial = nil
+        cancelForegroundOpportunity()
+    }
+
+    func cancelForegroundOpportunity() {
+        guard startupFinished, isPreparingAppOpen else { return }
+        finishAppOpen(reason: "content-interaction")
     }
 
     private func discardInterstitialInventory() {
@@ -561,7 +568,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     func didEnterBackground() {
         // An ad or SDK consent browser returning to the app must not recursively trigger an ad.
         returnedFromBackground = !isPresenting && !busy && !isPresentingPrivacyForm
-        if isPreparingAppOpen { finishAppOpen(reason: "background", preservePreparation: true) }
+        if isPreparingAppOpen { finishAppOpen(reason: "background") }
     }
 
     func didBecomeActive(commerce: CommerceStore, accountAccess: AccountAccessFlow) {
@@ -581,6 +588,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private func requestAppOpen(commerce: CommerceStore, accountAccess: AccountAccessFlow, coldStart: Bool) {
         guard appOpenAttempt == nil, !busy, !isPresenting, !isPresentingPrivacyForm,
               !commerce.busy, !commerce.preparingPurchase, !accountAccess.isBusy else {
+            appOpenLog.info("App-open skipped, coldStart=\(coldStart), reason=presentation-busy")
             if coldStart { startupFinished = true }
             return
         }
@@ -675,18 +683,19 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         appOpenDeadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             guard let self, self.appOpenAttempt == attempt, !self.isPresenting else { return }
-            self.finishAppOpen(attempt: attempt, reason: "deadline", preservePreparation: true)
+            self.finishAppOpen(attempt: attempt, reason: "deadline")
         }
     }
 
-    private func finishAppOpen(attempt: UUID? = nil, reason: String = "finished", preservePreparation: Bool = false) {
+    private func finishAppOpen(attempt: UUID? = nil, reason: String = "finished") {
         if let attempt, attempt != appOpenAttempt { return }
         appOpenLog.info("App-open ended; reason=\(reason, privacy: .public), stage=\(self.appOpenStage, privacy: .public)")
         appOpenStage = "idle"
         appOpenAttempt = nil
         appOpenDeadline?.cancel()
         appOpenDeadline = nil
-        if !preservePreparation { appOpenTask?.cancel() }
+        // The consent, account refresh and inventory tasks have independent lifetimes.
+        appOpenTask?.cancel()
         appOpenTask = nil
         appOpenAd = nil
         pendingAppOpenImpression = nil
