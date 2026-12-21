@@ -723,6 +723,8 @@
 "Preview unsaved shared photos and videos" = "معاينة الصور والفيديوهات المشتركة قبل حفظها";
 
 // Cloud transfers.
+"Upload from Photos" = "الرفع من تطبيق الصور";
+"Upload from Files" = "الرفع من تطبيق الملفات";
 "Upload to Ecloud" = "الرفع إلى Ecloud";
 "Uploading to Ecloud…" = "جارٍ الرفع إلى Ecloud…";
 "Uploaded to Ecloud" = "تم الرفع إلى Ecloud";

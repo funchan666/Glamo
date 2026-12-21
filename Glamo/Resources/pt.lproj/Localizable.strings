@@ -723,6 +723,8 @@
 "Preview unsaved shared photos and videos" = "Prévia de fotos e vídeos compartilhados sem salvar";
 
 // Cloud transfers.
+"Upload from Photos" = "Enviar de Fotos";
+"Upload from Files" = "Enviar de Arquivos";
 "Upload to Ecloud" = "Enviar ao Ecloud";
 "Uploading to Ecloud…" = "Enviando ao Ecloud…";
 "Uploaded to Ecloud" = "Enviado ao Ecloud";

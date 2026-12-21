@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import QuickLook
+import PhotosUI
 
 struct CloudFileDownloadView: View {
     let node: CloudDriveNode
@@ -276,13 +277,103 @@ private struct CloudDocumentExporter: UIViewControllerRepresentable {
 }
 
 struct UploadSelection: Identifiable {
+    enum Source {
+        case files([URL])
+        case photos([PhotosPickerItem])
+    }
+
     let id = UUID()
-    let files: [URL]
+    let source: Source
     let owner: ServiceID
 }
 
 struct CloudUploadPanel: View {
     let selection: UploadSelection
+
+    var body: some View {
+        switch selection.source {
+        case .files(let files):
+            CloudUploadForm(files: files, owner: selection.owner)
+        case .photos(let videos):
+            CloudVideoPreparation(videos: videos, owner: selection.owner)
+        }
+    }
+}
+
+// ImportedMovie creates a private temporary directory for each Photos transfer.
+// Retain these copies through confirmation and retries, never delete Files URLs.
+private final class StagedUploadVideo {
+    let url: URL
+
+    init(_ movie: ImportedMovie) { url = movie.url }
+
+    deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+}
+
+private struct CloudVideoPreparation: View {
+    let videos: [PhotosPickerItem]
+    let owner: ServiceID
+    @EnvironmentObject private var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var staged: [StagedUploadVideo] = []
+    @State private var failure: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        if staged.count == videos.count {
+            CloudUploadForm(files: staged.map(\.url), owner: owner)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                SheetHeading(title: "Upload to Ecloud", inset: false) { dismiss() }
+                if let failure {
+                    ErrorNote(message: failure)
+                    ActionButton(title: "Try again") {
+                        self.failure = nil
+                        attempt += 1
+                    }
+                } else {
+                    VStack(spacing: 8) {
+                        AccountLoadingIndicator(title: "Loading videos…")
+                        Text(verbatim: "\(staged.count) / \(videos.count)")
+                            .font(.glam(.footnote)).monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                ActionButton(title: "Cancel", primary: false) { dismiss() }
+            }
+            .padding(20).foregroundStyle(DriveStyle.ink)
+            .task(id: attempt) { await prepare() }
+            .onChange(of: api.session?.userId) { _, current in
+                if current != owner { dismiss() }
+            }
+        }
+    }
+
+    @MainActor private func prepare() async {
+        guard failure == nil else { return }
+        do {
+            for item in videos.dropFirst(staged.count) {
+                try Task.checkCancellation()
+                guard api.session?.userId == owner else { dismiss(); return }
+                guard let movie = try await item.loadTransferable(type: ImportedMovie.self) else {
+                    failure = "Couldn’t load videos"
+                    return
+                }
+                let copy = StagedUploadVideo(movie)
+                try Task.checkCancellation()
+                guard api.session?.userId == owner else { dismiss(); return }
+                staged.append(copy)
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            failure = DeviceSpaceFailure.description(for: error)
+        }
+    }
+}
+
+private struct CloudUploadForm: View {
+    let files: [URL]
+    let owner: ServiceID
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var capacity: CloudSpaceStore
@@ -296,7 +387,7 @@ struct CloudUploadPanel: View {
     @State private var insufficient = false
     @State private var uncertain = false
 
-    private var finished: Bool { current == selection.files.count }
+    private var finished: Bool { current == files.count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -306,18 +397,18 @@ struct CloudUploadPanel: View {
             }
             if !finished {
                 if operation == nil && !uncertain {
-                    ForEach(current..<selection.files.count, id: \.self) { index in
-                        Text(verbatim: selection.files[index].lastPathComponent)
+                    ForEach(current..<files.count, id: \.self) { index in
+                        Text(verbatim: files[index].lastPathComponent)
                             .font(.glam(.subheadline)).lineLimit(2).truncationMode(.middle)
                     }
                 } else {
-                    Text(verbatim: selection.files[current].lastPathComponent).font(.glam(.headline))
+                    Text(verbatim: files[current].lastPathComponent).font(.glam(.headline))
                         .lineLimit(3).truncationMode(.middle)
                 }
             }
-            ProgressView(value: (Double(current) + progress) / Double(selection.files.count))
+            ProgressView(value: (Double(current) + progress) / Double(files.count))
                 .tint(DriveStyle.link)
-            Text(verbatim: "\(current) / \(selection.files.count)").font(.glam(.footnote)).monospacedDigit()
+            Text(verbatim: "\(current) / \(files.count)").font(.glam(.footnote)).monospacedDigit()
             if let error { ErrorNote(message: error) }
             if finished || uncertain {
                 ActionButton(title: "OK") { dismiss() }
@@ -336,8 +427,8 @@ struct CloudUploadPanel: View {
             PlusInvitation(title: "Upload to Ecloud", message: "This file exceeds the free upload limit.")
         }
         .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true) }
-        .onChange(of: api.session?.userId) { _, owner in
-            if owner != selection.owner { operation?.cancel(); dismiss() }
+        .onChange(of: api.session?.userId) { _, currentOwner in
+            if currentOwner != owner { operation?.cancel(); dismiss() }
         }
     }
 
@@ -345,7 +436,6 @@ struct CloudUploadPanel: View {
         defer { operation = nil }
         error = nil
         do {
-            let owner = selection.owner
             if !commerce.hasVerifiedRightsForCurrentAccount { await commerce.refresh() }
             guard owner == api.session?.userId, commerce.hasVerifiedRightsForCurrentAccount else {
                 throw CloudSpaceError.unavailable
@@ -353,7 +443,7 @@ struct CloudUploadPanel: View {
             try await capacity.refresh(api: api, owner: owner, force: true)
             guard var free = capacity.remainingBytes else { throw CloudSpaceError.unavailable }
             let initial = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy)
-            for file in selection.files.dropFirst(current) {
+            for file in files.dropFirst(current) {
                 try Task.checkCancellation()
                 let access = file.startAccessingSecurityScopedResource()
                 defer { if access { file.stopAccessingSecurityScopedResource() } }
@@ -372,7 +462,7 @@ struct CloudUploadPanel: View {
                 try await capacity.refresh(api: api, owner: owner)
                 guard let available = capacity.remainingBytes else { throw CloudSpaceError.unavailable }
                 let index = current
-                let url = selection.files[index]
+                let url = files[index]
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 let limits = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy)
@@ -399,7 +489,7 @@ struct CloudUploadPanel: View {
         catch CloudVideoUploadError.confirmationUncertain {
             uncertain = true
             error = "Ecloud couldn’t confirm this upload."
-            try? api.confirmCloudDriveChange(owner: selection.owner)
+            try? api.confirmCloudDriveChange(owner: owner)
         } catch { self.error = error.localizedDescription }
     }
 }

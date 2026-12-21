@@ -723,6 +723,8 @@
 "Preview unsaved shared photos and videos" = "共有された未保存の写真と動画をプレビュー";
 
 // Cloud transfers.
+"Upload from Photos" = "「写真」からアップロード";
+"Upload from Files" = "「ファイル」からアップロード";
 "Upload to Ecloud" = "Ecloudにアップロード";
 "Uploading to Ecloud…" = "Ecloudにアップロード中…";
 "Uploaded to Ecloud" = "Ecloudにアップロード済み";

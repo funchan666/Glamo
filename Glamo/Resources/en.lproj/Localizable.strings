@@ -723,6 +723,8 @@
 "Preview unsaved shared photos and videos" = "Preview unsaved shared photos and videos";
 
 // Cloud transfers.
+"Upload from Photos" = "Upload from Photos";
+"Upload from Files" = "Upload from Files";
 "Upload to Ecloud" = "Upload to Ecloud";
 "Uploading to Ecloud…" = "Uploading to Ecloud…";
 "Uploaded to Ecloud" = "Uploaded to Ecloud";

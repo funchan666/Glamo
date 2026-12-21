@@ -723,6 +723,8 @@
 "Preview unsaved shared photos and videos" = "Pratinjau foto dan video yang dibagikan sebelum disimpan";
 
 // Cloud transfers.
+"Upload from Photos" = "Unggah dari Foto";
+"Upload from Files" = "Unggah dari File";
 "Upload to Ecloud" = "Unggah ke Ecloud";
 "Uploading to Ecloud…" = "Mengunggah ke Ecloud…";
 "Uploaded to Ecloud" = "Diunggah ke Ecloud";

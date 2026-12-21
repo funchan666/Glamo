@@ -723,6 +723,8 @@
 "Preview unsaved shared photos and videos" = "저장하지 않은 공유 사진과 동영상 미리보기";
 
 // Cloud transfers.
+"Upload from Photos" = "사진 앱에서 업로드";
+"Upload from Files" = "파일 앱에서 업로드";
 "Upload to Ecloud" = "Ecloud에 업로드";
 "Uploading to Ecloud…" = "Ecloud에 업로드 중…";
 "Uploaded to Ecloud" = "Ecloud에 업로드했어요";
