@@ -386,7 +386,7 @@ struct LinkedVideoView: View {
                                                      },
                                                      didStopPlaying: { if activeID == entry.id { players.suspend() } },
                                                      showWatchOptions: { watchOptionsPresented = true },
-                                                     purchasePresentation: { nestedPresentationActive = $0 },
+                                                     nestedPresentationActive: $nestedPresentationActive,
                                                      onSwipeExit: exitPlayer,
                                                      playNext: activeID == entry.id ? nextClipAction(after: entry.id) : nil,
                                                      queue: activeID == entry.id ? feed.entries : [],
@@ -857,7 +857,7 @@ private struct ClipPage: View {
     var didStartPlaying: () -> Void = {}
     var didStopPlaying: () -> Void = {}
     let showWatchOptions: () -> Void
-    var purchasePresentation: (Bool) -> Void = { _ in }
+    @Binding var nestedPresentationActive: Bool
     var onSwipeExit: () -> Void = {}
     var playNext: (() -> Void)?
     let queue: [PlaybackQueueEntry]
@@ -1021,7 +1021,9 @@ private struct ClipPage: View {
             .fullScreenCover(isPresented: $collectMembership, onDismiss: {
                 if commerce.premium { finishCollection() }
             }) { MembershipView() }
-            .onChange(of: editor || fileManagement || collectMembership || collectOptions) { _, presented in purchasePresentation(presented) }
+            .onChange(of: editor || fileManagement || collectMembership || collectOptions) { _, presented in
+                nestedPresentationActive = presented
+            }
     }
 
     private var playerControls: some View {
@@ -1113,8 +1115,7 @@ private struct ClipPage: View {
                 .accessibilityFocused($focusedAction, equals: .more)
                 .accessibilityIdentifier("player.options")
             } else if let sharedOwner, !ownedCloudPlayback, let link = clip.shortLink?.nilIfBlank {
-                SharedCloudSaveButton(link: link, owner: sharedOwner,
-                                      onPresentationChange: purchasePresentation)
+                SharedCloudSaveButton(link: link, owner: sharedOwner) { nestedPresentationActive = $0 }
             } else {
                 Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
@@ -1136,7 +1137,10 @@ private struct ClipPage: View {
                         activate(reload: true)
                     }
                 } else if allowed, hasFinished, !playback.isLoading, !playback.intendsPlayback {
-                    DrivePlaybackEndNotice(playNext: playNext) {
+                    DrivePlaybackEndNotice(playback: playback,
+                                           allowsReview: canControlPlayback && recorded && !scrubbing &&
+                                               !nestedPresentationActive && favoriteError == nil,
+                                           playNext: playNext) {
                         guard canControlPlayback else { return }
                         playback.seek(0)
                         playback.play()
@@ -1764,6 +1768,7 @@ struct PlayerProgressControl: View {
     var overVideo = false
     @State private var scrubPosition: Double = 0
     @State private var resumeAfterScrub = false
+    private var displayedPosition: Double { scrubbing ? scrubPosition : timeline.displayedElapsed }
 
     var body: some View {
         if overVideo {
@@ -1787,7 +1792,7 @@ struct PlayerProgressControl: View {
 
     private var videoTimeline: some View {
         let total = durationLabel(timeline.duration)
-        let position = durationLabel(scrubbing ? scrubPosition : timeline.elapsed)
+        let position = durationLabel(displayedPosition)
         let elapsedTime = ZStack(alignment: .leading) {
             Text(verbatim: total).hidden()
             Text(verbatim: position)
@@ -1821,7 +1826,7 @@ struct PlayerProgressControl: View {
 
     private var scrubber: some View {
         GlamoScrubber(value: Binding(
-                get: { scrubbing ? scrubPosition : timeline.elapsed },
+                get: { displayedPosition },
                 set: {
                     scrubPosition = $0
                     // During a drag, move the UI only. Seek once on release.
@@ -1832,7 +1837,7 @@ struct PlayerProgressControl: View {
                          trackHeight: scrubbing ? 5 : 2,
                          onEditingChanged: { editing in
                 if editing {
-                    scrubPosition = timeline.elapsed
+                    scrubPosition = timeline.displayedElapsed
                     resumeAfterScrub = playback.isPlaying
                     scrubbing = true
                     playback.pause()
@@ -1850,7 +1855,7 @@ struct PlayerProgressControl: View {
 
     private var inlineTimes: some View {
         let total = durationLabel(timeline.duration)
-        let position = durationLabel(scrubbing ? scrubPosition : timeline.elapsed)
+        let position = durationLabel(displayedPosition)
         let positionTime = ZStack(alignment: .leading) {
             // Reserve the width of the longest timestamp so dragging keeps the layout steady.
             Text(verbatim: total).hidden()

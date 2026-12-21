@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Combine
+import StoreKit
 
 @MainActor
 final class DrivePlaybackSession: ObservableObject {
@@ -93,6 +94,7 @@ final class DrivePlaybackSession: ObservableObject {
     }
 
     private func finishFile() {
+        if !expanded { playback.discardReviewOpportunity() }
         persist(seconds: 0, completed: true)
         started = false
         hasFinished = true
@@ -313,6 +315,8 @@ struct DrivePlayerView: View {
                                   overVideo: Bool = false, compact: Bool = false) -> some View {
         DrivePlaybackFeedback(playback: session.playback, movie: movie,
                               hasFinished: session.hasFinished,
+                              allowsReview: session.expanded && !movie.isAudio && !scrubbing &&
+                                  fileOptions == nil && !showingVideoRates && !showingVideoOptions,
                               playNext: next.map { file in { session.select(file) } },
                               retry: { session.retry(movie) },
                               overVideo: overVideo, compact: compact)
@@ -373,6 +377,7 @@ struct DrivePlayerView: View {
     }
 
     private func minimizePlayer() {
+        session.playback.discardReviewOpportunity()
         session.checkpoint()
         session.expanded = false
     }
@@ -593,6 +598,7 @@ private struct DrivePlaybackFeedback: View {
     @ObservedObject var playback: PlaybackController
     let movie: PracticeRecording
     let hasFinished: Bool
+    let allowsReview: Bool
     let playNext: (() -> Void)?
     let retry: () -> Void
     let overVideo: Bool
@@ -602,7 +608,7 @@ private struct DrivePlaybackFeedback: View {
         if let error = playback.error {
             errorNotice(error)
         } else if !playback.isLoading && hasFinished && !playback.intendsPlayback {
-            DrivePlaybackEndNotice(playNext: playNext) {
+            DrivePlaybackEndNotice(playback: playback, allowsReview: allowsReview, playNext: playNext) {
                 playback.seek(0)
                 playback.play()
             }
@@ -651,27 +657,53 @@ private struct DrivePlaybackFeedback: View {
 }
 
 struct DrivePlaybackEndNotice: View {
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @EnvironmentObject private var ads: RewardedAds
+    @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var accountAccess: AccountAccessFlow
+    @EnvironmentObject private var capacity: CloudSpaceStore
+    @ObservedObject var playback: PlaybackController
+    let allowsReview: Bool
     let playNext: (() -> Void)?
     let replay: () -> Void
 
+    private var canRequestReview: Bool {
+        allowsReview && phase == .active && ads.canPresentGuide && !commerce.busy &&
+            !commerce.preparingPurchase && !accountAccess.isBusy && !capacity.isSaving
+    }
+
     var body: some View {
         let replayButton = Button(action: replay) {
-            LocalizedText("Play again")
+            actionLabel("Play again", primary: playNext == nil)
         }
-        .buttonStyle(GlamoActionStyle(primary: playNext == nil))
 
-        return VStack(alignment: .leading, spacing: 12) {
-            LocalizedText("Playback finished")
-                .font(.glam(.headline)).foregroundStyle(GlamoStyle.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+        return VStack(spacing: 16) {
+            VStack(spacing: 5) {
+                LocalizedText("Playback finished")
+                    .font(.glam(.title3, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if playback.timeline.duration > 0 {
+                    HStack(spacing: 6) {
+                        Glyph(symbol: .driveRecent, size: 14, tint: .white)
+                        LocalizedText("Duration · %@", durationLabel(playback.timeline.duration))
+                            .font(.glam(.subheadline, weight: .medium).monospacedDigit())
+                    }
+                    .foregroundStyle(.white.opacity(0.82))
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
 
             if let playNext {
-                let nextButton = Button(action: playNext) {
-                    LocalizedText("Next")
+                let nextButton = Button {
+                    playback.discardReviewOpportunity()
+                    playNext()
+                } label: {
+                    actionLabel("Next", primary: true)
                 }
-                .buttonStyle(GlamoActionStyle())
-                .accessibilityLabel("Next file")
+                .accessibilityLabel(Text(verbatim: L10n.text("Next file", language: AppLanguage.from(locale))))
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
@@ -687,11 +719,40 @@ struct DrivePlaybackEndNotice: View {
                 replayButton
             }
         }
-        .frame(maxWidth: 400, alignment: .leading)
-        .padding(14)
-        .glamoGlass(in: RoundedRectangle(cornerRadius: 16), tint: GlamoStyle.surface, mediaBackdrop: true)
+        .buttonStyle(PressStyle())
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+        .frame(maxWidth: 368)
+        .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                                  shade: 0.56, regular: true))
+        .onChange(of: canRequestReview, initial: true) { _, allowed in
+            if !allowed { playback.discardReviewOpportunity() }
+        }
+        .onDisappear { playback.discardReviewOpportunity() }
+        .task(id: playback.reviewOpportunity) { @MainActor in
+            guard let id = playback.reviewOpportunity, canRequestReview else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard !Task.isCancelled, canRequestReview, playback.claimReviewOpportunity(id) else { return }
+            requestReview()
+        }
     }
 
+    private func actionLabel(_ title: String, primary: Bool) -> some View {
+        HStack(spacing: 7) {
+            if primary { Glyph(symbol: .play, size: 14, tint: .white) }
+            LocalizedText(title)
+                .font(.glam(.subheadline, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
+        .background(primary ? DriveStyle.link : (reduceTransparency ? Color(white: 0.30) : Color.white.opacity(0.15)),
+                    in: Capsule())
+        .contentShape(Capsule())
+    }
 }
 
 struct DrivePlaybackActivityNotice: View {
@@ -927,7 +988,7 @@ struct DrivePlaybackControls: View {
     }
 
     private func skip(_ seconds: Double, diameter: CGFloat?) -> some View {
-        let button = Button { playback.seek(playback.timeline.elapsed + seconds) } label: {
+        let button = Button { playback.seek(playback.timeline.displayedElapsed + seconds) } label: {
             Group {
                 if overVideo {
                     AssetMask(name: "PlayerRewind", tint: .white)
@@ -1316,7 +1377,7 @@ struct DrivePlayerTimes: View {
     var compact = false
 
     var body: some View {
-        let elapsed = durationLabel(timeline.elapsed)
+        let elapsed = durationLabel(timeline.displayedElapsed)
         let total = durationLabel(timeline.duration)
         Group {
             if compact {
@@ -1626,7 +1687,7 @@ private struct DriveMiniProgress: View {
     @ObservedObject var timeline: PlaybackTimeline
 
     var body: some View {
-        let position = "\(durationLabel(timeline.elapsed)) / \(durationLabel(timeline.duration))"
+        let position = "\(durationLabel(timeline.displayedElapsed)) / \(durationLabel(timeline.duration))"
         return VStack(spacing: 4) {
             ViewThatFits(in: .horizontal) {
                 DrivePlayerTimes(timeline: timeline)
@@ -1637,7 +1698,7 @@ private struct DriveMiniProgress: View {
                     .environment(\.layoutDirection, .leftToRight)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            DriveMeter(value: timeline.duration > 0 ? timeline.elapsed / timeline.duration : 0,
+            DriveMeter(value: timeline.duration > 0 ? timeline.displayedElapsed / timeline.duration : 0,
                        tint: GlamoStyle.playbackProgress, thickness: 4)
                 .environment(\.layoutDirection, .leftToRight)
         }

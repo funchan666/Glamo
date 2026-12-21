@@ -6,6 +6,9 @@ import SwiftUI
 final class PlaybackTimeline: ObservableObject {
     @Published var elapsed: Double = 0
     @Published var duration: Double = 0
+    // AVPlayer rewinds for replay. Keep the scrubber at the end without changing resume checkpoints.
+    @Published fileprivate(set) var showsEndPosition = false
+    var displayedElapsed: Double { showsEndPosition ? duration : elapsed }
 }
 
 @MainActor
@@ -20,6 +23,10 @@ final class PlaybackController: ObservableObject {
     private(set) var loadedURL: URL?
     var intendsPlayback: Bool { wantsPlayback }
     var onEnd: (() -> Void)?
+    @Published private(set) var reviewOpportunity: UUID?
+    private static let reviewRequestedKey = "Ecloud.review.requestedAfterVideo"
+    private var watchedMilliseconds = IndexSet()
+    private var segmentStart: Double?
     private var status: NSKeyValueObservation?
     private var timeStatus: NSKeyValueObservation?
     private var playerStatus: NSKeyValueObservation?
@@ -87,12 +94,22 @@ final class PlaybackController: ObservableObject {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.generation == token else { return }
+                self.finishWatchedSegment()
+                let completedVideo = self.hasWatchedVideo
+                self.watchedMilliseconds.removeAll()
                 if !self.usesPlaybackPreferences || PlaybackPreferences.shared.loop {
                     self.seek(0)
                     self.play()
                 } else {
                     self.pause()
                     self.seek(0)
+                    if self.onEnd != nil {
+                        if let duration = self.player.currentItem?.duration.seconds, duration.isFinite, duration > 0 {
+                            self.timeline.duration = duration
+                        }
+                        self.timeline.showsEndPosition = true
+                    }
+                    if completedVideo { self.reviewOpportunity = UUID() }
                     self.onEnd?()
                 }
             }
@@ -122,6 +139,7 @@ final class PlaybackController: ObservableObject {
     }
     func play() {
         guard error == nil, player.currentItem != nil else { return }
+        leaveEndState()
         if !wantsPlayback { wantsPlayback = true }
         warming = false
         player.cancelPendingPrerolls()
@@ -137,11 +155,16 @@ final class PlaybackController: ObservableObject {
             }
             try audio.setActive(true)
         } catch { fail("Audio playback is unavailable."); return }
+        if segmentStart == nil, usesPlaybackPreferences,
+           !UserDefaults.standard.bool(forKey: Self.reviewRequestedKey) {
+            segmentStart = player.currentTime().seconds
+        }
         // Unlike playImmediately, this respects automaticallyWaitsToMinimizeStalling.
         player.rate = speed
         updatePlaybackState()
     }
     func pause() {
+        finishWatchedSegment()
         if wantsPlayback { wantsPlayback = false }
         warming = false
         player.cancelPendingPrerolls()
@@ -159,12 +182,50 @@ final class PlaybackController: ObservableObject {
     }
     func seek(_ seconds: Double) {
         guard seconds.isFinite, player.currentItem != nil else { return }
+        finishWatchedSegment()
+        leaveEndState()
         let length = player.currentItem?.duration.seconds ?? 0
         pendingSeek = max(0, length.isFinite && length > 0 ? min(seconds, length) : seconds)
         player.pause()
         player.cancelPendingPrerolls()
         performPendingSeek()
     }
+
+    // Merge played ranges so seeking past a section or replaying a section cannot inflate coverage.
+    private func finishWatchedSegment() {
+        guard let start = segmentStart else { return }
+        segmentStart = nil
+        let end = player.currentTime().seconds
+        guard start >= 0, end > start, end < Double(Int.max / 1000) else { return }
+        watchedMilliseconds.insert(integersIn: Int(start * 1000)..<Int(end * 1000))
+    }
+
+    private var hasWatchedVideo: Bool {
+        guard wantsPlayback, !seeking, pendingSeek == nil, error == nil, onEnd != nil,
+              let item = player.currentItem, item.presentationSize.width > 0, item.presentationSize.height > 0
+        else { return false }
+        let duration = item.duration.seconds
+        return duration.isFinite && duration > 0 && Double(watchedMilliseconds.count) / 1000 >= duration * 0.9
+    }
+
+    private func leaveEndState() {
+        if timeline.showsEndPosition { timeline.showsEndPosition = false }
+        discardReviewOpportunity()
+    }
+
+    func discardReviewOpportunity() {
+        if reviewOpportunity != nil { reviewOpportunity = nil }
+    }
+
+    // Claim on the main actor immediately before StoreKit, across all players and windows.
+    func claimReviewOpportunity(_ id: UUID) -> Bool {
+        guard reviewOpportunity == id, !wantsPlayback, !isLoading, error == nil else { return false }
+        discardReviewOpportunity()
+        guard !UserDefaults.standard.bool(forKey: Self.reviewRequestedKey) else { return false }
+        UserDefaults.standard.set(true, forKey: Self.reviewRequestedKey)
+        return true
+    }
+
     private func performPendingSeek() {
         guard !seeking, player.currentItem?.status == .readyToPlay, let target = pendingSeek else { return }
         pendingSeek = nil
@@ -209,6 +270,8 @@ final class PlaybackController: ObservableObject {
     func release() {
         generation = UUID()
         pause()
+        watchedMilliseconds.removeAll()
+        leaveEndState()
         status = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
