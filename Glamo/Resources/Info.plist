@@ -28,6 +28,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>ecloud</string>
+				<string>glamo</string>
 			</array>
 		</dict>
 	</array>
@@ -37,6 +38,8 @@
 	<string>$(GLAMO_GOOGLE_ADS_APP_ID)</string>
 	<key>GlamoAPIHost</key>
 	<string>$(GLAMO_API_HOST)</string>
+	<key>GlamoUploadHost</key>
+	<string>$(GLAMO_UPLOAD_HOST)</string>
 	<key>GlamoAdsTestMode</key>
 	<string>$(GLAMO_ADS_TEST_MODE)</string>
 	<key>GlamoPrivacyURL</key>

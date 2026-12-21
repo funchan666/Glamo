@@ -17,6 +17,11 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     @Published var luckyReward: LuckyRewardNotice?
     @Published private(set) var startupFinished = false
     private var startupStarted = false
+    var canPresentGuide: Bool {
+        startupFinished && !busy && !isPresenting && !isPreparingAppOpen && !isPresentingPrivacyForm && consentTask == nil
+    }
+    private static let pendingGuideKey = "Ecloud.interstitial.pending"
+    private var interruptedOwner = UserDefaults.standard.string(forKey: RewardedAds.pendingGuideKey)
     @Published private(set) var isPreparingAppOpen = false
     private var appOpenTask: Task<Void, Never>?
     private var appOpenPreloadTask: Task<Void, Error>?
@@ -255,7 +260,50 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         }
     }
 
-    func presentInterstitialIfReady(after trigger: InterstitialTrigger, commerce: CommerceStore) {
+    func hasStorageRewardPlacement(commerce: CommerceStore) -> Bool {
+        GoogleAdPlacement.resolve(for: 5, packagedAppID: packagedAppID, release: commerce.release) != nil
+    }
+
+    func guideDue(commerce: CommerceStore) -> Bool {
+        guard canPresentGuide, !commerce.busy, !commerce.preparingPurchase,
+              let (placement, interval, owner) = interstitialConfiguration(commerce: commerce),
+              let ad = preparedInterstitial, ad.owner == owner, ad.unitID == placement.unitID, ad.expires > .now else { return false }
+        let key = "glamo.interstitial.last-presentation.\(placement.isOfficialDemo ? "demo" : "production")"
+        let previous = UserDefaults.standard.object(forKey: key) as? Date
+        return AppOpenTiming.isDue(intervalMinutes: interval, lastShown: previous)
+    }
+
+    func markGuideIfDue(commerce: CommerceStore) {
+        guard guideDue(commerce: commerce), let owner = commerce.api.session?.userId.value else { return }
+        UserDefaults.standard.set(owner, forKey: Self.pendingGuideKey)
+    }
+
+    func finishGuide(after trigger: InterstitialTrigger, commerce: CommerceStore, owner: String) {
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: Self.pendingGuideKey) == owner else { return }
+        defaults.removeObject(forKey: Self.pendingGuideKey)
+        interruptedOwner = nil
+        guard commerce.api.session?.userId.value == owner else { return }
+        presentInterstitialIfReady(after: trigger, commerce: commerce)
+    }
+
+    // A previous process stopped during the invitation. Resume only at a content break.
+    func resumeInterruptedGuideAfterPlayback(commerce: CommerceStore, owner: String) -> Bool {
+        guard interruptedOwner == owner, commerce.api.session?.userId.value == owner,
+              guideDue(commerce: commerce) else { return false }
+        finishGuide(after: .folderReturn, commerce: commerce, owner: owner)
+        return true
+    }
+
+    func discardIneligibleGuide(commerce: CommerceStore) {
+        guard let owner = commerce.api.session?.userId.value, commerce.hasVerifiedRightsForCurrentAccount,
+              let pending = UserDefaults.standard.string(forKey: Self.pendingGuideKey),
+              pending != owner || commerce.hasVerifiedMembership else { return }
+        interruptedOwner = nil
+        UserDefaults.standard.removeObject(forKey: Self.pendingGuideKey)
+    }
+
+    private func presentInterstitialIfReady(after trigger: InterstitialTrigger, commerce: CommerceStore) {
         let event = trigger.rawValue
         guard !commerce.busy, !commerce.preparingPurchase,
               UIApplication.shared.applicationState == .active,

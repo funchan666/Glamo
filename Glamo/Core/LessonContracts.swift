@@ -49,15 +49,12 @@ struct LessonFeedPage: Decodable {
     static let empty = LessonFeedPage(feedId: nil, nextCursor: nil, hasMore: false, list: [])
 }
 struct RecommendedLesson: Decodable {
-    let videoId: ServiceID
-    let shortLink: String?
-    let m3u8Url: String
-    let videoName: String?
-    let coverUrl: String?
-    var clip: LessonClip? {
-        guard !videoId.value.isEmpty, let url = WebAddress.media(m3u8Url) else { return nil }
-        return LessonClip(id: videoId.value, title: videoName?.nilIfBlank ?? "Untitled clip", playbackURL: url,
-                    coverURL: WebAddress.media(coverUrl), shortLink: shortLink, channel: "", duration: nil)
+    let resource: DriveCollection?
+    var clip: LessonClip? { resource?.clip }
+
+    init(from decoder: Decoder) throws {
+        let entry = try LandingResource(from: decoder)
+        resource = entry.collection(searchHit: true)
     }
 }
 struct LessonClip: Codable, Identifiable, Hashable {
@@ -125,6 +122,16 @@ struct PlaybackQueueEntry: Identifiable, Equatable {
     let clip: LessonClip
 }
 enum WebAddress {
+    static func cover(_ raw: String?) -> URL? {
+        guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank else { return nil }
+        if value.hasPrefix("//") { value = "https:" + value }
+        if value.hasPrefix("/") {
+            return GlamoConfiguration.current.apiBaseURL.flatMap { URL(string: value, relativeTo: $0)?.absoluteURL }
+        }
+        if value.lowercased().hasPrefix("http://") { value = "https://" + String(value.dropFirst(7)) }
+        return media(value)
+    }
+
     static func media(_ raw: String?) -> URL? {
         guard let raw, let url = URL(string: raw),
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }
@@ -151,11 +158,17 @@ struct CloudStoragePolicy: Decodable, Equatable {
     let baseGB: Int?
     let rewardGB: Int?
     let dailyRewardLimit: Int?
+    let uploadBytesPerSecond: Int?
+    let uploadMaxBytes: Int?
+    let uploadExtensions: [String]?
+    let maxActiveShareLinks: Int?
 
     private enum CodingKeys: String, CodingKey {
         case baseGB = "favoriteBaseLimit"
         case rewardGB = "firstAdRewardWatchCount"
         case dailyRewardLimit = "dailyWatchLimit"
+        case uploadBytesPerSecond, uploadMaxBytes, uploadExtensions
+        case maxActiveShareLinks = "activeLinkLimit"
     }
 
     init(from decoder: Decoder) throws {
@@ -163,6 +176,10 @@ struct CloudStoragePolicy: Decodable, Equatable {
         baseGB = try box.decodeQuotaCount(forKey: .baseGB)
         rewardGB = try box.decodeQuotaCount(forKey: .rewardGB)
         dailyRewardLimit = try box.decodeQuotaCount(forKey: .dailyRewardLimit)
+        uploadBytesPerSecond = try? box.decodeQuotaCount(forKey: .uploadBytesPerSecond)
+        uploadMaxBytes = try? box.decodeQuotaCount(forKey: .uploadMaxBytes)
+        uploadExtensions = try? box.decode([String].self, forKey: .uploadExtensions)
+        maxActiveShareLinks = try? box.decodeQuotaCount(forKey: .maxActiveShareLinks)
     }
 }
 

@@ -87,6 +87,7 @@ final class OfflineVideoCache: ObservableObject {
     static let fileSessionID = "com.vifol.local-library.saved-files"
     static let assetSessionID = "com.vifol.local-library.saved-hls"
     @Published private(set) var progress: [String: Double] = [:]
+    var accelerated: () -> Bool = { false }
     var resolveClip: ((LessonClip) async throws -> LessonClip)?
     private weak var library: LibraryStore?
     private var tasks: [String: URLSessionTask] = [:]
@@ -95,6 +96,7 @@ final class OfflineVideoCache: ObservableObject {
     private var resolving: [String: Task<Void, Never>] = [:]
     private var assetPreparation: [String: Task<Void, Never>] = [:]
     private var progressObservers: [String: NSKeyValueObservation] = [:]
+    private var pacing: [String: Task<Void, Never>] = [:]
     private var prepared = false
     private var delegate: OfflineDownloadDelegate!
     private var files: URLSession!
@@ -130,6 +132,7 @@ final class OfflineVideoCache: ObservableObject {
             }
             tasks[request.videoID] = task
             observe(task, request: request)
+            pace(task, request: request)
             if record.state == .paused {
                 if task.state == .running { task.suspend() }
             } else if task.state == .suspended { task.resume() }
@@ -169,6 +172,7 @@ final class OfflineVideoCache: ObservableObject {
             do {
                 try library.updateSavedVideo(id) { $0.state = .downloading; $0.failure = nil }
                 if task.state == .suspended { task.resume() }
+                if let request = OfflineRequest(task) { pace(task, request: request) }
             }
             catch { library.error = error.localizedDescription }
             return
@@ -206,6 +210,7 @@ final class OfflineVideoCache: ObservableObject {
         guard let library, library.savedVideo(id)?.state == .downloading else { return }
         do {
             try library.updateSavedVideo(id) { $0.state = .paused }
+            pacing.removeValue(forKey: id)?.cancel()
             resolving.removeValue(forKey: id)?.cancel()
             assetPreparation.removeValue(forKey: id)?.cancel()
             if let task = tasks[id], task.state == .running { task.suspend() }
@@ -214,6 +219,7 @@ final class OfflineVideoCache: ObservableObject {
     }
 
     func remove(_ id: String, record: SavedVideo?) {
+        pacing.removeValue(forKey: id)?.cancel()
         tasks.removeValue(forKey: id)?.cancel()
         progressObservers[id] = nil
         resolving.removeValue(forKey: id)?.cancel()
@@ -247,11 +253,46 @@ final class OfflineVideoCache: ObservableObject {
                 task.taskDescription = request.description
                 self.tasks[request.videoID] = task
                 self.observe(task, request: request)
+                self.pace(task, request: request)
                 task.resume()
             } catch is CancellationError { }
             catch { self?.fail(request, message: error.localizedDescription) }
         }
     }
+    // Background tasks remain owned by URLSession. Pace reported bytes while the app is scheduled.
+    // A user pause or a replaced request must never be resumed by an old timer.
+    private func pace(_ task: URLSessionTask, request: OfflineRequest) {
+        let id = request.videoID
+        pacing.removeValue(forKey: id)?.cancel()
+        pacing[id] = Task { [weak self, weak task] in
+            var previous = task?.countOfBytesReceived ?? 0
+            var deadline = ContinuousClock.now
+            var held = false
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self, let task, self.tasks[id] === task, self.isCurrent(request),
+                      self.library?.savedVideo(id)?.state == .downloading,
+                      task.state == .running || task.state == .suspended else { return }
+                let total = task.countOfBytesReceived
+                let delta = max(0, total - previous)
+                previous = total
+                let now = ContinuousClock.now
+                if self.accelerated() || UIApplication.shared.applicationState != .active { deadline = now }
+                else {
+                    deadline = max(now.advanced(by: .milliseconds(-100)), deadline)
+                        .advanced(by: .seconds(Double(delta) / Double(TransferLimits.freeDownloadRate)))
+                }
+                if deadline > now, task.state == .running, !held {
+                    held = true
+                    task.suspend()
+                } else if deadline <= now, held {
+                    held = false
+                    if task.state == .suspended { task.resume() }
+                }
+            }
+        }
+    }
+
     private func observe(_ task: URLSessionTask, request: OfflineRequest) {
         progressObservers[request.videoID] = task.progress.observe(\.fractionCompleted, options: [.new]) { [weak self] progress, _ in
             let amount = progress.fractionCompleted
@@ -269,6 +310,7 @@ final class OfflineVideoCache: ObservableObject {
             let task = files.downloadTask(with: source)
             task.taskDescription = request.description
             tasks[request.videoID] = task
+            pace(task, request: request)
             task.resume()
         }
     }
@@ -304,6 +346,7 @@ final class OfflineVideoCache: ObservableObject {
                 if let url = locations.removeValue(forKey: request.generation) { discard(url) }
                 return
             }
+            pacing.removeValue(forKey: request.videoID)?.cancel()
             tasks[request.videoID] = nil
             progressObservers[request.videoID] = nil
             guard library.savedVideo(request.videoID)?.state != .failed else { return }
@@ -334,6 +377,7 @@ final class OfflineVideoCache: ObservableObject {
     private func fail(_ request: OfflineRequest, message: String) {
         guard isCurrent(request), let library else { return }
         if let url = locations.removeValue(forKey: request.generation) { discard(url) }
+        pacing.removeValue(forKey: request.videoID)?.cancel()
         tasks.removeValue(forKey: request.videoID)?.cancel()
         progressObservers[request.videoID] = nil
         do { try library.updateSavedVideo(request.videoID) { $0.state = .failed; $0.failure = message } }

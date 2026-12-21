@@ -612,7 +612,7 @@ private struct DrivePlaybackFeedback: View {
                     DrivePlaybackActivityNotice(title: movie.displayName,
                                                 buffering: playback.player.currentItem?.status == .readyToPlay)
                 }
-                if overVideo { DrivePlaybackControls(playback: playback, overVideo: true, compact: compact) }
+                if overVideo && !playback.isLoading { DrivePlaybackControls(playback: playback, overVideo: true, compact: compact) }
             }
         }
     }
@@ -959,7 +959,10 @@ private struct DrivePlayButton: View {
         let symbol: GlamoGlyph = playback.intendsPlayback ? .pause : .play
         let label = playback.intendsPlayback ? "Pause" : "Play"
         Group {
-            if let videoDiameter {
+            if playback.isLoading {
+                ProgressView().frame(width: videoDiameter ?? 44, height: videoDiameter ?? 44)
+                    .accessibilityLabel("Loading…")
+            } else if let videoDiameter {
                 Button { playback.toggle() } label: {
                     Glyph(symbol: symbol, size: 26, tint: .white)
                 }
@@ -1180,7 +1183,7 @@ struct DriveVideoBottomOverlay<Content: View>: View {
             let alignment: Alignment = centered ? .center : landscape ? .bottomTrailing : .bottom
 
             ZStack {
-                Color.black.opacity(0.12)
+                Color.clear
                     .contentShape(Rectangle()).onTapGesture(perform: close)
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
@@ -1196,7 +1199,9 @@ struct DriveVideoBottomOverlay<Content: View>: View {
                 }
                 .frame(width: min(width, max(0, canvas.size.width - 16)))
                 .foregroundStyle(.white)
-                .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 22), shade: 0.43, regular: true))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .environment(\.colorScheme, .dark)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
                 .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, bottom + 8)
             }

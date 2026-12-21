@@ -7,7 +7,7 @@ struct CloudResourceFileRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                AsyncImage(url: item.coverURL) { phase in
+                AsyncImage(url: item.coverURL ?? item.previewImageURL) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() }
                     else { Glyph(symbol: .link, size: 22, tint: DriveStyle.secondary) }
                 }
@@ -59,6 +59,8 @@ struct CloudResourcePreview: View {
                 LinkedVideoView(search: "", initialClips: [clip], selectedClipID: clip.id, onPlaybackStarted: onPlaybackStarted)
                     .environment(\.sharedPreviewOwner, owner)
                     .environment(\.ownedCloudPlayback, owned)
+            } else if allowed, locked != true, let resource = resolved, let url = resource.documentURL {
+                CloudFilePreview(url: url, title: item.title, audio: resource.mediaKind == .audio)
             } else {
                 CloudMediaStatus(title: item.title, loading: "Preparing file…", error: error,
                                 retry: resolved == nil ? { attempt += 1 } : nil)
@@ -75,15 +77,15 @@ struct CloudResourcePreview: View {
                     }
                 } else if owned { throw CloudSpaceError.unavailable }
                 let resource: DriveCollection
-                if item.previewImageURL != nil || item.clip != nil {
+                if item.previewImageURL != nil || item.clip != nil || item.fileURL != nil {
                     resource = item
-                } else if let link = item.externalLinks {
-                    resource = try await api.sharedResource(link: link, owner: ServiceID(owner))
+                } else if item.openingLink != nil || item.externalLinks != nil {
+                    resource = try await api.sharedResource(link: item.listingLink, owner: ServiceID(owner))
                 } else { resource = item }
                 try Task.checkCancellation()
                 guard allowed else { return }
                 resolved = resource
-                if resource.previewImageURL == nil && resource.clip == nil { error = "Preview unavailable for this file." }
+                if resource.previewImageURL == nil && resource.clip == nil && resource.documentURL == nil { error = "Preview unavailable for this file." }
             } catch {
                 if !Task.isCancelled, allowed {
                     resolved = nil
@@ -123,6 +125,7 @@ struct CloudPhotoPreview: View {
                                         .accessibilityLabel(Text(verbatim: title))
                                 }
                                 .scrollIndicators(.hidden)
+                                .preference(key: PreviewInteraction.self, value: scale > 1 || pinch != 1)
                                 .simultaneousGesture(MagnifyGesture()
                                     .updating($pinch) { value, state, _ in state = value.magnification }
                                     .onEnded { zoom = min(4, max(1, zoom * $0.magnification)) })
@@ -177,5 +180,118 @@ struct CloudMediaStatus: View {
                 }
             }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }.driveScreenBackground()
+    }
+}
+
+struct PreviewInteraction: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+// Mount only the selected file. Neighbours must not open a stream before their own access checks.
+struct FilePreviewPager<Item: Identifiable, Page: View>: View {
+    let items: [Item]
+    let selected: Item.ID
+    @ViewBuilder let page: (Item) -> Page
+    @State private var current: Item.ID?
+    @State private var interacting = false
+    @State private var documentArea = CGRect.zero
+    @GestureState private var drag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var index: Int { items.firstIndex { $0.id == (current ?? selected) } ?? 0 }
+
+    var body: some View {
+        GeometryReader { geometry in
+            if items.indices.contains(index) {
+                let item = items[index]
+                page(item)
+                    .id(item.id)
+                    .onPreferenceChange(PreviewInteraction.self) { interacting = $0 }
+                    .onPreferenceChange(DocumentPreviewArea.self) { documentArea = $0 }
+                    .offset(y: reduceMotion || interacting ? 0 : drag)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: drag == 0)
+                    .simultaneousGesture(DragGesture(minimumDistance: 25)
+                        .updating($drag) { gesture, offset, _ in
+                            guard !interacting, !documentArea.contains(gesture.startLocation), abs(gesture.translation.height) > abs(gesture.translation.width) * 1.5 else { return }
+                            offset = max(-88, min(88, gesture.translation.height * 0.4))
+                        }
+                        .onEnded { gesture in
+                            let distance = gesture.translation.height
+                            guard !interacting, !documentArea.contains(gesture.startLocation), abs(distance) > abs(gesture.translation.width) * 1.5,
+                                  abs(distance) >= min(90, geometry.size.height * 0.15)
+                                  || abs(gesture.predictedEndTranslation.height) >= 190 else { return }
+                            move(distance < 0 ? 1 : -1)
+                        })
+                    .accessibilityScrollAction { direction in
+                        switch direction {
+                        case .bottom: move(1)
+                        case .top: move(-1)
+                        default: break
+                        }
+                    }
+            }
+        }.coordinateSpace(name: "file-preview").glamoScreenBackground(.black)
+    }
+
+    private func move(_ offset: Int) {
+        let target = index + offset
+        guard !interacting, items.indices.contains(target) else { return }
+        current = items[target].id
+    }
+}
+
+struct OwnedPreviewPage: View {
+    let node: CloudDriveNode
+    let owner: ServiceID
+    let started: () -> Void
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var capacity: CloudSpaceStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var verified: CloudDriveNode?
+    @State private var error: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            if let verified, capacity.isLocked(verified) == false, api.session?.userId == owner {
+                if let image = verified.photoURL {
+                    CloudPhotoPreview(url: image, title: verified.name, owner: owner.value)
+                } else if let source = verified.playbackURL {
+                    let clip = LessonClip(id: "cloud-\(verified.id)", title: verified.name, playbackURL: source,
+                                          coverURL: verified.coverURL, shortLink: verified.externalLinks, channel: "",
+                                          duration: verified.flowDetail?.clip?.duration, byteCount: verified.displayFileSize)
+                    LinkedVideoView(search: "", initialClips: [clip], selectedClipID: clip.id, onPlaybackStarted: started,
+                                    authorizeCloudClip: { clip in
+                                        try capacity.requireUnlocked(verified)
+                                        return clip
+                                    })
+                } else if let url = verified.documentURL {
+                    CloudFilePreview(url: url, title: verified.name, audio: verified.isAudio)
+                }
+            } else {
+                CloudMediaStatus(title: node.name, loading: "Preparing file…", error: error, retry: { attempt += 1 })
+            }
+        }
+        .task(id: [String(api.cloudDriveRevision), String(attempt), String(capacity.capacityBytes)]) {
+            verified = nil
+            error = nil
+            do {
+                try await capacity.refresh(api: api, owner: owner)
+                var current = try await api.ownedCloudNode(node, owner: owner)
+                try capacity.requireUnlocked(current)
+                if current.photoURL == nil, current.playbackURL == nil, current.originalURL == nil, let link = current.externalLinks {
+                    current = current.withFlowDetail(try await api.cloudResourceDetail(link: link, owner: owner))
+                }
+                try Task.checkCancellation()
+                try capacity.requireUnlocked(current)
+                guard current.photoURL != nil || current.playbackURL != nil || current.documentURL != nil else {
+                    throw GlamoError.service("Preview unavailable for this file.")
+                }
+                verified = current
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+        .onChange(of: api.session?.userId) { _, user in if user != owner { dismiss() } }
+        .onChange(of: capacity.isLocked(node)) { _, locked in if locked == true { dismiss() } }
     }
 }

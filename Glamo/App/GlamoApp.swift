@@ -37,6 +37,7 @@ struct GlamoApp: App {
                 .font(.glam(.body))
                 .preferredColorScheme(.light).tint(GlamoStyle.accent)
                 .task {
+                    library.offline.accelerated = { [weak commerce] in commerce?.hasVerifiedMembership == true }
                     library.offline.resolveClip = { try await api.resolveSavedVideo($0) }
                     await library.offline.prepare()
                 }
@@ -85,14 +86,36 @@ private struct CloudSpaceLifecycle: ViewModifier {
     }
 }
 
+struct IncomingShareRequest: Equatable {
+    let id = UUID()
+    let links: [String]
+}
+
+private struct IncomingShareKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    var incomingShareID: UUID? {
+        get { self[IncomingShareKey.self] }
+        set { self[IncomingShareKey.self] = newValue }
+    }
+}
+
 // Keeps the original splash visible during the bounded cold-start ad opportunity.
 // Guest authentication prepares configuration and opens the app directly.
 struct GlamoStartupHost: View {
+    @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var ads: RewardedAds
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var accountAccess: AccountAccessFlow
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("Ecloud.introComplete") private var introComplete = false
+    @State private var intro = false
+    @State private var returningOffer = false
+    @State private var handledLaunch = false
+    @State private var incoming: IncomingShareRequest?
     @State private var finished = false
     @State private var startupBegan = ContinuousClock.now
 
@@ -104,7 +127,8 @@ struct GlamoStartupHost: View {
         ZStack {
             // Mount once so local content and authentication prepare while the
             // bounded app-open opportunity runs, without rebuilding navigation.
-            GlamoRootView()
+            GlamoRootView(incoming: incoming)
+                .environment(\.incomingShareID, incoming?.id)
                 .allowsHitTesting(finished)
                 .accessibilityHidden(!finished)
             if !finished {
@@ -133,6 +157,37 @@ struct GlamoStartupHost: View {
             if phase == .active, finished {
                 ads.didBecomeActive(commerce: commerce, accountAccess: accountAccess)
             }
+        }
+        .onOpenURL { url in
+            guard ["ecloud", "glamo"].contains(url.scheme?.lowercased() ?? "") else { return }
+            let links = DriveCollection.incomingLinks(url)
+            guard !links.isEmpty else { return }
+            incoming = IncomingShareRequest(links: links)
+            intro = false
+            returningOffer = false
+        }
+        .onChange(of: api.session?.shortLink?.nilIfBlank) { _, link in
+            if link != nil { intro = false; returningOffer = false }
+        }
+        .onChange(of: commerce.hasVerifiedMembership, initial: true) { _, _ in
+            ads.discardIneligibleGuide(commerce: commerce)
+        }
+        .onChange(of: finished && scenePhase == .active && ads.canPresentGuide && !consentPresentationBlocked
+                  && (!introComplete || commerce.hasVerifiedRightsForCurrentAccount), initial: true) { _, ready in
+            guard ready, !handledLaunch else { return }
+            handledLaunch = true
+            ads.discardIneligibleGuide(commerce: commerce)
+            guard incoming == nil, api.session?.shortLink?.nilIfBlank == nil else { return }
+            if !introComplete { intro = true }
+            else if let owner = commerce.api.session?.userId.value, !commerce.hasVerifiedMembership {
+                returningOffer = DailyOffer.claim("launch", owner: owner)
+            }
+        }
+        .fullScreenCover(isPresented: $intro) {
+            DriveIntroduction { introComplete = true; intro = false }
+        }
+        .driveDialog(isPresented: $returningOffer) {
+            PlusInvitation(title: "Ecloud Plus", message: "Get up to 10 TB and faster transfers with Ecloud Plus.")
         }
         .onChange(of: consentPresentationBlocked) { _, blocked in
             guard !blocked, scenePhase == .active else { return }
@@ -220,13 +275,11 @@ struct GlamoRootView: View {
     private enum Destination: Hashable {
         case activity
         case sharedFiles
-        case incomingLink(String)
+        case incomingLink(UUID, String)
     }
 
-    private struct VisitorShare: Hashable {
-        let owner: ServiceID
-        let link: String
-    }
+    let incoming: IncomingShareRequest?
+    @State private var focusRequest: UUID?
 
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
@@ -237,7 +290,8 @@ struct GlamoRootView: View {
     @SceneStorage("drive.mainTab") private var tab: GlamoTab = .home
     @StateObject private var player = DrivePlaybackSession()
     @State private var destinations: [Destination] = []
-    @State private var handledVisitorShares = Set<VisitorShare>()
+    @State private var checkedFirstShare = false
+
     @State private var searching = false
     @State private var folderOpen = false
     @State private var activityFilter = DriveActivityFilter.all
@@ -328,24 +382,32 @@ struct GlamoRootView: View {
             }
         }
         .modifier(AccountBusyModifier())
-        .onChange(of: visitorShare, initial: true) { _, share in
-            guard let share, handledVisitorShares.insert(share).inserted,
-                  destinations.isEmpty, !player.expanded else { return }
-            openIncomingLink(share.link)
+        .onChange(of: incoming, initial: true) { _, request in
+            guard let request else { return }
+            checkedFirstShare = true
+            player.expanded = false
+            for link in request.links { openIncomingLink(link) }
         }
-    }
-
-    private var visitorShare: VisitorShare? {
-        guard let session = api.session, let raw = session.shortLink?.nilIfBlank else { return nil }
-        let nested = URL(string: raw).flatMap(DriveCollection.incomingLinkID)
-        guard let link = nested ?? DriveCollection.linkID(raw).nilIfBlank else { return nil }
-        return VisitorShare(owner: session.userId, link: link)
+        .onChange(of: api.session?.userId, initial: true) { _, owner in
+            guard owner != nil, !checkedFirstShare, incoming == nil else { return }
+            checkedFirstShare = true
+            guard let raw = api.session?.shortLink?.nilIfBlank else { return }
+            if let url = URL(string: raw), url.query != nil || ["ecloud", "glamo"].contains(url.scheme?.lowercased() ?? "") {
+                let links = DriveCollection.incomingLinks(url)
+                if !links.isEmpty {
+                    for link in links { openIncomingLink(link) }
+                    return
+                }
+            }
+            if let link = DriveCollection.linkID(raw).nilIfBlank { openIncomingLink(link) }
+        }
     }
 
     private var tabs: some View {
         TabView(selection: $tab) {
             DriveBrowser(surface: .search, isSearching: $searching, play: open, pausePlayback: player.pause,
-                         showActivity: { openActivity(.imports) }, isActive: tab == .home && destinations.isEmpty)
+                         showActivity: { openActivity(.imports) }, isActive: tab == .home && destinations.isEmpty,
+                         focusRequest: focusRequest)
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.home) }.tag(GlamoTab.home)
             DriveBrowser(surface: .files(search: openFileSearch, profile: { tab = .profile }),
@@ -373,7 +435,7 @@ struct GlamoRootView: View {
             DriveActivityView(filter: $activityFilter, play: open, browse: openFiles, back: closeDestination)
         case .sharedFiles:
             DriveSharedFilesView(play: open, pausePlayback: player.pause, browse: openFiles, back: closeDestination)
-        case .incomingLink(let link):
+        case .incomingLink(_, let link):
             IncomingSharedResourceView(link: link, back: closeDestination)
         }
     }
@@ -429,13 +491,12 @@ struct GlamoRootView: View {
 
     private func openFileSearch() {
         tab = .home
+        focusRequest = UUID()
     }
 
     private func openIncomingLink(_ link: String) {
-        let destination = Destination.incomingLink(link)
-        guard destinations.last != destination else { return }
         player.pause()
-        destinations.append(destination)
+        destinations.append(.incomingLink(UUID(), link))
     }
 
     private func openActivity(_ filter: DriveActivityFilter) {

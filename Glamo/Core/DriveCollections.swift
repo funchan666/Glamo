@@ -24,7 +24,14 @@ enum LandingValue: Decodable {
         }
     }
     var object: [String: Self] { if case .object(let value) = self { return value }; return [:] }
-    var flag: Bool? { if case .flag(let value) = self { return value }; return nil }
+    var flag: Bool? {
+        if case .flag(let value) = self { return value }
+        switch text {
+        case "1", "true": return true
+        case "0", "false": return false
+        default: return nil
+        }
+    }
 }
 
 struct DriveCollection: Codable, Identifiable, Hashable {
@@ -36,46 +43,72 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     var sort: String = "1"
     var addedAt: Date? = nil
     var externalLinks: String?
-    enum MediaKind: String, Codable { case image, video }
+    enum MediaKind: String, Codable { case image, video, audio }
     var mediaKind: MediaKind?
     var previewImageURL: URL?
     var fileURL: URL?
     var byteCount: Int64?
+    // A landing page may have a distinct virtual node for binding. Old library rows used one link.
+    var openingLink: String? = nil
+    var previewFileURL: URL? = nil
+    var documentURL: URL? { fileURL ?? previewFileURL }
 
     var isImage: Bool { mediaKind == .image }
-    var listingLink: String { externalLinks?.nilIfBlank ?? id }
+    var listingLink: String { openingLink?.nilIfBlank ?? externalLinks?.nilIfBlank ?? id }
 
     static func linkID(_ input: String) -> String {
         var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if let range = value.range(of: #"\]\([^)]+\)"#, options: .regularExpression) {
             value = String(value[range].dropFirst(2).dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        if let url = URLComponents(string: value), !url.path.isEmpty {
-            return url.path.split(separator: "/").last.map(String.init) ?? value
+        if let url = URLComponents(string: value) {
+            if let nested = url.queryItems?.first(where: { $0.name.lowercased() == "link" })?.value?.nilIfBlank {
+                return nested
+            }
+            if let segment = url.path.split(separator: "/").last { return String(segment) }
         }
         return value
     }
-    static func incomingLinkID(_ url: URL) -> String? {
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let nested = components.queryItems?.first(where: { $0.name == "url" })?.value,
-              let value = URLComponents(string: nested),
-              let segment = value.path.split(separator: "/", omittingEmptySubsequences: false).last,
-              !segment.isEmpty else { return nil }
-        return segment.count > 6 ? String(segment.dropFirst()) : String(segment)
+    static func incomingLinks(_ url: URL) -> [String] {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
+        let names = ["url", "shortlink", "link", "externallinks", "code"]
+        let links = (components.queryItems ?? []).compactMap { item -> String? in
+            guard names.contains(item.name.lowercased()), let raw = item.value?.nilIfBlank else { return nil }
+            return linkID(raw).nilIfBlank
+        }
+        if !links.isEmpty { return links }
+        if let segment = components.path.split(separator: "/").last { return [String(segment)] }
+        return components.host?.nilIfBlank.map { [$0] } ?? []
     }
+
 }
 
 struct LandingResource: Decodable {
     let fields: [String: LandingValue]
     init(from decoder: Decoder) throws { fields = try decoder.singleValueContainer().decode([String: LandingValue].self) }
 
+    var coverURL: URL? {
+        for source in [fields["netDiskInfo"]?.object, fields, fields["extraInfo"]?.object, fields["advertisementInfo"]?.object] {
+            guard let source else { continue }
+            for key in ["coverURL", "coverUrl", "coverImage", "shortCover", "videoCover", "cover", "thumbnailUrl"] {
+                if let url = WebAddress.cover(source[key]?.text) { return url }
+            }
+        }
+        return nil
+    }
+
     var shortLinkAliases: [String] {
         let disk = fields["netDiskInfo"]?.object ?? fields
         let advertisement = fields["advertisementInfo"]?.object ?? [:]
         var seen = Set<String>()
-        let explicit = [disk["landingPage"]?.text, advertisement["externalLinks"]?.text, fields["externalLinks"]?.text]
-            .compactMap { $0.map(DriveCollection.linkID)?.nilIfBlank }
-            .filter { seen.insert($0).inserted }
+        let names = ["landingPage", "shortLink", "shortlink", "externalLinks", "flow_virtual_net_disk"]
+        var explicit: [String] = []
+        for name in names {
+            for source in [disk, fields, advertisement] {
+                if let raw = source[name]?.text, let value = DriveCollection.linkID(raw).nilIfBlank,
+                   seen.insert(value).inserted { explicit.append(value) }
+            }
+        }
         if !explicit.isEmpty { return explicit }
 
         let extra = fields["extraInfo"]?.object ?? [:]
@@ -84,48 +117,52 @@ struct LandingResource: Decodable {
         return [link]
     }
 
-    func collection(id requestedID: String? = nil, inheritedSort: String? = nil) -> DriveCollection? {
+    func collection(id requestedID: String? = nil, inheritedSort: String? = nil, searchHit: Bool = false) -> DriveCollection? {
         let disk = fields["netDiskInfo"]?.object ?? fields
         let extra = fields["extraInfo"]?.object ?? [:]
-        guard let folder = disk["isFolder"]?.flag else { return nil }
-        let link = DriveCollection.linkID(disk["landingPage"]?.text ?? "")
-        let rawID = disk["id"]?.text ?? ""
+        guard let folder = disk["isFolder"]?.flag ?? fields["isFolder"]?.flag ?? (searchHit ? false : nil) else { return nil }
+        let virtual = disk["flow_virtual_net_disk"]?.text.nilIfBlank ?? fields["flow_virtual_net_disk"]?.text.nilIfBlank
+        let landing = disk["landingPage"]?.text.nilIfBlank ?? fields["landingPage"]?.text.nilIfBlank
+        let link = shortLinkAliases.first ?? ""
+        let rawID = disk["id"]?.text.nilIfBlank ?? disk["videoId"]?.text.nilIfBlank ?? link
         let id = requestedID ?? ((fields["netDiskInfo"] != nil || folder) && !link.isEmpty ? link : rawID)
         guard !id.isEmpty else { return nil }
-        let resourceName = disk["name"]?.text.nilIfBlank
+        let resourceName = disk["name"]?.text.nilIfBlank ?? disk["videoName"]?.text.nilIfBlank
         let sharedName = fields["folderName"]?.text.nilIfBlank ?? extra["channelName"]?.text.nilIfBlank
         let name = (folder && resourceName == "ROOT" ? sharedName ?? resourceName : resourceName ?? sharedName)
             ?? L10n.text("Untitled clip")
-        let cover = WebAddress.media(disk["coverImage"]?.text)
-            ?? WebAddress.media(fields["shortCover"]?.text) ?? WebAddress.media(disk["shortCover"]?.text)
-            ?? WebAddress.media(fields["cover"]?.text)
-        let sourceLink = link.nilIfBlank ?? requestedID?.nilIfBlank
+        let cover = coverURL
+        let sourceLink = (virtual ?? landing).map(DriveCollection.linkID)?.nilIfBlank ?? link.nilIfBlank ?? requestedID?.nilIfBlank
+        let openingLink = landing.map(DriveCollection.linkID)?.nilIfBlank ?? link.nilIfBlank ?? requestedID
         let file = WebAddress.media(disk["fileUrl"]?.text)
         let original = WebAddress.media(disk["originUrl"]?.text)
         let stream = WebAddress.media(disk["m3u8Url"]?.text)
         let preview = WebAddress.media(disk["previewUrl"]?.text)
         let bytes = disk["fileSize"].flatMap { Int64($0.text) }.flatMap { $0 >= 0 ? $0 : nil }
-        let kind = Self.mediaKind(mime: disk["mimeType"]?.text, name: name, file: file ?? original,
-                                  stream: stream, preview: preview)
+        let movie = ["1", "2", "4"].contains(disk["videoType"]?.text ?? "") || disk["videoId"] != nil
+        let kind = Self.mediaKind(mime: disk["mimeType"]?.text ?? fields["mimeType"]?.text, name: name,
+                                  file: file ?? original, stream: stream, preview: preview) ?? (movie ? .video : nil)
+        let thumbnail = cover ?? WebAddress.cover(disk["previewUrl"]?.text) ?? (kind == .image ? file ?? original : nil)
         var clip: LessonClip?
-        if !folder, kind == .video, let source = stream ?? file ?? original {
-            clip = LessonClip(id: id, title: name, playbackURL: source, coverURL: cover,
+        if !folder, kind == .video, let source = stream ?? file ?? original ?? preview {
+            clip = LessonClip(id: id, title: name, playbackURL: source, coverURL: thumbnail,
                               shortLink: sourceLink, channel: extra["externalLinks"]?.text ?? "",
                               duration: Self.duration(disk["length"]?.text), originalURL: original ?? file,
                               byteCount: bytes)
         }
-        return DriveCollection(id: id, title: name, coverURL: cover, isFolder: folder, clip: clip,
+        return DriveCollection(id: id, title: name, coverURL: thumbnail, isFolder: folder, clip: clip,
                                sort: inheritedSort ?? extra["sortOrder"]?.text.nilIfBlank ?? "1",
                                addedAt: Self.creationDate(disk["createTime"]?.text),
                                externalLinks: sourceLink, mediaKind: kind,
                                previewImageURL: kind == .image ? preview ?? file ?? original : nil,
-                               fileURL: [file, original].compactMap { $0 }.first { $0.pathExtension.lowercased() != "m3u8" },
-                               byteCount: bytes)
+                               fileURL: [original, file].compactMap { $0 }.first { $0.pathExtension.lowercased() != "m3u8" },
+                               byteCount: bytes, openingLink: openingLink, previewFileURL: preview)
     }
 
     private static func mediaKind(mime: String?, name: String, file: URL?, stream: URL?, preview: URL?) -> DriveCollection.MediaKind? {
         let mime = mime?.lowercased().components(separatedBy: ";").first ?? ""
         if mime.hasPrefix("image/") { return .image }
+        if mime.hasPrefix("audio/") { return .audio }
         if mime.hasPrefix("video/") || mime.contains("mpegurl") { return .video }
         guard mime.isEmpty || mime == "application/octet-stream" else { return nil }
         if stream != nil { return .video }
@@ -133,6 +170,7 @@ struct LandingResource: Decodable {
         for ext in [(name as NSString).pathExtension, file?.pathExtension, preview?.pathExtension] {
             guard let ext = ext?.nilIfBlank, let type = UTType(filenameExtension: ext), !type.isDynamic else { continue }
             if type.conforms(to: .image) { return .image }
+            if type.conforms(to: .audio) { return .audio }
             if type.conforms(to: .movie) { return .video }
             return nil
         }
@@ -161,11 +199,11 @@ struct LandingResource: Decodable {
         if let date = iso.date(from: raw) { return date }
         iso.formatOptions.insert(.withFractionalSeconds)
         if let date = iso.date(from: raw) { return date }
-        // Flow also sends wall-clock strings with no time-zone suffix.
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return formatter.date(from: raw)
+        // The drive service uses UTC+8 when a wall-clock timestamp has no offset.
+        let wallTime = raw.replacingOccurrences(of: " ", with: "T") + "+08:00"
+        if let date = iso.date(from: wallTime) { return date }
+        iso.formatOptions.remove(.withFractionalSeconds)
+        return iso.date(from: wallTime)
     }
 }
 
@@ -251,7 +289,7 @@ extension APIClient {
                     guard !overflow else { throw CloudSpaceError.unavailable }
                     size = newSize
                 } else if let childLink = child.externalLinks {
-                    if child.isFolder { children.append(.folder(link: childLink, ancestors: path)) }
+                    if child.isFolder { children.append(.folder(link: child.listingLink, ancestors: path)) }
                     else { fileLinks.append(childLink) }
                 } else { throw CloudSpaceError.unavailable }
             }
@@ -317,7 +355,7 @@ final class DriveCollectionStore: ObservableObject {
         loading = true; error = nil
         defer { if token == generation { loading = false } }
         do {
-            let response = try await api.collectionPage(link: collection.listingLink, page: requestedPage)
+            let response = try await api.collectionPage(link: collection.listingLink, page: requestedPage, sort: collection.sort)
             try Task.checkCancellation()
             guard token == generation else { return }
             var seen = Set(requestedPage == 1 ? [] : items.map(\.id))

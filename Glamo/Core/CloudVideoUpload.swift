@@ -1,6 +1,32 @@
 import CryptoKit
 import Foundation
 
+enum TransferRestriction: Error {
+    case upload, sharing
+}
+
+struct TransferLimits {
+    static let freeDownloadRate = 300_000
+    let rate: Int?
+    let maximum: Int64?
+    let extensions: Set<String>?
+    let activeLinks: Int?
+
+    init(plus: Bool, policy: CloudStoragePolicy?) {
+        rate = plus ? nil : policy?.uploadBytesPerSecond ?? 37_500
+        maximum = plus ? nil : Int64(policy?.uploadMaxBytes ?? 100_000_000)
+        let types = policy?.uploadExtensions ?? ["mp4", "mov", "m4v", "jpg", "jpeg", "png", "heic", "pdf", "txt"]
+        extensions = plus ? nil : Set(types.map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". ")) })
+        activeLinks = plus ? nil : policy?.maxActiveShareLinks ?? 3
+    }
+
+    func check(file: URL, size: Int64) throws {
+        guard let maximum else { return }
+        guard size <= maximum, let rate, rate > 0,
+              extensions?.contains(file.pathExtension.lowercased()) == true else { throw TransferRestriction.upload }
+    }
+}
+
 enum CloudVideoUploadError: LocalizedError {
     case invalidFile
     case changedFile
@@ -11,7 +37,7 @@ enum CloudVideoUploadError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidFile: return "Choose a nonempty video file that fits the upload limit."
+        case .invalidFile: return "Choose a nonempty file that fits the upload limit."
         case .changedFile: return "This file changed during upload. Please try again."
         case .invalidStorageResponse: return "Ecloud returned invalid upload details. Please try again."
         case .storageRejected: return "Couldn’t upload to Ecloud"
@@ -21,91 +47,139 @@ enum CloudVideoUploadError: LocalizedError {
     }
 }
 
-extension APIClient {
-    func uploadCloudVideo(file: URL, name: String, progress: @escaping @MainActor (Double) -> Void) async throws -> String {
-        try await prepareVisitor()
-        guard let owner = session?.userId else { throw GlamoError.unauthorized }
-        guard let name = name.nilIfBlank else { throw CloudVideoUploadError.invalidFile }
+// Keep confirmation state for a user-initiated retry of the current file only.
+struct CloudUploadCheckpoint {
+    let owner: ServiceID
+    let name: String
+    let md5: String
+    let sessionID: String
+    let fileKey: String
+    var confirmed: Bool
+}
 
+extension APIClient {
+    func uploadCloudFile(file: URL, name: String, owner: ServiceID, limits: TransferLimits, available: Int64,
+                         checkpoint: CloudUploadCheckpoint?, remember: (CloudUploadCheckpoint) -> Void,
+                         preflight: (Int64) async throws -> Void,
+                         progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        guard let name = name.nilIfBlank else { throw CloudVideoUploadError.invalidFile }
         let input = try CloudUploadFile(file)
-        let md5 = try await input.checksum(progress: progress)
         let size = input.size
-        let count = Int((size - 1) / Int64(CloudUploadFile.partSize)) + 1
-        let initial: CloudUploadInitialization = try await cloudUploadRequest(
-            "/s3/multipart/init/presign/get", owner: owner,
-            query: ["md5": md5, "fileName": name]
-        )
-        if initial.instantUpload == true, initial.shortLink?.nilIfBlank != nil {
-            throw CloudVideoUploadError.confirmationUncertain
-        }
-        guard let fileKey = initial.fileKey?.nilIfBlank,
-              let initURL = initial.initUrl?.nilIfBlank else {
-            if initial.instantUpload == true { throw CloudVideoUploadError.confirmationUncertain }
-            throw CloudVideoUploadError.invalidStorageResponse
+        try limits.check(file: file, size: size)
+        guard size <= available else { throw CloudSpaceError.insufficientSpace }
+        let md5 = try await input.checksum(progress: progress)
+        var state: CloudUploadCheckpoint
+        if let checkpoint, checkpoint.owner == owner, checkpoint.name == name, checkpoint.md5 == md5 {
+            state = checkpoint
+        } else {
+            let initial: CloudUploadInitialization = try await cloudUploadRequest(
+                "/s3/multipart/init/presign/get", owner: owner,
+                query: ["md5": md5, "fileName": name, "fileSize": String(size)]
+            )
+            guard let key = initial.fileKey.nilIfBlank, let sessionID = initial.sessionId.value.nilIfBlank else {
+                throw CloudVideoUploadError.invalidStorageResponse
+            }
+            if !initial.instantUpload {
+                guard initial.initMethod == "POST", let url = initial.initUrl?.nilIfBlank else {
+                    throw CloudVideoUploadError.invalidStorageResponse
+                }
+                try await putCloudParts(input, md5: md5, key: key, url: url, owner: owner,
+                                        rate: limits.rate, progress: progress)
+            }
+            state = CloudUploadCheckpoint(owner: owner, name: name, md5: md5, sessionID: sessionID,
+                                          fileKey: key, confirmed: initial.instantUpload)
+            remember(state)
         }
         try Task.checkCancellation()
-        let storage = CloudUploadStorage()
-        let uploadID = try await storage.begin(at: initURL)
-        let uploadQuery = ["uploadId": uploadID, "fileKey": fileKey]
+        if !state.confirmed {
+            let body = try JSONSerialization.data(withJSONObject: ["sessionId": state.sessionID, "fileKey": state.fileKey])
+            let confirmed: String = try await cloudUploadRequest("/s3/tvm/complete", owner: owner, method: "POST", body: body)
+            guard confirmed == state.fileKey else { throw CloudVideoUploadError.invalidStorageResponse }
+            state.confirmed = true
+            remember(state)
+        }
+        progress(0.99)
+        try await preflight(size)
+        try Task.checkCancellation()
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        let payload: [String: Any] = ["parentId": 0, "sessionId": state.sessionID, "url": state.fileKey,
+                                      "fileName": name, "coverFile": false]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        do {
+            let record: CloudUploadRecord = try await cloudUploadRequest("/net-disk/createFile", owner: owner,
+                                                                        method: "POST", body: body)
+            try confirmCloudDriveChange(owner: owner)
+            guard let id = Int64(record.ecloudId.value), id > 0, record.exist != false,
+                  Int64(record.parentId.value) == 0, Int64(record.fileSize.value) == size else {
+                throw CloudVideoUploadError.confirmationUncertain
+            }
+            progress(1)
+        } catch let error as TransferRestriction { throw error }
+        catch let error as CloudSpaceError { throw error }
+        catch CloudVideoUploadError.recordRejected(let reason) { throw CloudVideoUploadError.recordRejected(reason) }
+        catch {
+            // A missing response cannot prove that creating the node failed. Never replay the write.
+            throw CloudVideoUploadError.confirmationUncertain
+        }
+    }
+
+    private func putCloudParts(_ input: CloudUploadFile, md5: String, key: String, url: String,
+                               owner: ServiceID, rate: Int?,
+                               progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
+        try Task.checkCancellation()
+        let size = input.size
+        let count = Int((size - 1) / Int64(CloudUploadFile.partSize)) + 1
+        let storage = CloudUploadStorage(rate: rate)
+        let uploadID = try await storage.begin(at: url)
+        let uploadQuery = ["uploadId": uploadID, "fileKey": key]
         var partQuery = uploadQuery
         partQuery["partCount"] = String(count)
-        let presignedParts: [CloudUploadPart] = try await cloudUploadRequest(
+        let presigned: [CloudUploadPart] = try await cloudUploadRequest(
             "/s3/multipart/part/presign/get", owner: owner, query: partQuery
         )
-        let parts = presignedParts.sorted { $0.partNumber < $1.partNumber }
+        let parts = presigned.sorted { $0.partNumber < $1.partNumber }
         guard parts.count == count, parts.enumerated().allSatisfy({ index, part in
             part.partNumber == index + 1 && CloudUploadStorage.secureURL(part.url) != nil
         }) else { throw CloudVideoUploadError.invalidStorageResponse }
 
         var tags: [String] = []
-        var uploadedBytes: Int64 = 0
+        var uploaded: Int64 = 0
         progress(0.20)
         for part in parts {
-            let bytes = try await input.readPart(min(CloudUploadFile.partSize, Int(size - uploadedBytes)))
+            guard session?.userId == owner else { throw GlamoError.unauthorized }
+            let bytes = try await input.readPart(min(CloudUploadFile.partSize, Int(size - uploaded)))
             tags.append(try await storage.upload(bytes, to: part.url))
-            uploadedBytes += Int64(bytes.count)
-            progress(0.20 + 0.77 * Double(uploadedBytes) / Double(size))
+            uploaded += Int64(bytes.count)
+            progress(0.20 + 0.77 * Double(uploaded) / Double(size))
         }
         try await input.verifyUploadedBytes(md5: md5)
-
         let completion: CloudUploadCompletion = try await cloudUploadRequest(
             "/s3/multipart/complete", owner: owner, query: uploadQuery
         )
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
+        guard completion.completeMethod == "POST" else { throw CloudVideoUploadError.invalidStorageResponse }
         try await storage.complete(at: completion.completeUrl, tags: tags)
-        progress(0.99)
-
-        do {
-            // The record can already exist even if its response is lost.
-            try Task.checkCancellation()
-            let payload: [String: Any] = [
-                "name": name, "md5": md5, "size": size, "originUrl": fileKey
-            ]
-            let body = try JSONSerialization.data(withJSONObject: payload)
-            let result: CloudUploadRecord = try await cloudUploadRequest(
-                "/video/saveOrUpdate", owner: owner, method: "POST", body: body
-            )
-            guard let id = result.id.value.nilIfBlank else { throw CloudVideoUploadError.confirmationUncertain }
-            try confirmCloudDriveChange(owner: owner)
-            progress(1)
-            return id
-        } catch CloudVideoUploadError.recordRejected(let message) {
-            throw CloudVideoUploadError.recordRejected(message)
-        } catch {
-            throw CloudVideoUploadError.confirmationUncertain
-        }
     }
 }
 
+private struct CloudUploadRecord: Decodable {
+    let ecloudId: ServiceID
+    let parentId: ServiceID
+    let fileSize: ServiceID
+    let exist: Bool?
+}
+
 private struct CloudUploadInitialization: Decodable {
-    let fileKey: String?
+    let fileKey: String
+    let sessionId: ServiceID
     let initUrl: String?
-    let instantUpload: Bool?
-    let shortLink: String?
+    let initMethod: String?
+    let instantUpload: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case fileKey, initUrl, shortLink
+        case fileKey, sessionId, initUrl, initMethod
         case instantUpload = "InstantUpload"
     }
 }
@@ -117,14 +191,11 @@ private struct CloudUploadPart: Decodable {
 
 private struct CloudUploadCompletion: Decodable {
     let completeUrl: String
-}
-
-private struct CloudUploadRecord: Decodable {
-    let id: ServiceID
+    let completeMethod: String
 }
 
 private actor CloudUploadFile {
-    static let partSize = 10 * 1_024 * 1_024
+    static let partSize = 8 * 1_024 * 1_024
     let size: Int64
     private let handle: FileHandle
     private var partHash = Insecure.MD5()
@@ -201,8 +272,10 @@ private actor CloudUploadFile {
 
 private final class CloudUploadStorage: Sendable {
     private let session: URLSession
+    private let rate: Int?
 
-    init() {
+    init(rate: Int?) {
+        self.rate = rate
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -271,9 +344,17 @@ private final class CloudUploadStorage: Sendable {
         try Task.checkCancellation()
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.httpMethod = method
-        request.httpBody = body
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-
+        if method == "PUT", let body, let rate {
+            let pacer = UploadPacer(rate: rate)
+            let (data, response) = try await session.upload(for: request, from: body, delegate: pacer)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw CloudVideoUploadError.storageRejected
+            }
+            try await pacer.finish(bytes: body.count)
+            return (data, http)
+        }
+        request.httpBody = body
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse else { throw CloudVideoUploadError.invalidStorageResponse }
         if (300..<500).contains(response.statusCode) {
@@ -286,6 +367,34 @@ private final class CloudUploadStorage: Sendable {
             data.append(byte)
         }
         return (data, response)
+    }
+}
+
+// Dedicated signed PUTs. Throttle during transmission and account for the last buffered chunk.
+private final class UploadPacer: NSObject, URLSessionTaskDelegate {
+    let rate: Int
+    let start = ContinuousClock.now
+    init(rate: Int) { self.rate = rate }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        let expected = start.advanced(by: .seconds(Double(totalBytesSent) / Double(rate)))
+        let delay = ContinuousClock.now.duration(to: expected)
+        guard delay > .milliseconds(40), task.state == .running else { return }
+        task.suspend()
+        Task {
+            try? await Task.sleep(for: delay)
+            if task.state == .suspended { task.resume() }
+        }
+    }
+
+    func finish(bytes: Int) async throws {
+        try await Task.sleep(until: start.advanced(by: .seconds(Double(bytes) / Double(rate))), clock: .continuous)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 

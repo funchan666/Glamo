@@ -31,6 +31,8 @@ struct SavedVideo: Codable, Identifiable, Hashable {
 struct RemotePlaybackRecord: Codable, Identifiable, Hashable {
     var clip: LessonClip
     var viewing: FileViewingPosition
+    var owner: String?
+    var owned: Bool?
     var id: String { clip.id }
 }
 
@@ -146,7 +148,7 @@ extension LibraryStore {
         try updateLibrary { next in
             guard let index = next.favorites.firstIndex(where: { $0.id == id }) else { throw GlamoError.storage }
             next.favorites[index].title = name
-            if let history = next.remotePlayback?.firstIndex(where: { $0.id == id }) {
+            if let history = next.remotePlayback?.firstIndex(where: { $0.id == id && $0.owner == nil }) {
                 next.remotePlayback?[history].clip.title = name
             }
         }
@@ -159,17 +161,21 @@ extension LibraryStore {
         }
     }
 
-    func recordRemotePlayback(_ clip: LessonClip, seconds: Double, duration: Double) {
+    func viewingPosition(_ id: String, owner: String?, owned: Bool) -> FileViewingPosition? {
+        remotePlayback.first { $0.id == id && $0.owner == owner && ($0.owned ?? false) == owned }?.viewing
+    }
+
+    func recordRemotePlayback(_ clip: LessonClip, seconds: Double, duration: Double, owner: String? = nil, owned: Bool = false) {
         guard seconds.isFinite, duration.isFinite, duration > 0 else { return }
         do {
             try updateLibrary { next in
                 var records = next.remotePlayback ?? []
-                records.removeAll { $0.id == clip.id }
-                let current = next.favorites.first(where: { $0.id == clip.id }) ?? clip
+                records.removeAll { $0.id == clip.id && $0.owner == owner && ($0.owned ?? false) == owned }
+                let current = owner == nil ? next.favorites.first(where: { $0.id == clip.id }) ?? clip : clip
                 records.insert(RemotePlaybackRecord(clip: current, viewing: .init(date: Date(),
-                    seconds: max(0, min(seconds, duration)), duration: duration)), at: 0)
+                    seconds: max(0, min(seconds, duration)), duration: duration), owner: owner, owned: owned), at: 0)
                 next.remotePlayback = Array(records.prefix(20))
-                if let index = next.savedVideos?.firstIndex(where: { $0.id == clip.id }) {
+                if owner == nil, let index = next.savedVideos?.firstIndex(where: { $0.id == clip.id }) {
                     next.savedVideos?[index].duration = duration
                 }
             }

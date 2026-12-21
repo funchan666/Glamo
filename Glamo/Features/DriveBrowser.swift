@@ -5,7 +5,7 @@ import UIKit
 import AVFoundation
 
 struct DriveBrowser: View {
-    private enum ImportSource { case files, photos, newFolder }
+    private enum ImportSource { case files, photos, newFolder, upload }
     enum Surface {
         case files(search: () -> Void, profile: () -> Void)
         case search
@@ -15,6 +15,7 @@ struct DriveBrowser: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var inventory: CloudSpaceStore
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -25,6 +26,8 @@ struct DriveBrowser: View {
     @SceneStorage("home.linkDraft") private var linkDraft = ""
     @State private var currentFolderID: UUID?
     @State private var query = ""
+    @State private var showingMatches = false
+    @Environment(\.incomingShareID) private var incomingShareID
     @State private var searchRequest: VideoSearchRequest?
     @State private var searchError: String?
     @State private var needsSearchConnection = false
@@ -33,6 +36,8 @@ struct DriveBrowser: View {
     @State private var choosingImportSource = false
     @State private var importSource: ImportSource?
     @State private var showImporter = false
+    @State private var uploadingFiles: UploadSelection?
+    @State private var uploadOwner: ServiceID?
     @State private var showPhotoPicker = false
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showNewFolder = false
@@ -49,6 +54,7 @@ struct DriveBrowser: View {
     let pausePlayback: () -> Void
     let showActivity: () -> Void
     let isActive: Bool
+    var focusRequest: UUID? = nil
     var folderVisibility: (Bool) -> Void = { _ in }
     var usesVideoWindow = false
     var playVideos: (([PracticeRecording]) -> Void)? = nil
@@ -117,7 +123,16 @@ struct DriveBrowser: View {
             .padding(pane)
         }
         .driveScreenBackground()
-        .onChange(of: searchFocused) { _, focused in isSearching = focused }
+        .onChange(of: searchFocused) { _, focused in
+            isSearching = focused
+            if focused { showingMatches = true }
+        }
+        .onChange(of: incomingShareID) { _, _ in
+            searchFocused = false
+            showingMatches = false
+            showingSearchGuide = false
+            searchRequest = nil
+        }
         .onChange(of: query) { _, value in
             if case .search = surface { linkDraft = value }
             searchError = nil
@@ -130,15 +145,24 @@ struct DriveBrowser: View {
             folderVisibility(id != nil)
         }
         .onDisappear { isSearching = false }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie], allowsMultipleSelection: true) { selection in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: uploadOwner == nil ? [.movie] : [.data],
+                      allowsMultipleSelection: true) { selection in
+            let owner = uploadOwner
+            uploadOwner = nil
             switch selection {
             case .success(let urls):
-                let destination = folder?.id
-                Task { await library.importFiles(urls, into: destination) }
-            case .failure(let failure):
-                showImportError(failure)
+                guard !urls.isEmpty else { return }
+                if let owner {
+                    guard api.session?.userId == owner else { return }
+                    uploadingFiles = UploadSelection(files: urls, owner: owner)
+                } else {
+                    let destination = folder?.id
+                    Task { await library.importFiles(urls, into: destination) }
+                }
+            case .failure(let failure): showImportError(failure)
             }
         }
+        .driveDialog(item: $uploadingFiles) { CloudUploadPanel(selection: $0) }
         .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhoto,
                       matching: .videos, photoLibrary: .shared())
         .onChange(of: selectedPhoto) { _, selected in
@@ -170,7 +194,7 @@ struct DriveBrowser: View {
                 library.record(link: query, title: clip.title)
             }
         }
-        .driveDialog(isPresented: $showingSearchGuide, maxWidth: 460, height: 560) { VideoSearchGuideSheet() }
+        .driveDialog(isPresented: $showingSearchGuide, maxWidth: 460) { VideoSearchGuideSheet() }
     }
 
     private func searchWorkspace(folders: [VideoFolder], movies: [PracticeRecording],
@@ -192,20 +216,23 @@ struct DriveBrowser: View {
                         if let searchError { ErrorNote(message: searchError) }
                         if needsSearchConnection, api.session == nil { ConnectionPanel() }
                         importStatus
-                        if hasHistory && (folder == nil || !searchTerm.isEmpty) {
+                        if searchFocused && hasHistory {
                             recentSearchHistory
                         }
-                        if !searchTerm.isEmpty {
-                            let cloudSearch = !searchTerm.contains("://") && api.session != nil
-                            if cloudSearch, let owner = api.session?.userId {
-                                CloudDriveListing(owner: owner, parentID: nil, keyword: searchTerm,
-                                                  showsEmptyState: false)
-                                    .id(CloudDriveSearchScope(owner: owner, text: searchTerm))
+                        // Keep the match that presents a folder or player mounted when the keyboard resigns.
+                        if !searchFocused && folder == nil && (!showingMatches || searchTerm.isEmpty) {
+                            HomeHistory(play: play)
+                        } else if showingMatches && !searchTerm.isEmpty {
+                            if let owner = api.session?.userId {
+                                let matches = inventory.matchingFiles(searchTerm, owner: owner)
+                                if !matches.isEmpty {
+                                    LocalizedText("Cloud drive").driveFont(17, relativeTo: .headline, weight: .semibold)
+                                    CloudDriveListing(owner: owner, parentID: nil, history: matches)
+                                        .id(CloudDriveSearchScope(owner: owner, text: searchTerm))
+                                }
                             }
                             if hasItems {
-                                if cloudSearch {
-                                    LocalizedText("On this device").driveFont(17, relativeTo: .headline, weight: .semibold)
-                                }
+                                LocalizedText("On this device").driveFont(17, relativeTo: .headline, weight: .semibold)
                                 itemList(folders: folders, movies: movies)
                             }
                         } else if let folder {
@@ -220,7 +247,7 @@ struct DriveBrowser: View {
                             DriveWorkspaceEmpty(artwork: "DriveLinkEmptyArtwork",
                                                 artworkWidth: min(width * 0.56, contentSpace.size.height * 0.40, 240),
                                                 title: "Recent searches",
-                                                message: "Search a video URL, code or file name to get started.") { EmptyView() }
+                                                message: "Search files, links or codes") { EmptyView() }
                                 .frame(minHeight: max(0, contentSpace.size.height - 36 - bottomOverlayInset))
                         }
                     }
@@ -233,6 +260,9 @@ struct DriveBrowser: View {
             }
         }
         .onAppear { query = linkDraft }
+        .onChange(of: focusRequest) { _, request in
+            if request != nil, isActive { searchFocused = true }
+        }
         .dismissKeyboardOnOutsideTap($searchFocused, scope: "drive-search-input")
         .accessibilityAction(.escape) { searchFocused = false }
     }
@@ -535,7 +565,12 @@ struct DriveBrowser: View {
                 .accessibilityIdentifier("video.importPhotos")
             if case .files = surface {
                 Divider().overlay(DriveStyle.separator)
-                if addingInCloud { LocalizedText("Cloud drive").driveFont(14, relativeTo: .subheadline) }
+                if addingInCloud {
+                    LocalizedText("Cloud drive").driveFont(14, relativeTo: .subheadline)
+                    importSourceButton(.upload, title: "Upload to Ecloud", detail: "Choose files to upload to your cloud drive.",
+                                       glyph: .driveActivity, tint: GlamoStyle.paper)
+                        .disabled(api.session == nil)
+                }
                 Button { chooseImportSource(.newFolder) } label: {
                     HStack(spacing: 12) {
                         Glyph(symbol: .driveAdd, size: 20, tint: DriveStyle.accent).frame(width: 42)
@@ -588,7 +623,12 @@ struct DriveBrowser: View {
         let source = importSource
         importSource = nil
         switch source {
+        case .upload:
+            guard let owner = api.session?.userId else { return }
+            uploadOwner = owner
+            showImporter = true
         case .files:
+            uploadOwner = nil
             if addingInCloud { showsCloudFiles = false }
             showImporter = true
         case .photos:
@@ -627,7 +667,7 @@ struct DriveBrowser: View {
             HStack(spacing: 8) {
                 searchField(compact: compact)
                 if !compact, !searchTerm.isEmpty {
-                    IconButton(symbol: .search, label: "Search videos", tint: .white, glyphSize: 17,
+                    IconButton(symbol: .search, label: "Search files", tint: .white, glyphSize: 17,
                                action: submitSearch)
                         .glamoGlass(in: Circle(), tint: DriveStyle.link, interactive: canSubmitSearch, prominent: true)
                         .disabled(!canSubmitSearch)
@@ -635,7 +675,7 @@ struct DriveBrowser: View {
                 }
             }
             if compact, !searchTerm.isEmpty {
-                ActionButton(title: "Search videos", action: submitSearch)
+                ActionButton(title: "Search files", action: submitSearch)
                     .disabled(!canSubmitSearch)
                     .accessibilityIdentifier("drive.search.submit")
             }
@@ -654,19 +694,19 @@ struct DriveBrowser: View {
     }
 
     private func searchField(compact: Bool) -> some View {
-        let prompt = compact ? "Search" : "Files, video URLs or codes"
+        let prompt = compact ? "Search" : "Search files, links or codes"
         let shape = Capsule()
         return HStack(spacing: 9) {
             Glyph(symbol: .search, size: 17, tint: DriveStyle.ink)
                 .padding(.leading, 13)
-            TextField("Search files, video URLs or codes", text: $query,
+            TextField("Search files, links or codes", text: $query,
                       prompt: Text(LocalizedStringKey(prompt)).foregroundColor(DriveStyle.secondary))
                 .focused($searchFocused)
                 .driveFont(15, relativeTo: .subheadline).submitLabel(.search)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .onSubmit(submitSearch)
                 .frame(minHeight: 44)
-                .accessibilityLabel("Search files, video URLs or codes")
+                .accessibilityLabel("Search files, links or codes")
             if !query.isEmpty {
                 IconButton(symbol: .close, label: "Clear search", tint: DriveStyle.secondary, glyphSize: 12) {
                     query = ""
@@ -711,7 +751,7 @@ struct DriveBrowser: View {
 
     private func pasteSearch() {
         guard let text = UIPasteboard.general.string, text.nilIfBlank != nil else {
-            searchError = "Copy a video URL, then try pasting again."
+            searchError = "Copy a link, then try pasting again."
             return
         }
         query = text
@@ -721,6 +761,7 @@ struct DriveBrowser: View {
     private func submitSearch() {
         guard let text = query.nilIfBlank, canSubmitSearch else { return }
         searchFocused = false
+        showingMatches = false
         rememberSearch()
         guard api.session != nil else {
             needsSearchConnection = true
@@ -730,7 +771,7 @@ struct DriveBrowser: View {
         searchError = nil
         // The existing results flow owns link/code resolution and pagination.
         pausePlayback()
-        searchRequest = VideoSearchRequest(query: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        searchRequest = VideoSearchRequest(query: text)
     }
 
     private var recentSearchHistory: some View {
@@ -802,9 +843,9 @@ struct DriveBrowser: View {
     }
 
     private func rememberSearch() {
-        let term = searchTerm
-        guard !term.isEmpty else { return }
-        let others = recentSearches.filter { $0.localizedCaseInsensitiveCompare(term) != .orderedSame }
+        let term = query
+        guard term.nilIfBlank != nil else { return }
+        let others = recentSearches.filter { $0.compare(term, options: .literal) != .orderedSame }
         let history = Array(([term] + others).prefix(20))
         if let encoded = try? JSONEncoder().encode(history) {
             recentSearchData = encoded
@@ -994,6 +1035,73 @@ struct DriveBrowser: View {
             searchFocused = false
             play(movie, queue)
         }, options: { options = .file(movie) }, pauseForMenu: pausePlayback)
+    }
+}
+
+private struct HomeHistory: View {
+    let play: (PracticeRecording, [PracticeRecording]) -> Void
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var space: CloudSpaceStore
+    @EnvironmentObject private var commerce: CommerceStore
+    @State private var retry = 0
+
+    var body: some View {
+        let local = library.recentlyPlayedFiles.sorted { ($0.viewing?.date ?? .distantPast) > ($1.viewing?.date ?? .distantPast) }
+        let records = library.recentRemotePlayback
+        let remote = records.filter { $0.owner == nil }.map(\.clip)
+        let owner = api.session?.userId
+        let cloud = records.compactMap { record -> CloudDriveNode? in
+            guard let owner, record.owner == owner.value, record.owned == true,
+                  record.id.hasPrefix("cloud-"), let id = Int64(record.id.dropFirst(6)) else { return nil }
+            return space.historyNode(id, owner: owner)
+        }
+        let shared = records.filter {
+            $0.owner != nil && $0.owner == owner?.value && $0.owned != true && commerce.hasVerifiedMembership
+        }.map(\.clip)
+        VStack(alignment: .leading, spacing: 12) {
+            heading("Saved History")
+            if let owner, space.owner == owner {
+                if !space.recentSaves.isEmpty {
+                    CloudDriveListing(owner: owner, parentID: nil, history: space.recentSaves).id(owner)
+                } else if let error = space.refreshError {
+                    ErrorNote(message: error)
+                    ActionButton(title: "Try again", primary: false) { retry += 1 }
+                } else if space.isRefreshing {
+                    AccountLoadingIndicator(title: "Loading files…")
+                } else { placeholder("DriveShelf", "Save files here from a shared link.") }
+            } else { ConnectionPanel(forCloudDrive: true) }
+            heading("View History").padding(.top, 8)
+            if let owner, !cloud.isEmpty { CloudDriveListing(owner: owner, parentID: nil, history: cloud).id(owner) }
+            if let owner, !shared.isEmpty {
+                DriveRemoteVideoRows(clips: shared, viewingHistory: true)
+                    .environment(\.sharedPreviewOwner, owner.value)
+            }
+            if !local.isEmpty {
+                DriveGroupedRows(items: Array(local.prefix(10))) { movie in
+                    DriveFileCell(movie: movie, play: { play(movie, local) })
+                }
+            }
+            if !remote.isEmpty { DriveRemoteVideoRows(clips: remote, viewingHistory: true) }
+            if local.isEmpty && remote.isEmpty && shared.isEmpty && cloud.isEmpty {
+                placeholder("DriveActivityArtwork", "No playback history")
+            }
+        }
+        .task(id: [owner?.value, space.owner?.value, String(api.cloudDriveRevision), String(retry)]) {
+            guard let owner, space.owner == owner else { return }
+            try? await space.refresh(api: api, owner: owner, force: retry > 0)
+        }
+    }
+
+    private func heading(_ title: String) -> some View {
+        LocalizedText(title).driveFont(19, relativeTo: .headline, weight: .semibold).accessibilityAddTraits(.isHeader)
+    }
+
+    private func placeholder(_ art: String, _ message: String) -> some View {
+        HStack(spacing: 16) {
+            Image(art).resizable().scaledToFit().frame(width: 72, height: 72).accessibilityHidden(true)
+            LocalizedText(message).font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).driveGlassCard()
     }
 }
 

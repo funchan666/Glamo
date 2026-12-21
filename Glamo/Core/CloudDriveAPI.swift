@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 struct CloudDriveNode: Decodable, Hashable, Identifiable {
     let id: Int64
@@ -12,7 +13,16 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     private let sourceName: String?
     private let sourceID: ServiceID?
     private let coverImage: String?
+    private let coverUrl: String?
+    private let videoCover: String?
+    private let cover: String?
+    private let coverURLValue: String?
+    private let shortCover: String?
+    private let previewUrl: String?
     private let m3u8Url: String?
+    private let fileUrl: String?
+    private let originUrl: String?
+    private let mimeType: String?
     private let timestamp: ServiceID?
     private(set) var flowDetail: DriveCollection? = nil
 
@@ -23,8 +33,26 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         if let title = flowDetail?.title.nilIfBlank, title != L10n.text("Untitled clip") { return title }
         return sourceName?.nilIfBlank ?? L10n.text("Untitled clip")
     }
-    var coverURL: URL? { WebAddress.media(coverImage) ?? flowDetail?.coverURL ?? flowDetail?.previewImageURL }
-    var playbackURL: URL? { WebAddress.media(m3u8Url) ?? flowDetail?.clip?.playbackURL }
+    var coverURL: URL? {
+        [coverURLValue, coverUrl, coverImage, shortCover, videoCover, cover].lazy.compactMap(WebAddress.cover).first
+            ?? flowDetail?.coverURL ?? WebAddress.cover(previewUrl) ?? flowDetail?.previewImageURL
+    }
+    var originalURL: URL? { WebAddress.media(fileUrl) ?? WebAddress.media(originUrl) ?? flowDetail?.fileURL }
+    private var fileType: UTType? {
+        if let mimeType, let type = UTType(mimeType: mimeType), type != .data { return type }
+        return UTType(filenameExtension: ((sourceName ?? name) as NSString).pathExtension)
+    }
+    var isAudio: Bool { fileType?.conforms(to: .audio) == true || flowDetail?.mediaKind == .audio }
+    var documentURL: URL? { originalURL ?? flowDetail?.previewFileURL ?? WebAddress.media(previewUrl) }
+    var photoURL: URL? {
+        if let detail = flowDetail, detail.isImage { return detail.previewImageURL }
+        guard fileType?.conforms(to: .image) == true else { return nil }
+        return WebAddress.media(previewUrl) ?? originalURL
+    }
+    var playbackURL: URL? {
+        guard !isAudio else { return nil }
+        return WebAddress.media(m3u8Url) ?? flowDetail?.clip?.playbackURL ?? (fileType?.conforms(to: .movie) == true ? originalURL : nil)
+    }
     var displayFileSize: Int64? {
         if let fileSize, fileSize > 0 { return fileSize }
         return flowDetail?.byteCount ?? (isFolder ? nil : fileSize.flatMap { $0 >= 0 ? $0 : nil })
@@ -37,12 +65,49 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         return node
     }
 
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        func integer(_ key: CodingKeys) throws -> Int64? {
+            guard let raw = try fields.decodeIfPresent(ServiceID.self, forKey: key) else { return nil }
+            guard let number = Int64(raw.value) else { throw GlamoError.invalidResponse }
+            return number
+        }
+        guard let node = try integer(.id), node > 0, let parent = try integer(.parentId), parent >= 0 else {
+            throw GlamoError.invalidResponse
+        }
+        id = node
+        parentId = parent
+        customName = try fields.decodeIfPresent(String.self, forKey: .customName)
+        guard let folder = try fields.decode(LandingValue.self, forKey: .isFolder).flag else {
+            throw GlamoError.invalidResponse
+        }
+        isFolder = folder
+        externalLinks = try fields.decodeIfPresent(String.self, forKey: .externalLinks)
+        childrenSyncStatus = try integer(.childrenSyncStatus).flatMap { Int(exactly: $0) }
+        fileSize = try integer(.fileSize)
+        sourceName = try fields.decodeIfPresent(String.self, forKey: .sourceName)
+        sourceID = try fields.decodeIfPresent(ServiceID.self, forKey: .sourceID)
+        timestamp = try fields.decodeIfPresent(ServiceID.self, forKey: .timestamp)
+        coverImage = try? fields.decode(String.self, forKey: .coverImage)
+        coverUrl = try? fields.decode(String.self, forKey: .coverUrl)
+        coverURLValue = try? fields.decode(String.self, forKey: .coverURLValue)
+        videoCover = try? fields.decode(String.self, forKey: .videoCover)
+        cover = try? fields.decode(String.self, forKey: .cover)
+        shortCover = try? fields.decode(String.self, forKey: .shortCover)
+        previewUrl = try? fields.decode(String.self, forKey: .previewUrl)
+        m3u8Url = try? fields.decode(String.self, forKey: .m3u8Url)
+        fileUrl = try? fields.decode(String.self, forKey: .fileUrl)
+        originUrl = try? fields.decode(String.self, forKey: .originUrl)
+        mimeType = try? fields.decode(String.self, forKey: .mimeType)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, parentId, customName, isFolder, externalLinks, childrenSyncStatus, fileSize
         case sourceName = "name"
         case sourceID = "flowNetDiskId"
         case timestamp = "createTime"
-        case coverImage, m3u8Url
+        case coverImage, coverUrl, shortCover, videoCover, cover, previewUrl, m3u8Url, originUrl, fileUrl, mimeType
+        case coverURLValue = "coverURL"
     }
 }
 
@@ -50,6 +115,14 @@ struct CloudDrivePage: Decodable {
     static let pageSize = 10
     let list: [CloudDriveNode]
     let total: Int
+
+    init(from decoder: Decoder) throws {
+        struct Page: Decodable { let list: [CloudDriveNode]; let total: ServiceID }
+        let page = try Page(from: decoder)
+        guard let count = Int(page.total.value), count >= 0 else { throw GlamoError.invalidResponse }
+        list = page.list
+        total = count
+    }
 }
 
 struct CloudDriveServiceError: LocalizedError {

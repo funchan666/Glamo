@@ -1,24 +1,19 @@
 import Combine
 import Foundation
-import OSLog
 
 enum CloudSpaceError: LocalizedError {
-    case insufficientSpace, unavailable, copyNotCreated
+    case insufficientSpace, rewardsExhausted, unavailable
 
     var errorDescription: String? {
         switch self {
-        case .insufficientSpace: return L10n.text("Not enough cloud space")
+        case .insufficientSpace, .rewardsExhausted: return L10n.text("Not enough cloud space")
         case .unavailable: return L10n.text("Cloud space could not be calculated.")
-        case .copyNotCreated: return L10n.text("Another copy could not be saved to Ecloud.")
         }
     }
 }
 
 @MainActor
 final class CloudSpaceStore: ObservableObject {
-    #if DEBUG
-    private static let diagnostics = Logger(subsystem: "com.glamo.video", category: "CloudSave")
-    #endif
     private static let gb: Int64 = 1_000_000_000
     private static let maximumGB = Int64.max / gb
     private static let defaultBaseGB = 5
@@ -46,9 +41,9 @@ final class CloudSpaceStore: ObservableObject {
     private var loadedRevision: UInt?
     private var loading: (revision: UInt, task: Task<Void, Error>)?
     private var generation = UUID()
-    private var saving: (id: UUID, task: Task<CloudDriveNode, Error>)?
-    private var pendingSaves = 0
+    @Published private var pendingSaves = 0
     private let defaults: UserDefaults
+    private var previews: [String: (bytes: Int64, expires: ContinuousClock.Instant)] = [:]
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -62,6 +57,7 @@ final class CloudSpaceStore: ObservableObject {
     var usedBytes: Int64? { currentInventory?.totalBytes }
     var remainingBytes: Int64? { usedBytes.map { max(0, capacityBytes - $0) } }
     var canClaimReward: Bool { canClaimReward(grantedGB: rewardGB) }
+    var rewardsExhausted: Bool { !plus && dailyRewardLimit > 0 && dailyRewards.count >= dailyRewardLimit }
     var isSaving: Bool { pendingSaves > 0 }
 
     private func canClaimReward(grantedGB: Int) -> Bool {
@@ -84,6 +80,7 @@ final class CloudSpaceStore: ObservableObject {
             loading = nil
             isRefreshing = false
             self.owner = owner
+            previews.removeAll()
             loadedRevision = nil
             inventory = nil
             refreshError = nil
@@ -172,6 +169,18 @@ final class CloudSpaceStore: ObservableObject {
         isLocked(node) == false && !restrictedMoveIDs.contains(node.id)
     }
 
+    func requireShareable(_ node: CloudDriveNode, owner: ServiceID) throws {
+        guard self.owner == owner, let current = currentInventory?.nodes[node.id],
+              current.parentId == node.parentId, current.isFolder == node.isFolder else {
+            throw GlamoError.service("This file is no longer in your cloud drive.")
+        }
+        try requireUnlocked(current)
+        // A folder may itself be accessible even when it contains locked descendants.
+        guard !restrictedMoveIDs.contains(node.id) else {
+            throw GlamoError.service("This item is locked. Free up cloud space to unlock it.")
+        }
+    }
+
     func node(forLink link: String, owner: ServiceID) -> CloudDriveNode? {
         guard self.owner == owner, let currentInventory,
               let ids = currentInventory.idsByLink[link] else { return nil }
@@ -236,69 +245,161 @@ final class CloudSpaceStore: ObservableObject {
         try Task.checkCancellation()
     }
 
-    func save(link: String, knownBytes: Int64?, isFolder: Bool, api: APIClient, owner: ServiceID) async throws -> CloudDriveNode {
+    private func hasCompleteCopy(link: String, isFolder: Bool, bytes: Int64) -> Bool {
+        guard let currentInventory, let ids = currentInventory.idsByLink[link] else { return false }
+        return ids.contains { id in
+            guard let node = currentInventory.nodes[id], node.parentId == 0, node.isFolder == isFolder,
+                  currentInventory.subtreeBytes[id] == bytes else { return false }
+            // A synced folder can keep its old source size after a child is removed.
+            return node.displayFileSize == nil || node.displayFileSize == bytes
+        }
+    }
+
+    func historyNode(_ id: Int64, owner: ServiceID) -> CloudDriveNode? {
+        guard self.owner == owner else { return nil }
+        return currentInventory?.nodes[id]
+    }
+
+    var recentSaves: [CloudDriveNode] {
+        currentInventory?.recentSaves ?? []
+    }
+
+    func matchingFiles(_ text: String, owner: ServiceID) -> [CloudDriveNode] {
+        guard self.owner == owner, !text.isEmpty, let inventory = currentInventory else { return [] }
+        return inventory.nodes.values.filter { $0.name.localizedStandardContains(text) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    struct Selection {
+        let files: [DriveCollection]
+        let sizes: [String: Int64]
+        let bytes: Int64
+        let revision: UInt
+    }
+
+    func measure(_ items: [DriveCollection], api: APIClient, owner: ServiceID) async throws -> Selection {
+        try await prepareSaveInventory(api: api, owner: owner)
+        let revision = api.cloudDriveRevision
+        guard self.owner == owner, api.session?.userId == owner, usedBytes != nil,
+              !items.isEmpty else { throw CloudSpaceError.unavailable }
+        var seen = Set<String>()
+        var links: [String] = []
+        var files: [DriveCollection] = []
+        for item in items {
+            guard let link = item.externalLinks?.nilIfBlank else { throw GlamoError.invalidResponse }
+            if seen.insert(link).inserted { links.append(link); files.append(item) }
+        }
+
+        // The preview endpoint measures nested folders without materializing them. Reuse a
+        // short-lived quote for the same guest between checkbox updates and confirmation.
+        let now = ContinuousClock.now
+        previews = previews.filter { $0.value.expires > now }
+        var sizes: [String: Int64] = [:]
+        for link in links { sizes[link] = previews[link]?.bytes }
+        let missing = links.filter { sizes[$0] == nil }
+        try await withThrowingTaskGroup(of: (String, Int64).self) { group in
+            var queue = missing.makeIterator()
+            var running = 0
+            while true {
+                try Task.checkCancellation()
+                while running < 4, let link = queue.next() {
+                    running += 1
+                    group.addTask {
+                        let size = try await api.previewBinding(link: link, owner: owner)
+                        return (link, size)
+                    }
+                }
+                guard let (link, size) = try await group.next() else { break }
+                running -= 1
+                sizes[link] = size
+                if self.owner == owner, api.session?.userId == owner {
+                    previews[link] = (size, ContinuousClock.now.advanced(by: .seconds(20)))
+                }
+            }
+        }
+        guard api.cloudDriveRevision == revision, self.owner == owner, api.session?.userId == owner else {
+            throw CloudSpaceError.unavailable
+        }
+        var sum: Int64 = 0
+        var additions: [DriveCollection] = []
+        for (link, file) in zip(links, files) {
+            guard let bytes = sizes[link], bytes >= 0 else { throw CloudSpaceError.unavailable }
+            if hasCompleteCopy(link: link, isFolder: file.isFolder, bytes: bytes) { continue }
+            guard bytes <= Int64.max - sum else { throw CloudSpaceError.unavailable }
+            sum += bytes
+            additions.append(file)
+        }
+        return Selection(files: additions, sizes: sizes, bytes: sum, revision: revision)
+    }
+
+    struct BatchResult {
+        var confirmed = Set<String>()
+        var failure: Error?
+        var submitted = false
+    }
+
+    func saveSelection(_ items: [DriveCollection], api: APIClient, owner: ServiceID) async throws -> BatchResult {
+        guard !isSaving else { throw CloudSpaceError.unavailable }
         pendingSaves += 1
         defer { pendingSaves -= 1 }
-        // Admission and the bind must not interleave with another local save.
-        while let previous = saving {
-            _ = await previous.task.result
+        try await refresh(api: api, owner: owner, force: true)
+        let plan = try await measure(items, api: api, owner: owner)
+        var result = BatchResult()
+        let links = plan.files.compactMap(\.externalLinks)
+        result.confirmed = Set(plan.sizes.keys).subtracting(links)
+        var outstanding = plan.bytes
+        var revision = plan.revision
+        for start in stride(from: 0, to: links.count, by: 100) {
             try Task.checkCancellation()
-        }
-        let ticket = UUID()
-        let task = Task<CloudDriveNode, Error> { @MainActor in
-            defer { if self.saving?.id == ticket { self.saving = nil } }
+            updateDay()
             guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
-            #if DEBUG
-            let preflightStarted = ContinuousClock.now
-            #endif
-            let cachedBytes = self.source === api ? self.currentInventory?.cachedSizeForShare(link: link, isFolder: isFolder) : nil
-            async let readyInventory: Void = self.prepareSaveInventory(api: api, owner: owner)
-            let bytes: Int64
-            if let knownBytes, knownBytes > 0 {
-                bytes = knownBytes
-            } else if let cachedBytes {
-                bytes = cachedBytes
-            } else {
-                bytes = try await api.bytesToSave(link: link, knownBytes: knownBytes, isFolder: isFolder, owner: owner)
+            guard revision == api.cloudDriveRevision, let remainingBytes else {
+                result.failure = CloudSpaceError.unavailable
+                break
             }
-            try await readyInventory
-            if self.currentInventory == nil { try await self.refresh(api: api, owner: owner) }
-            #if DEBUG
-            Self.diagnostics.debug("Checked inventory and size in \(String(describing: preflightStarted.duration(to: .now)), privacy: .public)")
-            #endif
-            self.updateDay()
-            guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
-            guard let baseline = self.currentInventory, let used = baseline.totalBytes, bytes >= 0 else {
-                throw CloudSpaceError.unavailable
+            guard outstanding <= remainingBytes else {
+                result.failure = CloudSpaceError.insufficientSpace
+                break
             }
-            let capacity = self.capacityBytes
-            guard used <= capacity, bytes <= capacity - used else { throw CloudSpaceError.insufficientSpace }
-            let revision = api.cloudDriveRevision
-            let node: CloudDriveNode
+            let end = min(start + 100, links.count)
+            let batch = Array(links[start..<end])
+            let expected = Dictionary(uniqueKeysWithValues: zip(batch, plan.files[start..<end].map(\.isFolder)))
+            var failure: Error?
             do {
-                #if DEBUG
-                let bindStarted = ContinuousClock.now
-                defer { Self.diagnostics.debug("Bind finished in \(String(describing: bindStarted.duration(to: .now)), privacy: .public)") }
-                #endif
-                node = try await api.bindCloudLink(link, parentID: 0, owner: owner)
+                result.submitted = true
+                let nodes = try await api.bindCloudLinks(batch, parentID: 0, owner: owner)
+                var ids = Set<Int64>()
+                var valid = Set<String>()
+                for node in nodes {
+                    guard let link = node.externalLinks, let bytes = plan.sizes[link],
+                          expected[link] == node.isFolder, node.parentId == 0, node.fileSize == bytes,
+                          ids.insert(node.id).inserted, valid.insert(link).inserted else { throw GlamoError.invalidResponse }
+                }
+                result.confirmed.formUnion(valid)
+                if valid.count != batch.count { failure = GlamoError.invalidResponse }
+            } catch { failure = error }
+
+            // Re-read after each write, including timeouts. An unconfirmed mutation is never replayed automatically.
+            try api.confirmCloudDriveChange(owner: owner)
+            revision = api.cloudDriveRevision
+            do { try await refresh(api: api, owner: owner, force: true) }
+            catch {
+                if end < links.count || failure != nil { result.failure = failure ?? error }
+                break
             }
-            guard baseline.nodes[node.id] == nil else { throw CloudSpaceError.copyNotCreated }
-            guard node.id > 0, node.parentId == 0, node.externalLinks == link, node.isFolder == isFolder else {
-                throw GlamoError.invalidResponse
+            for link in batch {
+                guard let bytes = plan.sizes[link], let folder = expected[link] else { continue }
+                if hasCompleteCopy(link: link, isFolder: folder, bytes: bytes) { result.confirmed.insert(link) }
+                outstanding -= bytes
             }
-            // Apply the confirmed insertion locally unless another mutation or reload intervened.
-            if api.cloudDriveRevision == revision &+ 1, self.loadedRevision == revision,
-               self.owner == owner, self.loading == nil,
-               !node.isFolder || node.childrenSyncStatus != 2,
-               let updated = try? baseline.adding(node, knownBytes: bytes) {
-                self.loadedRevision = api.cloudDriveRevision
-                self.inventory = updated
-                self.recalculateLocks()
+            if !batch.allSatisfy({ result.confirmed.contains($0) }) {
+                result.failure = failure ?? GlamoError.invalidResponse
+                break
             }
-            return node
         }
-        saving = (ticket, task)
-        return try await task.value
+        try Task.checkCancellation()
+        guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
+        return result
     }
 
     private func prepareSaveInventory(api: APIClient, owner: ServiceID) async throws {
@@ -323,36 +424,17 @@ private struct CloudSpaceInventory {
     let groupForNode: [Int64: Int64]
     let idsByLink: [String: [Int64]]
     let totalBytes: Int64?
+    let subtreeBytes: [Int64: Int64]
     private let hasUnexpandedFolders: Bool
     private let groups: [(id: Int64, bytes: Int64?)]
-    private let recoveredSizes: [Int64: Int64]
+    var recentSaves: [CloudDriveNode] {
+        groups.suffix(10).reversed().compactMap { nodes[$0.id] }
+    }
     private let shareSizes: [SizeSource: RecoveredSize]
 
     func needsLookup(_ link: String?) -> Bool {
         guard let link else { return false }
         return idsByLink[link] == nil && hasUnexpandedFolders
-    }
-
-    func cachedSizeForShare(link: String, isFolder: Bool) -> Int64? {
-        guard let size = shareSizes[SizeSource(link: link, isFolder: isFolder)],
-              size.expires > .now else { return nil }
-        return size.bytes
-    }
-
-    func adding(_ node: CloudDriveNode, knownBytes: Int64) throws -> Self {
-        var nodes = self.nodes
-        nodes[node.id] = node
-        var recoveredSizes = self.recoveredSizes
-        recoveredSizes[node.id] = knownBytes
-        var shareSizes = self.shareSizes
-        if let link = node.externalLinks {
-            let source = SizeSource(link: link, isFolder: node.isFolder)
-            let now = ContinuousClock.now
-            if (shareSizes[source]?.expires ?? now) <= now {
-                shareSizes[source] = RecoveredSize(bytes: knownBytes, expires: now.advanced(by: .seconds(60)))
-            }
-        }
-        return try Self(nodes: nodes, recoveredSizes: recoveredSizes, shareSizes: shareSizes)
     }
 
     @MainActor
@@ -491,7 +573,6 @@ private struct CloudSpaceInventory {
     private init(nodes: [Int64: CloudDriveNode], recoveredSizes: [Int64: Int64],
                  shareSizes: [SizeSource: RecoveredSize]) throws {
         self.nodes = nodes
-        self.recoveredSizes = recoveredSizes
         self.shareSizes = shareSizes
         hasUnexpandedFolders = nodes.values.contains { $0.isBoundFolder && $0.childrenSyncStatus != 2 }
         let children = Dictionary(grouping: nodes.values, by: \.parentId)
@@ -534,6 +615,7 @@ private struct CloudSpaceInventory {
             if $0.date != $1.date { return ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
             return $0.node.id < $1.node.id
         }.map { (id: $0.node.id, bytes: sizes[$0.node.id]) }
+        self.subtreeBytes = sizes
         self.totalBytes = Self.sum(groups.map { $0.bytes })
     }
 

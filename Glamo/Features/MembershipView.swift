@@ -133,6 +133,7 @@ struct MembershipView: View {
         VStack(alignment: .leading, spacing: 0) {
             benefit("Up to 10 TB of cloud storage", symbol: .driveFolder)
             benefit("Ad-free", symbol: .close)
+            benefit("Faster transfers with Plus", symbol: .driveActivity)
             benefit("Preview unsaved shared photos and videos", symbol: .play)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -637,6 +638,9 @@ private struct CloudSpaceBalance: View {
 
 struct CloudSpaceNotice: View {
     let insufficient: Bool
+    var noReward = false
+    var beforeSave = false
+    var cancelSave: (() -> Void)? = nil
     @EnvironmentObject private var capacity: CloudSpaceStore
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
@@ -650,19 +654,21 @@ struct CloudSpaceNotice: View {
     @State private var paywall = false
 
     private var offersReward: Bool {
-        capacity.canClaimReward && commerce.hasVerifiedRightsForCurrentAccount
+        !noReward && capacity.canClaimReward && commerce.hasVerifiedRightsForCurrentAccount
+            && ads.hasStorageRewardPlacement(commerce: commerce)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                LocalizedText(awardedGB != nil ? "Cloud space added" : insufficient ? "Not enough cloud space" : "Cloud storage")
+                LocalizedText(awardedGB != nil ? "Cloud space added" : insufficient ? "Not enough cloud space" : beforeSave ? "Get more space" : "Cloud storage")
                     .driveFont(20, relativeTo: .headline, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 if awardedGB == nil {
                     IconButton(symbol: .close, label: "Close") {
                         pendingTask?.cancel()
+                        cancelSave?()
                         dismiss()
                     }
                 }
@@ -682,6 +688,11 @@ struct CloudSpaceNotice: View {
                 if !commerce.hasVerifiedMembership {
                     LocalizedText("Temporary space resets at 04:00 UTC.")
                         .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                    if insufficient && !offersReward && commerce.hasVerifiedRightsForCurrentAccount {
+                        LocalizedText(noReward || capacity.rewardsExhausted
+                                      ? "No more space rewards today." : "A storage reward is unavailable right now.")
+                            .font(.glam(.footnote))
+                    }
                     if offersReward {
                         Button { pendingTask = Task { await watch() } } label: {
                             if working { ProgressView().accessibilityLabel("Loading…") }
@@ -691,6 +702,10 @@ struct CloudSpaceNotice: View {
                     }
                     Button { paywall = true } label: { LocalizedText("Get Plus") }
                         .buttonStyle(DriveDialogButtonStyle(primary: !offersReward)).disabled(working)
+                }
+                if beforeSave {
+                    Button { dismiss() } label: { LocalizedText("Continue saving") }
+                        .buttonStyle(DriveDialogButtonStyle()).disabled(working)
                 }
             }
         }
@@ -859,5 +874,103 @@ struct WatchLimitPrompt: View {
         }
         if requestedReward { ads.luckyReward = nil }
         finish()
+    }
+}
+
+enum DailyOffer {
+    static func claim(_ placement: String, owner: String) -> Bool {
+        let defaults = UserDefaults.standard
+        let key = "Ecloud.offer.\(placement).\(owner)"
+        let today = Calendar.current.startOfDay(for: Date())
+        if let date = defaults.object(forKey: key) as? Date, date >= today { return false }
+        defaults.set(today, forKey: key)
+        return true
+    }
+}
+
+struct PlusInvitation: View {
+    let title: String
+    let message: String
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var commerce: CommerceStore
+    @State private var plans = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                LocalizedText(title).font(.glam(.title2, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                IconButton(symbol: .close, label: "Close") { dismiss() }
+            }
+            LocalizedText(message).font(.glam(.body)).foregroundStyle(DriveStyle.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { plans = true } label: { LocalizedText("Get Plus") }.buttonStyle(DriveDialogButtonStyle(primary: true))
+            Button { dismiss() } label: { LocalizedText("Maybe Later") }.buttonStyle(DriveDialogButtonStyle())
+        }
+        .padding(20).foregroundStyle(DriveStyle.ink)
+        .fullScreenCover(isPresented: $plans, onDismiss: { dismiss() }) {
+            MembershipView().environment(\.driveFloatingPresentation, false)
+        }
+        .onChange(of: commerce.hasVerifiedMembership) { _, active in if active && !plans { dismiss() } }
+    }
+}
+
+struct DriveIntroduction: View {
+    let finish: () -> Void
+    @State private var benefits = false
+    @State private var plans = false
+    @EnvironmentObject private var commerce: CommerceStore
+
+    var body: some View {
+        GeometryReader { geometry in
+            let pane = drivePaneMargins(in: geometry, includesHorizontalFold: true)
+            let height = max(0, geometry.size.height - pane.top - pane.bottom)
+            ScrollView {
+                VStack(spacing: 22) {
+                    HStack {
+                        if benefits { IconButton(symbol: .back, label: "Back", glass: true) { benefits = false } }
+                        Spacer()
+                        Text(verbatim: benefits ? "2 / 2" : "1 / 2").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(benefits ? "DrivePlusArtwork" : "DriveShelf").resizable().scaledToFit()
+                        .frame(maxHeight: min(226, height * 0.28)).accessibilityHidden(true)
+                    LocalizedText(benefits ? "Ecloud Plus" : "Ecloud")
+                        .driveFont(32, relativeTo: .largeTitle, weight: .bold).accessibilityAddTraits(.isHeader)
+                    VStack(alignment: .leading, spacing: 16) {
+                        if benefits {
+                            line(.driveFolder, "Up to 10 TB of cloud storage")
+                            line(.driveActivity, "Faster transfers with Plus")
+                            line(.play, "Preview unsaved shared photos and videos")
+                            line(.close, "Ad-free")
+                        } else {
+                            line(.link, "Save files here from a shared link.")
+                            line(.driveFolder, "Search your files")
+                            line(.driveRecent, "Continue from where you stopped.")
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(20).driveGlassCard()
+                    Spacer(minLength: 0)
+                    VStack(spacing: 10) {
+                        if !commerce.hasVerifiedMembership {
+                            ActionButton(title: benefits ? "Get Plus" : "Next") {
+                                if benefits { plans = true } else { benefits = true }
+                            }
+                        }
+                        ActionButton(title: commerce.hasVerifiedMembership ? "Got it" : "Use for free", primary: false, action: finish)
+                    }
+                }.padding(22).frame(maxWidth: 480, minHeight: height).frame(maxWidth: .infinity)
+            }.scrollBounceBehavior(.basedOnSize).padding(pane)
+        }
+        .driveScreenBackground()
+        .fullScreenCover(isPresented: $plans, onDismiss: {
+            if commerce.hasVerifiedMembership { finish() }
+        }) { MembershipView() }
+    }
+
+    private func line(_ icon: GlamoGlyph, _ key: String) -> some View {
+        HStack(spacing: 14) {
+            Glyph(symbol: icon, size: 20, tint: DriveStyle.link).frame(width: 26)
+            LocalizedText(key).font(.glam(.body)).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

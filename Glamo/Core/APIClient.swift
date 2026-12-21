@@ -7,6 +7,8 @@ import OSLog
 private struct CloudResponseStatus: Decodable {
     let code: Int
     let msg: String?
+    let reason: String?
+    let rewardAvailable: Bool?
 }
 
 private enum CloudRequestScope {
@@ -22,6 +24,7 @@ private enum CloudRequestScope {
 
 struct GlamoConfiguration {
     let apiBaseURL: URL?
+    var uploadBaseURL: URL? = nil
     let bundleID: String // Installed identity: signing and background transfers.
     let servicePackageName: String // Backend registration, independent of this test build.
     let version: String
@@ -34,9 +37,11 @@ struct GlamoConfiguration {
         let bundle = Bundle.main
         let host = (bundle.object(forInfoDictionaryKey: "GlamoAPIHost") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let base = host.isEmpty || host.contains("$(") ? nil : URL(string: "https://" + host)
-        return Self(apiBaseURL: base, bundleID: bundle.bundleIdentifier ?? "",
+        let uploadHost = (bundle.object(forInfoDictionaryKey: "GlamoUploadHost") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let upload = uploadHost.isEmpty || uploadHost.contains("$(") ? base : URL(string: "https://" + uploadHost)
+        return Self(apiBaseURL: base, uploadBaseURL: upload, bundleID: bundle.bundleIdentifier ?? "",
                     servicePackageName: (bundle.object(forInfoDictionaryKey: "GlamoServicePackageName") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                    version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0",
+                    version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.1",
                     privacyURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoPrivacyURL") as? String),
                     termsURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoTermsURL") as? String),
                     websiteURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoWebsiteURL") as? String))
@@ -86,6 +91,11 @@ enum InstallationIdentity {
         try files.createDirectory(at: support, withIntermediateDirectories: true)
         var marker = support.appendingPathComponent("GlamoInstallation")
         let existing = try? String(contentsOf: marker, encoding: .utf8)
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "Ecloud.introComplete") == nil {
+            let legacy = files.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("GlamoMedia")
+            defaults.set(existing == "ready" || files.fileExists(atPath: legacy.path), forKey: "Ecloud.introComplete")
+        }
         if existing == "ready" { return }
         // Older versions always created this sandbox directory. Preserve their UUID on
         // upgrade; an uninstall removes it. Keychain alone is not evidence of an install.
@@ -236,19 +246,19 @@ final class APIClient: ObservableObject {
 
     func releaseConfiguration() async throws -> ReleaseConfiguration {
         guard let session else { throw GlamoError.unauthorized }
-        return try await perform("/app-api/flow/release-package/getV2", query: [
+        return try await perform("/app-api/ecloud/release-package/getV2", query: [
             "platform": "IOS", "name": GlamoConfiguration.applicationName, "version": configuration.version,
             "lang": AppLanguage.current.rawValue, "userId": session.userId.value,
-            "time": TimeZone.current.identifier, "input": UITextInputMode.activeInputModes.compactMap(\.primaryLanguage).joined(separator: ",")
-        ], authenticated: false)
+            "time": TimeZone.current.identifier
+        ], scope: .drive(session.userId))
     }
     func feed(query: String, feedID: String?, cursor: String?) async throws -> LessonFeedPage {
         guard let session else { throw GlamoError.unauthorized }
         var queryItems = ["userId": session.userId.value, "packageName": configuration.servicePackageName, "pageSize": "10"]
         if let feedID = feedID?.nilIfBlank { queryItems["feedId"] = feedID }
         if let cursor = cursor?.nilIfBlank { queryItems["cursor"] = cursor }
-        if let query = query.nilIfBlank { queryItems["query"] = query }
-        return try await perform("/app-api/flow/search-check", query: queryItems, emptyDataValue: LessonFeedPage.empty)
+        queryItems["query"] = query
+        return try await perform("/app-api/ecloud/search-check", query: queryItems, emptyDataValue: LessonFeedPage.empty)
     }
 
     func packageCollections(links raw: [String]) async throws -> [DriveCollection] {
@@ -267,7 +277,7 @@ final class APIClient: ObservableObject {
         let body = try JSONSerialization.data(withJSONObject: links.map {
             ["externalLinks": $0, "packageName": configuration.servicePackageName]
         })
-        return try await perform("/app-api/flow/land-page/info_by_links_list", method: "POST", body: body,
+        return try await perform("/app-api/ecloud/land-page/info_by_links_list", method: "POST", body: body,
                                  scope: owner.map(CloudRequestScope.drive))
     }
 
@@ -285,7 +295,7 @@ final class APIClient: ObservableObject {
         // Batch details can omit fields needed by explicit play or download requests.
         cloudBatchDetails = cloudBatchDetails.filter { $0.key.owner == owner && $0.value.expires > now }
         let missing = Set(keys.values).filter { cloudBatchDetails[$0] == nil }.map(\.link).sorted()
-        let batchSize = CloudDrivePage.pageSize
+        let batchSize = 40
         for offset in stride(from: 0, to: missing.count, by: batchSize) {
             let batch = Array(missing[offset..<min(offset + batchSize, missing.count)])
             let requested = Set(batch)
@@ -325,24 +335,25 @@ final class APIClient: ObservableObject {
         guard session?.userId == owner else { throw GlamoError.unauthorized }
         return keys.compactMapValues { cloudBatchDetails[$0]?.item }
     }
-    func collectionPage(link: String, page: Int, pageSize: Int = 10) async throws -> LandingResourcePage {
+    func collectionPage(link: String, page: Int, pageSize: Int = 10, sort: String? = nil) async throws -> LandingResourcePage {
         guard let owner = session?.userId else { throw GlamoError.unauthorized }
-        return try await perform("/app-api/flow/land-page/list_by_links_page", query: [
-            "externalLinks": link, "pageNo": String(page), "pageSize": String(pageSize), "packageName": configuration.servicePackageName
-        ], scope: .drive(owner))
+        var query = ["externalLinks": link, "pageNo": String(page), "pageSize": String(pageSize),
+                     "packageName": configuration.servicePackageName]
+        if let sort = sort?.nilIfBlank { query["sortOrder"] = sort }
+        return try await perform("/app-api/ecloud/land-page/list_by_links_page", query: query, scope: .drive(owner))
     }
     func resolveSavedVideo(_ clip: LessonClip) async throws -> LessonClip {
         let link = DriveCollection.linkID(clip.shortLink ?? clip.id)
-        let info: LandingResource = try await perform("/app-api/flow/land-page/info_by_links", query: [
-            "externalLinks": link, "password": "", "packageName": configuration.servicePackageName
+        let info: LandingResource = try await perform("/app-api/ecloud/land-page/info_by_links", query: [
+            "externalLinks": link, "packageName": configuration.servicePackageName
         ])
         guard var updated = info.collection(id: clip.id)?.clip else { throw GlamoError.invalidResponse }
         updated.title = clip.title
         return updated
     }
     func sharedResource(link: String, owner: ServiceID? = nil) async throws -> DriveCollection {
-        let info: LandingResource = try await perform("/app-api/flow/land-page/info_by_links", query: [
-            "externalLinks": link, "password": "", "packageName": configuration.servicePackageName
+        let info: LandingResource = try await perform("/app-api/ecloud/land-page/info_by_links", query: [
+            "externalLinks": link, "packageName": configuration.servicePackageName
         ], scope: owner.map(CloudRequestScope.drive))
         guard let item = info.collection(id: link) else { throw GlamoError.invalidResponse }
         return item
@@ -408,10 +419,58 @@ final class APIClient: ObservableObject {
     }
 
     func rights() async throws -> UserRights {
-        try await perform("/app-api/member/user/get")
+        guard let owner = session?.userId else { throw GlamoError.unauthorized }
+        return try await perform("/app-api/ecloud/user/get", query: ["userId": owner.value], scope: .drive(owner))
     }
 
     private static let cloudResourcePath = "/app-api/ecloud/resource"
+
+    // Only active, unexpired cloud links count. The paginated feed also includes other sources.
+    private func activeShareCount(owner: ServiceID) async throws -> Int {
+        var page = 1
+        var seen = Set<String>()
+        var active = 0
+        let now = Date()
+        while true {
+            let data: LandingResourcePage = try await perform("/app-api/ecloud/advertisement/page",
+                query: ["type": "6", "pageNo": String(page), "pageSize": "100"], scope: .drive(owner))
+            guard let total = data.total.flatMap({ Int($0.value) }), total >= 0 else { throw GlamoError.invalidResponse }
+            let prior = seen.count
+            for row in data.list {
+                let fields = row.fields
+                guard let id = fields["id"]?.text.nilIfBlank else { throw GlamoError.invalidResponse }
+                guard seen.insert(id).inserted, fields["type"]?.text == "6",
+                      fields["sourceType"]?.text == "5" else { continue }
+                guard let status = fields["status"].flatMap({ Int($0.text) }) else { throw GlamoError.invalidResponse }
+                guard status == 1 else { continue }
+                if let expiry = fields["expireTime"] {
+                    if case .null = expiry { /* No expiry. */ }
+                    else {
+                        guard let end = LandingResource.creationDate(expiry.text) else { throw GlamoError.invalidResponse }
+                        if end <= now { continue }
+                    }
+                }
+                active += 1
+            }
+            if seen.count >= total { return active }
+            guard seen.count > prior else { throw GlamoError.invalidResponse }
+            page += 1
+        }
+    }
+
+    func createShare(node: CloudDriveNode, owner: ServiceID, freeLimit: Int?) async throws -> URL {
+        guard node.id > 0 else { throw GlamoError.invalidResponse }
+        if let freeLimit {
+            guard try await activeShareCount(owner: owner) < freeLimit else { throw TransferRestriction.sharing }
+        }
+        let payload: [String: Any] = ["ecloudIds": [node.id], "packageName": configuration.servicePackageName]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let address: String = try await perform(Self.cloudResourcePath + "/share", method: "POST",
+                                                 body: body, retry: false, scope: .drive(owner))
+        guard let url = WebAddress.media(address), url.scheme?.lowercased() == "https",
+              url.user == nil, url.password == nil else { throw GlamoError.invalidResponse }
+        return url
+    }
 
     func cloudDrivePage(parentID: Int64?, keyword: String?, page: Int, owner: ServiceID,
                         pageSize: Int = CloudDrivePage.pageSize) async throws -> CloudDrivePage {
@@ -424,8 +483,25 @@ final class APIClient: ObservableObject {
         return try await perform(Self.cloudResourcePath + "/tree/page", query: query, scope: .drive(owner))
     }
 
-    func bindCloudLink(_ link: String, parentID: Int64, owner: ServiceID) async throws -> CloudDriveNode {
-        try await cloudNodeMutation("bind", payload: ["externalLinks": link, "parentId": parentID], owner: owner)
+    func previewBinding(link: String, owner: ServiceID) async throws -> Int64 {
+        struct Preview: Decodable {
+            let fileCount: ServiceID
+            let selectedBytes: ServiceID
+        }
+        let body = try JSONSerialization.data(withJSONObject: ["externalLinks": link])
+        let preview: Preview = try await perform(Self.cloudResourcePath + "/bind/preview", method: "POST",
+                                                 body: body, scope: .drive(owner))
+        guard let count = Int64(preview.fileCount.value), count >= 0,
+              let size = Int64(preview.selectedBytes.value), size >= 0 else { throw GlamoError.invalidResponse }
+        return size
+    }
+
+    func bindCloudLinks(_ links: [String], parentID: Int64, owner: ServiceID) async throws -> [CloudDriveNode] {
+        guard (1...100).contains(links.count), Set(links).count == links.count else { throw GlamoError.invalidResponse }
+        let payload: [String: Any] = ["externalLinks": links, "parentId": parentID]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        return try await perform(Self.cloudResourcePath + "/bind/batch", method: "POST",
+                                 body: body, retry: false, scope: .drive(owner))
     }
 
     func createCloudFolder(name: String, parentID: Int64, owner: ServiceID) async throws -> CloudDriveNode {
@@ -467,10 +543,9 @@ final class APIClient: ObservableObject {
 
     func cloudUploadRequest<Value: Decodable>(_ path: String, owner: ServiceID, method: String = "GET",
                                               query: [String: String] = [:], body: Data? = nil) async throws -> Value {
-        var parameters = query
-        parameters["t"] = String(Int64(Date().timeIntervalSince1970 * 1_000)) + String(Int.random(in: 100...999))
-        return try await perform(path, method: method, query: parameters, body: body,
-                                 retry: method == "GET", scope: .upload(owner))
+        let presigning = path.hasPrefix("/s3/multipart/")
+        return try await perform("/app-api/ecloud" + path, method: method, query: query, body: body,
+                                 authenticated: !presigning, retry: false, scope: .upload(owner))
     }
 
     // Payment requests use the immutable order owner. They never silently rebind to a renewed guest.
@@ -515,19 +590,24 @@ final class APIClient: ObservableObject {
                                            body: Data? = nil, authenticated: Bool = true, retry: Bool = true,
                                            missingDataMessage: String? = nil, emptyDataValue: Value? = nil,
                                            scope: CloudRequestScope? = nil) async throws -> Value {
-        guard configuration.isReady, let base = configuration.apiBaseURL,
+        let host: URL?
+        if case .upload = scope { host = configuration.uploadBaseURL ?? configuration.apiBaseURL }
+        else { host = configuration.apiBaseURL }
+        guard configuration.isReady, let base = host,
               var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw GlamoError.configuration }
         if let scope, session?.userId != scope.owner { throw GlamoError.unauthorized }
         var effectiveQuery = query
         // A renewed visitor can have a different user ID.
         if authenticated, effectiveQuery["userId"] != nil { effectiveQuery["userId"] = session?.userId.value }
-        components.queryItems = effectiveQuery.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        components.queryItems = effectiveQuery.isEmpty ? nil : effectiveQuery.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        // Form-style server parsers otherwise turn a literal '+' into a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let url = components.url else { throw GlamoError.configuration }
         #if DEBUG
         // Targeted request diagnostics: never emit credentials or the entered search text.
-        if path == "/app-api/flow/release-package/getV2" {
+        if path == "/app-api/ecloud/release-package/getV2" {
             diagnostics.debug("Release configuration name: \(effectiveQuery["name"] ?? "", privacy: .public)")
-        } else if path == "/app-api/flow/search-check" {
+        } else if path == "/app-api/ecloud/search-check" {
             diagnostics.debug("Search request: query UTF-8 bytes \(effectiveQuery["query"]?.utf8.count ?? 0), paginated \(effectiveQuery["cursor"] != nil)")
         }
         #endif
@@ -564,6 +644,17 @@ final class APIClient: ObservableObject {
             return try await perform(path, method: method, query: query, body: body, authenticated: true, retry: false,
                                      missingDataMessage: missingDataMessage, emptyDataValue: emptyDataValue,
                                      scope: scope)
+        }
+        if scope != nil {
+            if status?.reason == "SHARE_LIMIT" { throw TransferRestriction.sharing }
+            if status?.reason == "UPLOAD_LIMIT" { throw TransferRestriction.upload }
+            if response.statusCode == 507 || status?.code == 507 || status?.reason == "INSUFFICIENT_SPACE"
+                || status?.reason == "INSUFFICIENT_SPACE_NO_REWARD" {
+                if status?.rewardAvailable == false || status?.reason == "INSUFFICIENT_SPACE_NO_REWARD" {
+                    throw CloudSpaceError.rewardsExhausted
+                }
+                throw CloudSpaceError.insufficientSpace
+            }
         }
         if case .drive = scope {
             if let status, status.code != 0 { throw CloudDriveServiceError(code: status.code, message: status.msg) }

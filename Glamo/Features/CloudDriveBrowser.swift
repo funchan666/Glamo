@@ -84,12 +84,15 @@ private final class CloudDirectoryPages: ObservableObject {
 private struct CloudListVersion: Equatable {
     let revision: UInt
     let refresh: Int
+    let owner: ServiceID
+    let historyLinks: [String]?
 }
 
 struct CloudDriveListing: View {
     let owner: ServiceID
     let parentID: Int64?
     var keyword: String? = nil
+    var history: [CloudDriveNode]? = nil
     var showsEmptyState = true
     var refresh = 0
     var canUseGrid = false
@@ -104,28 +107,35 @@ struct CloudDriveListing: View {
     @Environment(\.pauseLocalPlayback) private var pauseLocalPlayback
     @Environment(\.locale) private var locale
     @StateObject private var pages = CloudDirectoryPages(loadsDetails: true)
+    @State private var historyDetails: [String: DriveCollection] = [:]
+    private var displayNodes: [CloudDriveNode] {
+        guard let history else { return pages.displayNodes }
+        return history.map { node in node.withFlowDetail(historyDetails[node.externalLinks ?? ""]) }
+    }
     @State private var folder: CloudDriveNode?
     @State private var options: CloudDriveNode?
+    @Environment(\.incomingShareID) private var incomingShareID
     @State private var media: Media?
     @State private var resolving: CloudDriveNode?
     @State private var mediaError: String?
+    @State private var guide = false
     @State private var played = false
     @State private var playingNode: CloudDriveNode?
 
     private enum Media: Identifiable {
-        case photo(CloudDriveNode, URL)
+        case mixed(CloudDriveNode, [CloudDriveNode])
         case video(RemotePlaybackRequest, [String: CloudDriveNode])
 
         var id: String {
             switch self {
-            case .photo(let node, _): return "photo-\(node.id)"
+            case .mixed(let node, _): return "mixed-\(node.id)"
             case .video(let request, _): return request.id.uuidString
             }
         }
     }
 
     var body: some View {
-        let nodes = pages.displayNodes
+        let nodes = displayNodes
         return VStack(alignment: .leading, spacing: 8) {
             if let mediaError { ErrorNote(message: mediaError) }
             if !nodes.isEmpty {
@@ -181,11 +191,21 @@ struct CloudDriveListing: View {
                     EmptyView()
                 }
             }
-            CloudPageFooter(pages: pages, showsFailureArtwork: showsEmptyState, showsDeviceFiles: parentID == 0) {
-                Task { await pages.load(api: api, owner: owner, parentID: parentID, keyword: keyword) }
+            if history == nil {
+                CloudPageFooter(pages: pages, showsFailureArtwork: showsEmptyState, showsDeviceFiles: parentID == 0) {
+                    Task { await pages.load(api: api, owner: owner, parentID: parentID, keyword: keyword) }
+                }
             }
         }
-        .task(id: CloudListVersion(revision: api.cloudDriveRevision, refresh: refresh)) {
+        .task(id: CloudListVersion(revision: api.cloudDriveRevision, refresh: refresh, owner: owner,
+                                   historyLinks: history?.compactMap(\.externalLinks))) {
+            if let history {
+                let links = history.compactMap(\.externalLinks)
+                let details = try? await api.cloudResourceDetails(links: links, owner: owner)
+                guard !Task.isCancelled, api.session?.userId == owner else { return }
+                historyDetails = details ?? [:]
+                return
+            }
             if keyword != nil {
                 do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             }
@@ -195,19 +215,32 @@ struct CloudDriveListing: View {
             guard let resolving else { return }
             await resolveMedia(resolving)
         }
+        .onChange(of: incomingShareID) { _, _ in
+            played = false
+            resolving = nil
+            media = nil
+            folder = nil
+        }
         .fullScreenCover(item: $folder) { node in
             CloudFolderPage(node: node, owner: owner, parentPath: path)
         }
         .driveDialog(item: $options) { node in
             CloudDriveEditor(owner: owner, parentID: node.parentId, node: node)
         }
+        .driveDialog(isPresented: $guide, onDismiss: {
+            ads.finishGuide(after: .folderReturn, commerce: commerce, owner: owner.value)
+        }) {
+            PlusInvitation(title: "Ecloud Plus", message: "Get up to 10 TB and faster transfers with Ecloud Plus.")
+                .onAppear { ads.markGuideIfDue(commerce: commerce) }
+        }
         .fullScreenCover(item: $media, onDismiss: returnedFromMedia) { item in
             switch item {
-            case .photo(let node, let url):
-                CloudPhotoPreview(url: url, title: node.name, owner: owner.value)
-                    .onChange(of: capacity.isLocked(node), initial: true) { _, locked in
-                        if locked == true { media = nil }
-                    }
+            case .mixed(let node, let files):
+                FilePreviewPager(items: files, selected: node.id) { file in
+                    OwnedPreviewPage(node: file, owner: owner) { played = true }
+                }
+                .environment(\.sharedPreviewOwner, owner.value)
+                .environment(\.ownedCloudPlayback, true)
             case .video(let request, let nodes):
                 LinkedVideoView(search: "", initialClips: request.clips, selectedClipID: request.selectedID,
                                 onPlaybackStarted: { played = true }, authorizeCloudClip: { clip in
@@ -283,6 +316,8 @@ struct CloudDriveListing: View {
             options = node
         } else if node.isFolder {
             folder = node
+        } else if node.photoURL != nil || (node.playbackURL == nil && node.originalURL != nil) {
+            openMixed(node)
         } else if let source = node.playbackURL {
             openVideo(node, url: source)
         } else { resolving = node }
@@ -321,8 +356,8 @@ struct CloudDriveListing: View {
             guard api.session?.userId == owner, resolving?.id == node.id else { return }
             if let source = current.playbackURL {
                 openVideo(current, url: source)
-            } else if let detail, detail.isImage, let url = detail.previewImageURL {
-                media = .photo(current.withFlowDetail(detail), url)
+            } else if current.withFlowDetail(detail).photoURL != nil || current.withFlowDetail(detail).documentURL != nil {
+                openMixed(current.withFlowDetail(detail))
             } else if let detailError {
                 throw detailError
             } else { throw GlamoError.service("Preview unavailable for this file.") }
@@ -334,9 +369,23 @@ struct CloudDriveListing: View {
         }
     }
 
+    private func openMixed(_ selected: CloudDriveNode) {
+        let files = displayNodes.map { $0.id == selected.id ? selected : $0 }.filter {
+            !$0.isFolder && capacity.isLocked($0) != true
+        }
+        guard files.contains(where: { $0.id == selected.id }) else { return }
+        played = false
+        pauseLocalPlayback()
+        media = .mixed(selected, files)
+    }
+
     private func openVideo(_ selected: CloudDriveNode, url: URL) {
+        if displayNodes.contains(where: { !$0.isFolder && $0.id != selected.id && $0.playbackURL == nil && capacity.isLocked($0) != true }) {
+            openMixed(selected)
+            return
+        }
         var cloudNodes: [String: CloudDriveNode] = [:]
-        let clips = pages.displayNodes.compactMap { item -> LessonClip? in
+        let clips = displayNodes.compactMap { item -> LessonClip? in
             let node = item.id == selected.id ? selected : item
             // The player verifies each selection before opening its stream.
             guard !node.isFolder, capacity.isLocked(node) != true,
@@ -361,8 +410,10 @@ struct CloudDriveListing: View {
     private func returnedFromMedia() {
         defer { played = false; playingNode = nil }
         guard played, (parentID ?? 0) > 0, api.session?.userId == owner, phase == .active,
-              !SharedCloudSaveButton.hasActiveSave, !capacity.isSaving else { return }
-        ads.presentInterstitialIfReady(after: .folderReturn, commerce: commerce)
+              !capacity.isSaving else { return }
+        if !ads.resumeInterruptedGuideAfterPlayback(commerce: commerce, owner: owner.value) {
+            guide = ads.guideDue(commerce: commerce)
+        }
     }
 }
 
@@ -517,6 +568,7 @@ struct CloudDriveEditor: View {
     @State private var destinations: [CloudDriveNode] = []
     @State private var saving = false
     @State private var downloading = false
+    @State private var sharing = false
     @State private var error: String?
 
     private enum Mode { case actions, name, move, delete }
@@ -564,9 +616,10 @@ struct CloudDriveEditor: View {
             case .actions:
                 if let node {
                     if itemLocked == false {
-                        if !node.isFolder && node.externalLinks?.nilIfBlank != nil {
+                        if !node.isFolder && (node.externalLinks?.nilIfBlank != nil || node.originalURL != nil) {
                             menuButton("Download file", glyph: .driveActivity) { downloading = true }
                         }
+                        menuButton("Create share link", glyph: .driveShare) { sharing = true }
                         menuButton("Rename", glyph: .edit) { mode = .name }
                         menuButton("Move to folder", glyph: .driveFolder) { mode = .move }
                             .disabled(!capacity.canMove(node))
@@ -601,8 +654,8 @@ struct CloudDriveEditor: View {
                 if let node {
                     Text(verbatim: node.name).driveFont(17, relativeTo: .subheadline, weight: .medium)
                     LocalizedText(node.isFolder
-                                  ? "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available."
-                                  : "Remove this file from your cloud drive? The shared original will stay available.")
+                                  ? "Remove this folder and everything inside it from your cloud drive?"
+                                  : "Remove this file from your cloud drive?")
                         .driveFont(15, relativeTo: .body).foregroundStyle(DriveStyle.secondary)
                     actionButtons("Delete", destructive: true) {
                         mutate { try await api.deleteCloudNode(id: node.id, owner: owner) }
@@ -642,6 +695,9 @@ struct CloudDriveEditor: View {
         .task {
             if itemLocked == nil { try? await capacity.refresh(api: api, owner: owner, force: true) }
         }
+        .driveDialog(isPresented: $sharing) {
+            if let node { CloudSharePanel(node: node, owner: owner) }
+        }
         .fullScreenCover(isPresented: $downloading) {
             if let node { CloudFileDownloadView(node: node, owner: owner) }
         }
@@ -651,7 +707,7 @@ struct CloudDriveEditor: View {
         .onChange(of: itemLocked) { _, locked in
             guard locked == true else { return }
             if node == nil { dismiss() }
-            else if mode != .delete { mode = .actions; downloading = false }
+            else if mode != .delete { mode = .actions; downloading = false; sharing = false }
         }
     }
 
