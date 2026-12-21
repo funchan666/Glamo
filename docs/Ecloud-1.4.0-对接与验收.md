@@ -29,11 +29,11 @@
 | 写入云盘 | 两种上传均调用 `POST net-disk/createFile`，传 `sessionId`、`url`（对象键）、`fileName`、`parentId=0`、`coverFile=false`。检查返回的 `ecloudId`、父级与文件大小。在同一上传面板重试时复用已确认的上传阶段。登记结果不确定时只刷新目录。 |
 | 分享链接 | 普通用户通过 `advertisement/page?type=6` 分页读取分享记录，按记录 ID 去重，统计 `type=6`、`sourceType=5`、`status=1` 且未过期的链接。校验节点和子项锁定状态后，向 `POST resource/share` 提交 `ecloudIds` 数组和 `packageName`，直接读取 `data` 中的 HTTPS 字符串。 |
 
-## 限制与待确认项
+## 业务限制与服务配置
 
 `getV2.quotaConfig` 的 `uploadBytesPerSecond`、`uploadMaxBytes`、`activeLinkLimit` 优先采用下发值。未下发时默认值分别为每秒 37,500 字节、单文件 100,000,000 字节及同时有效 3 条。Ecloud 的免费下载速度仍按更版说明设置为每秒 300,000 字节。
 
-- **上传地址**。预签名、上传确认及登记走 `GLAMO_UPLOAD_HOST`，默认使用业务域名 `rnzxsw.ecloud.website`。若部署了独立上传接口域名，修改该配置即可。文件分片直接发往接口返回的签名地址。
+- Debug 和 Release 均使用 `https://upload.ecloud.website`（`GLAMO_UPLOAD_HOST`）请求上传预签名、确认上传并登记云盘文件。文件分片直接发往接口返回的签名地址。游客会话、搜索、转存和分享仍使用 `https://rnzxsw.ecloud.website`。
 - **文件类型**。免费用户和 Plus 用户都可以多选普通文件，客户端不按扩展名拦截。上传前核对文件非空和可用空间，免费用户另受上传速度与单文件大小限制。
 - **空间提示**。已确认后端没有专用状态码。转存和上传均在客户端比较所需字节数与可用容量。空间不足时，按当前游客的当日奖励记录判断次数是否用完。还有次数且广告可用时提供激励入口，广告暂不可用时单独提示。每日 04:00 UTC 重置。
 - **短链拉起**。已确认落地页配置为 `ecloud://`，客户端仅注册该自定义 URL Scheme。端到端拉起仍待设备验证。

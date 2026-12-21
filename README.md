@@ -18,7 +18,7 @@ Open `Glamo.xcodeproj` and select the shared `Glamo` scheme. The minimum deploym
 
 ## Service configuration
 
-Both Debug and Release use `https://rnzxsw.ecloud.website`. The upload gateway uses `GLAMO_UPLOAD_HOST`, which defaults to the Ecloud API host. The website, privacy policy, and terms point to `https://www.ecloud.website`. The app uses Ecloud's AdMob App ID and takes the app-open, interstitial, and rewarded units from the production `getV2` response.
+Both Debug and Release use `https://rnzxsw.ecloud.website` for the main API and `https://upload.ecloud.website` for upload requests. File parts go directly to the signed storage URLs returned by the upload service. The website, privacy policy, and terms point to `https://www.ecloud.website`. The app uses Ecloud's AdMob App ID and takes the app-open, interstitial, and rewarded units from the production `getV2` response.
 
 ## Verification
 

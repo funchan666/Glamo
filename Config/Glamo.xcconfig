@@ -1,9 +1,8 @@
 // Ecloud production service endpoints and advertising for the Glamo app target.
 PRODUCT_BUNDLE_IDENTIFIER = website.ecloudapp.drivefiles
-// Bare host; the client adds https://.
+// The client adds https:// to both hosts.
 GLAMO_API_HOST = rnzxsw.ecloud.website
-// Override independently if Ecloud provisions a dedicated upload gateway.
-GLAMO_UPLOAD_HOST = $(GLAMO_API_HOST)
+GLAMO_UPLOAD_HOST = upload.ecloud.website
 // Production registration for guest login and media requests.
 GLAMO_SERVICE_PACKAGE_NAME = $(PRODUCT_BUNDLE_IDENTIFIER)
 // Empty expansion preserves // in xcconfig URL values.
