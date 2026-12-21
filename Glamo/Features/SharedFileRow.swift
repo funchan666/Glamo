@@ -188,7 +188,6 @@ struct PreviewInteraction: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
-// Mount only the selected file. Neighbours must not open a stream before their own access checks.
 struct FilePreviewPager<Item: Identifiable, Page: View>: View {
     let items: [Item]
     let selected: Item.ID

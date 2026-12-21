@@ -9,7 +9,6 @@ private struct BrowserLessonSearch: Identifiable, Equatable {
     var url: URL? {
         var address = URLComponents(string: "https://www.google.com/search")
         address?.queryItems = [URLQueryItem(name: "q", value: query)]
-        // Search engines treat an unescaped plus sign as a space.
         if let encoded = address?.percentEncodedQuery {
             address?.percentEncodedQuery = encoded.replacingOccurrences(of: "+", with: "%2B")
         }
@@ -112,14 +111,12 @@ private final class FeedStore: ObservableObject {
         error = nil
         defer { if generation == current { loading = false } }
         do {
-            // Skip a few duplicate/invalid pages, but never spin on an empty service.
             for _ in 0..<3 {
                 if !hasMore {
                     guard allowsNewRounds else { break }
-                    // Do not replace an unmatched explicit query with recommendations.
                     if entries.isEmpty, requestQuery.nilIfBlank != nil { break }
                     feedID = nil; cursor = nil; roundVideoIDs = []
-                    requestQuery = "" // Finished search -> fresh recommendation round.
+                    requestQuery = ""
                     hasMore = true
                 }
                 let previousCursor = cursor
@@ -136,7 +133,6 @@ private final class FeedStore: ObservableObject {
                 cursor = response.nextCursor?.nilIfBlank
                 hasMore = response.hasMore && cursor != nil && cursor != previousCursor
                 if !additions.isEmpty || (sharedOwner != nil && !files.isEmpty) { entries += additions; return }
-                // A direct media address is a fallback only after an empty search-check response.
                 if sharedOwner != nil, resources.isEmpty, !hasMore, response.list.isEmpty,
                    let url = WebAddress.media(requestQuery.trimmingCharacters(in: .whitespacesAndNewlines)),
                    ["mp4", "mov", "m4v", "m3u8"].contains(url.pathExtension.lowercased()) {
@@ -160,7 +156,6 @@ private final class FeedStore: ObservableObject {
                 error = "Couldn’t load files"
             }
         } catch is CancellationError {
-            // Leaving a screen/search is not a service failure.
         } catch {
             if current == generation, !Task.isCancelled { self.error = error.localizedDescription }
         }
@@ -510,7 +505,6 @@ struct LinkedVideoView: View {
                 }
             }
             .onDisappear {
-                // A rewarded ad or the Plus page can temporarily cover the active player.
                 if watchOptionsPresented || nestedPresentationActive {
                     players.suspend()
                     return
@@ -588,7 +582,6 @@ struct LinkedVideoView: View {
         if !checksCloudAccess {
             players.update(entries: feed.entries, selectedID: selection)
         } else if let authorizedEntry, authorizedEntry.id == selection {
-            // Passing only the verified selection prevents automatic media preloading for neighbours.
             players.update(entries: [authorizedEntry], selectedID: selection)
         } else {
             players.releaseAll()
@@ -613,7 +606,6 @@ struct LinkedVideoView: View {
             }
             try Task.checkCancellation()
             guard visible, canPlay, self.activeID == activeID else { return }
-            // A quota change that leaves this selection playable should preserve its current time and buffer.
             if authorizedEntry?.id == activeID, players.controllers[activeID] != nil { return }
             let verified = PlaybackQueueEntry(id: activeID, clip: clip)
             authorizedEntry = verified
@@ -688,7 +680,6 @@ struct LinkedVideoView: View {
               feed.entries.indices.contains(index + 1) else { return nil }
         let nextID = feed.entries[index + 1].id
         return {
-            // Use the same selection and quota admission as a vertical swipe.
             guard activeID == id else { return }
             activeID = nextID
         }
@@ -712,8 +703,6 @@ private extension EnvironmentValues {
     }
 }
 
-// Enforce admission at the paging boundary, so denied pages cannot strand the
-// user on a succession of unplayable videos. Returning to admitted clips is free.
 private struct PlayerPagingAccess: ViewModifier {
     let entries: [PlaybackQueueEntry]
     @Binding var selectedID: String?
@@ -783,7 +772,6 @@ private struct PlayerPagingAccess: ViewModifier {
         players.controllers.values.forEach { $0.pause() }
         players.suspend()
         if let admittedID, admittedID != id {
-            // A new deliberate swipe may prompt again; dismissal itself never does.
             watchOptionsPresented = true
             selectedID = admittedID
         } else {
@@ -798,8 +786,6 @@ private struct PlayerPagingAccess: ViewModifier {
     }
 }
 
-// Count the cue only after an uninterrupted presentation. The old flag could
-// be consumed by buffering or a sheet before the user had time to read it.
 private struct PlayerSwipeHint: View {
     let eligible: Bool
     @AppStorage("glamo.player.completedSwipeHint.v6") private var alreadyShown = false
@@ -807,7 +793,6 @@ private struct PlayerSwipeHint: View {
     @Environment(\.scenePhase) private var phase
     @State private var showing = false
     var body: some View {
-        // Keep the task mounted while the short, noninteractive cue is hidden.
         Color.clear.frame(height: 0)
             .overlay(alignment: .bottom) {
                 if showing && eligible && !alreadyShown && phase == .active {
@@ -861,7 +846,6 @@ private struct ClipPage: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     let clip: LessonClip
     let active: Bool
-    // Read from the enclosing safe container; video fills the expanded viewport.
     var controlInsets = EdgeInsets()
     @ObservedObject var playback: PlaybackController
     var didStartPlaying: () -> Void = {}
@@ -918,9 +902,6 @@ private struct ClipPage: View {
                 guard canControlPlayback, firstFrameReady, !hasFinished, !scrubbing else { return }
                 if showsControls { playback.toggle() } else { revealControls() }
             }
-            // Only the video backdrop owns this gesture; controls and the
-            // scrubber above it keep their own touches. Vertical paging wins
-            // unless the completed gesture is decisively leftward.
             .simultaneousGesture(DragGesture(minimumDistance: 32).onEnded { value in
                 guard active, visible, phase == .active, !ads.isPresenting,
                       !pagingGate, !options, !editor, !scrubbing,
@@ -1401,7 +1382,6 @@ private struct ClipPage: View {
     private func selectQueueEntry(_ id: String) {
         guard active, queue.contains(where: { $0.id == id }) else { return }
         guard id != queueEntryID else { closeOptions(); return }
-        // The paging selection handles allowance checks and starts the selected clip.
         options = false
         resumeAfterSheet = false
         chooseQueueEntry(id)
@@ -1415,8 +1395,6 @@ private struct ClipPage: View {
                    width: max(0, size.width - insets.leading - insets.trailing),
                    height: max(0, size.height - insets.top - insets.bottom))
         }
-        // The default query returns frames in the layout's logical direction,
-        // matching the leading and trailing padding used by the controls.
         for region in viewport.reservedRegions(kind: .division) where region.isActive {
             let bounds = usableBounds()
             let split = region.frame.intersection(bounds)
@@ -1463,7 +1441,6 @@ private struct ClipPage: View {
         allowed = !requiresWatchAllowance || quota.mayWatch(clip.id, premium: commerce.premium)
         if !allowed {
             playback.pause()
-            // Paging owns automatic prompts; this page retains the explicit reward action.
             return
         }
         let source = sharedOwner == nil ? library.playbackURL(for: clip) : clip.playbackURL
@@ -1688,7 +1665,6 @@ private struct LinkedVideoQualityPicker: View {
         let isSelected = selected == size
         return Button {
             guard let item = playback.player.currentItem else { return }
-            // Apply a real HLS resolution ceiling without replacing or restarting the item.
             item.preferredMaximumResolution = size
             selected = size
             close()
@@ -1735,7 +1711,7 @@ private struct LinkedVideoQualityPicker: View {
         } catch {
             guard !Task.isCancelled, playback.player.currentItem === item else { return }
             if item.status == .readyToPlay, item.presentationSize != .zero {
-                resolutions = [] // A fixed-quality file has no alternate HLS variants.
+                resolutions = []
             } else {
                 loadError = error.localizedDescription
             }
@@ -1839,7 +1815,6 @@ struct PlayerProgressControl: View {
                 get: { displayedPosition },
                 set: {
                     scrubPosition = $0
-                    // During a drag, move the UI only. Seek once on release.
                     if !scrubbing { playback.seek($0) }
                 }
             ), range: 0...max(1, timeline.duration), label: "Playback position",
@@ -1867,14 +1842,13 @@ struct PlayerProgressControl: View {
         let total = durationLabel(timeline.duration)
         let position = durationLabel(displayedPosition)
         let positionTime = ZStack(alignment: .leading) {
-            // Reserve the width of the longest timestamp so dragging keeps the layout steady.
             Text(verbatim: total).hidden()
             Text(verbatim: position)
         }
         .font(.glam(.subheadline, weight: .semibold).monospacedDigit())
         .foregroundStyle(scrubbing ? tint : GlamoStyle.ink)
         .environment(\.layoutDirection, .leftToRight)
-        .accessibilityHidden(true) // The slider already announces this value.
+        .accessibilityHidden(true)
 
         let totalTime = LocalizedText("Duration · %@", total)
             .font(.glam(.caption, weight: .medium).monospacedDigit())

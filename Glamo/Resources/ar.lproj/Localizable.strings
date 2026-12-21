@@ -1,4 +1,3 @@
-// App-owned copy. Remote content and prices are not translated.
 "Link email" = "ربط البريد الإلكتروني";
 "Change email" = "تغيير البريد الإلكتروني";
 "Email address" = "عنوان البريد الإلكتروني";
@@ -298,7 +297,6 @@
 
 "No more videos are available right now. Try again." = "لا توجد فيديوهات إضافية حاليًا. حاول مرة أخرى.";
 
-
 "Renews automatically. Cancel in your Apple account at least 24 hours before renewal." = "يتجدد تلقائيًا. ألغِ الاشتراك من حساب Apple قبل التجديد بـ24 ساعة على الأقل.";
 
 "Buffering…" = "جارٍ التخزين المؤقت…";
@@ -326,7 +324,6 @@
 
 "Clear link" = "مسح الرابط";
 
-/* Playback and local library feedback */
 "Favorite" = "تفضيل";
 "Favorited" = "مفضّل";
 "View" = "عرض";
@@ -369,13 +366,11 @@
 "Web search" = "بحث الويب";
 "Opening page…" = "جارٍ فتح الصفحة…";
 
-/* Ecloud Plus */
 "Plus benefits" = "مزايا Plus";
 "Choose your plan" = "اختر خطة اشتراك";
 "Reload plans" = "إعادة تحميل الخطط";
 "Subscribe to Plus" = "اشترك في Plus";
 
-/* App startup and video links */
 "Opening Ecloud…" = "جارٍ فتح Ecloud…";
 "Couldn’t connect to Ecloud" = "تعذّر الاتصال بـ Ecloud";
 "Connecting to Ecloud…" = "جارٍ الاتصال بـ Ecloud…";
@@ -440,7 +435,6 @@
 "Waiting for Apple…" = "جارٍ انتظار Apple…";
 "Playback unavailable" = "التشغيل غير متاح";
 
-/* Video workspace */
 "Videos" = "مقاطع الفيديو";
 "Video" = "فيديو";
 "Video files" = "ملفات الفيديو";
@@ -464,7 +458,6 @@
 "MP4 and M4A export" = "تصدير بصيغة MP4 وM4A";
 "Processed on your device. Finished files appear in Files under Exports." = "تتم المعالجة على جهازك. ستجد الملفات الجاهزة في الملفات ضمن الصادرات.";
 
-/* Device video library */
 "Recent" = "الأخيرة";
 "Activity" = "النشاط";
 "Settings" = "الإعدادات";
@@ -564,13 +557,11 @@
 "Pause" = "إيقاف مؤقت";
 "Find exported files in %@ › %@." = "تظهر ملفاتك في «%2$@» ضمن «%1$@».";
 
-/* File library membership */
 "Export and share from your video library." = "صدّر الملفات وشاركها من مكتبة الفيديو.";
 "Save a separate MP4 copy of your edits." = "احفظ نسخة منفصلة من الفيديو المُعدّل بصيغة MP4.";
 "Keep just the soundtrack as an M4A file." = "احفظ المسار الصوتي وحده في ملف M4A.";
 "Send an original file or an export to another app." = "أرسل ملفًا أصليًا أو ملفًا مُصدّرًا إلى تطبيق آخر.";
 
-/* Recent, Files and Profile */
 "All Files" = "كل الملفات";
 "Profile" = "الملف الشخصي";
 "No recent activity" = "لا يوجد نشاط حديث";
@@ -621,7 +612,6 @@
 "Files appear here after you finish sharing them with the iOS share sheet. Cancelled or failed shares are not added." = "تظهر الملفات هنا بعد إتمام مشاركتها من خلال لوحة مشاركة iOS. لا تُضاف المشاركات الملغاة أو الفاشلة.";
 "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept." = "يمسح الاستجابات المخزنة مؤقتًا ونُسخ المشاركة المنتهية. تُحفظ فيديوهات مكتبتك ومجلداتها ونُسخ المشاركة الحديثة.";
 
-// Saved videos, offline transfers and playback preferences
 "Waiting to download" = "في انتظار التنزيل";
 "Downloading…" = "جارٍ التنزيل…";
 "Download paused" = "التنزيل متوقف مؤقتًا";
@@ -683,7 +673,6 @@
 
 "Duration unavailable" = "المدة غير متاحة";
 
-// Search-result video actions
 "Video saved" = "محفوظ";
 "Not saved" = "غير محفوظ";
 "Saves a copy for offline playback." = "يحفظ نسخة للمشاهدة دون اتصال.";
@@ -694,7 +683,6 @@
 "Download video" = "تنزيل الفيديو";
 "Saves the video before downloading." = "يحفظ الفيديو قبل تنزيله.";
 
-// One field for library searches, video links and codes
 "Files, video URLs or codes" = "ملفات أو روابط فيديو أو رموز";
 "Search files, video URLs or codes" = "البحث عن ملفات أو روابط فيديو أو رموز";
 "How to search" = "كيفية البحث";
@@ -714,19 +702,16 @@
 "You can still browse files on this device." = "لا يزال بإمكانك تصفّح الملفات على هذا الجهاز.";
 "No transfers yet" = "لا توجد عمليات نقل بعد";
 
-// Player queue and file feedback.
 "File %@ of %@" = "الملف %@ من %@";
 "Not enough device space" = "مساحة الجهاز غير كافية";
 "Free up space on this device to download the file." = "أفرغ بعض المساحة على هذا الجهاز لتنزيل الملف.";
 "OK" = "حسنًا";
 "Enter a folder name." = "أدخل اسمًا للمجلد.";
 
-// Ecloud Plus benefits.
 "Up to 10 TB of cloud storage" = "مساحة تخزين سحابية تصل إلى 10 تيرابايت";
 "Ad-free" = "بلا إعلانات";
 "Preview unsaved shared photos and videos" = "معاينة الصور والفيديوهات المشتركة قبل حفظها";
 
-// Cloud transfers.
 "Upload from Photos" = "الرفع من تطبيق الصور";
 "Upload from Files" = "الرفع من تطبيق الملفات";
 "Upload to Ecloud" = "الرفع إلى Ecloud";
@@ -741,7 +726,6 @@
 "This file changed during upload. Please try again." = "تغيّر هذا الملف أثناء الرفع. حاول مجددًا.";
 "Ecloud returned invalid upload details. Please try again." = "أرسل Ecloud بيانات رفع غير صالحة. حاول مجددًا.";
 
-// Cloud files and previews.
 "Cloud drive" = "التخزين السحابي";
 "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "هل تريد حذف هذا المجلد وكل محتوياته من مساحة التخزين السحابي لديك؟ ستظل الملفات الأصلية المشتركة متاحة.";
 "Remove this file from your cloud drive? The shared original will stay available." = "هل تريد حذف هذا الملف من مساحة التخزين السحابي لديك؟ ستظل النسخة الأصلية المشتركة متاحة.";
@@ -765,14 +749,12 @@
 "Free plan · %@ GB" = "الخطة المجانية · %@ غيغابايت";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "يتيح لك Plus استخدام التطبيق بلا إعلانات ومعاينة الصور والفيديوهات المشتركة قبل حفظها.";
 
-// Ecloud service messages.
 "目标父节点不是当前用户的文件夹" = "لا يمكنك اختيار هذا المجلد كوجهة.";
 "Flow 资源不存在或短链不匹配" = "لا يشير رابط المشاركة هذا إلى ملف أو مجلد متاح.";
 "Ecloud 节点不存在" = "لم يعد هذا العنصر متاحًا في مساحة التخزين السحابي لديك.";
 "资源正在同步，请稍后再试" = "تجري مزامنة هذا العنصر. حاول مجددًا بعد قليل.";
 "该目录正在初始化，请稍后重试" = "يجري تجهيز هذا المجلد. حاول مجددًا بعد قليل.";
 
-// Cloud storage and daily ad rewards.
 "Not enough cloud space" = "لا توجد مساحة كافية في السحابة";
 "Cloud storage" = "مساحة التخزين السحابية";
 "%@ available of %@" = "المتاح %1$@ من %2$@";
@@ -790,7 +772,6 @@
 "Finish the ad to add temporary storage." = "شاهد الإعلان حتى النهاية لإضافة مساحة تخزين مؤقتة.";
 "Some items in this folder can’t be moved." = "يتعذّر نقل بعض العناصر في هذا المجلد.";
 
-// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "يمكن لأي شخص لديه هذا الرابط الوصول إلى الملفات المشتركة.";
 "Choose a nonempty file that fits the upload limit." = "اختر ملفًا غير فارغ ضمن حد الرفع.";
 "Choose files" = "اختيار الملفات";

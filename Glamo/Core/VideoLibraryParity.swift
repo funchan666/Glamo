@@ -21,7 +21,6 @@ struct SavedVideo: Codable, Identifiable, Hashable {
     var state: OfflineVideoState = .queued
     var requestID: UUID?
     var cacheFilename: String?
-    // HLS assets stay at the system's location, relative to the app container.
     var assetPath: String?
     var byteCount: Int64?
     var failure: String?
@@ -65,7 +64,6 @@ final class PlaybackPreferences: ObservableObject {
         loop = settings.bool(forKey: Setting.loop.key)
     }
 
-    // Preserve earlier playback preferences from this app's own defaults domain.
     private static func importPlaybackSettings(into settings: UserDefaults) {
         guard let id = Bundle.main.bundleIdentifier, let stored = settings.persistentDomain(forName: id) else { return }
         for setting in Setting.allCases where stored[setting.key] == nil {
@@ -208,7 +206,6 @@ extension LibraryStore {
 
     func clearPlaybackHistory() throws {
         try updateLibrary { next in
-            // Clearing history preserves resume positions.
             next.playbackHistoryClearedAt = Date()
         }
     }

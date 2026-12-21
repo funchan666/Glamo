@@ -1,12 +1,10 @@
 import AVFoundation
 import SwiftUI
 
-// Progress ticks belong to the scrubber, not the entire video/control hierarchy.
 @MainActor
 final class PlaybackTimeline: ObservableObject {
     @Published var elapsed: Double = 0
     @Published var duration: Double = 0
-    // AVPlayer rewinds for replay. Keep the scrubber at the end without changing resume checkpoints.
     @Published fileprivate(set) var showsEndPosition = false
     var displayedElapsed: Double { showsEndPosition ? duration : elapsed }
 }
@@ -48,7 +46,6 @@ final class PlaybackController: ObservableObject {
         timer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let item = self.player.currentItem else { return }
-                // Read current state, rather than a time captured before an item switch.
                 let seconds = self.player.currentTime().seconds
                 let length = item.duration.seconds
                 let elapsed = seconds.isFinite ? max(0, seconds) : 0
@@ -74,7 +71,6 @@ final class PlaybackController: ObservableObject {
         error = nil
         isLoading = true
         if wantsPlayback != autoplay { wantsPlayback = autoplay }
-        // Zero leaves buffering/variant selection to AVFoundation for the active video.
         item.preferredForwardBufferDuration = 0
         player.replaceCurrentItem(with: item)
         let token = generation
@@ -134,7 +130,6 @@ final class PlaybackController: ObservableObject {
         guard warming, !wantsPlayback, player.rate == 0,
               player.status == .readyToPlay, player.currentItem?.status == .readyToPlay else { return }
         warming = false
-        // Silent, bounded next-video warmup; never calls play or consumes an allowance.
         player.preroll(atRate: 1) { _ in }
     }
     func play() {
@@ -159,7 +154,6 @@ final class PlaybackController: ObservableObject {
            !UserDefaults.standard.bool(forKey: Self.reviewRequestedKey) {
             segmentStart = player.currentTime().seconds
         }
-        // Unlike playImmediately, this respects automaticallyWaitsToMinimizeStalling.
         player.rate = speed
         updatePlaybackState()
     }
@@ -191,7 +185,6 @@ final class PlaybackController: ObservableObject {
         performPendingSeek()
     }
 
-    // Merge played ranges so seeking past a section or replaying a section cannot inflate coverage.
     private func finishWatchedSegment() {
         guard let start = segmentStart else { return }
         segmentStart = nil
@@ -217,7 +210,6 @@ final class PlaybackController: ObservableObject {
         if reviewOpportunity != nil { reviewOpportunity = nil }
     }
 
-    // Claim on the main actor immediately before StoreKit, across all players and windows.
     func claimReviewOpportunity(_ id: UUID) -> Bool {
         guard reviewOpportunity == id, !wantsPlayback, !isLoading, error == nil else { return false }
         discardReviewOpportunity()
@@ -294,7 +286,6 @@ final class PlaybackController: ObservableObject {
     }
 }
 
-// Screen-owned: current, previous and next only. No disk download/cache or quota writes.
 @MainActor
 final class PlaybackPool: ObservableObject {
     @Published private(set) var controllers: [String: PlaybackController] = [:]
@@ -334,7 +325,6 @@ final class PlaybackPool: ObservableObject {
         guard let current = retained[selectedID] else { return }
         if current.loadedURL == nil { current.load(resolveURL(entries[index].clip), autoplay: false) }
         clipsByOccurrence = Dictionary(nearby.map { ($0.id, $0.clip) }, uniquingKeysWith: { first, _ in first })
-        // Appending a feed batch should not invalidate every visible video page.
         if controllers.count != retained.count || retained.contains(where: { controllers[$0.key] !== $0.value }) {
             controllers = retained
         }
@@ -348,8 +338,6 @@ final class PlaybackPool: ObservableObject {
         cancelWarmup()
         warmupID = nextEntry.id
         warmupTask = Task { [weak self] in
-            // Let the current stream establish its buffer before competing for bandwidth.
-            // These thresholds are app policy, not guarantees from AVFoundation.
             for _ in 0..<24 {
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 guard let self, self.selectedID == id, self.nextEntry?.id == nextEntry.id,
@@ -379,7 +367,6 @@ final class PlaybackPool: ObservableObject {
     }
     func suspend() {
         cancelWarmup()
-        // The active page records its resume intent before pausing itself.
         for (id, controller) in controllers where id != selectedID { controller.pause() }
     }
     func trimMemory() {
@@ -440,9 +427,6 @@ final class PlayerLayerView: UIView {
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     var prefersFill = true { didSet { if prefersFill != oldValue { updateGravity() } } }
     var preferredGravity: AVLayerVideoGravity? { didSet { if preferredGravity != oldValue { updateGravity() } } }
-    // Portrait videos fill a tall container. On a wide container (iPhone Duo inner
-    // display, split view) fill would crop the face and hands, so fit instead.
-    // Decided from the live bounds, never from device model or orientation.
     override func layoutSubviews() {
         super.layoutSubviews()
         updateGravity()

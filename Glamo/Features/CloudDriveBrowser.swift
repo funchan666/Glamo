@@ -178,7 +178,6 @@ struct CloudDriveListing: View {
                     }
                     .background {
                         if isFolderListing {
-                            // Keep the long scroll surface from inheriting the glass edge shading.
                             RoundedRectangle(cornerRadius: DriveStyle.cardRadius)
                                 .fill(GlamoStyle.paper)
                                 .allowsHitTesting(false)
@@ -414,7 +413,6 @@ struct CloudDriveListing: View {
         var cloudNodes: [String: CloudDriveNode] = [:]
         let clips = displayNodes.compactMap { item -> LessonClip? in
             let node = item.id == selected.id ? selected : item
-            // The player verifies each selection before opening its stream.
             guard !node.isFolder, capacity.isLocked(node) != true,
                   let source = node.id == selected.id ? url : node.playbackURL else { return nil }
             let clip = playbackClip(for: node, source: source)
@@ -523,7 +521,6 @@ private struct CloudNodeCover: View {
 }
 
 struct CloudFolderPage: View {
-    // The cloud root has no node of its own. Shared saves use parent ID 0.
     let node: CloudDriveNode?
     let owner: ServiceID
     var parentPath: [String] = []

@@ -105,8 +105,6 @@ final class VideoEditor: ObservableObject {
             if previewRevision == previewID { isPreparingPreview = false; previewExporter = nil }
         }
         do {
-            // Materialize a bounded-resolution preview. Some simulator runtimes cannot
-            // play AVVideoComposition directly even when the same composition exports.
             var previewRecipe = requestedRecipe
             previewRecipe.quality = .compact
             let (composition, video) = try await compose(url: sourceURL, recipe: previewRecipe)

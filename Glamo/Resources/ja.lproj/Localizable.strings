@@ -1,4 +1,3 @@
-// App-owned copy. Remote content and prices are not translated.
 "Link email" = "メールアドレスを連携";
 "Change email" = "メールアドレスを変更";
 "Email address" = "メールアドレス";
@@ -298,7 +297,6 @@
 
 "No more videos are available right now. Try again." = "現在、追加の動画はありません。もう一度お試しください。";
 
-
 "Renews automatically. Cancel in your Apple account at least 24 hours before renewal." = "自動更新されます。更新の24時間前までにApple Accountで解約してください。";
 
 "Buffering…" = "バッファリング中…";
@@ -326,7 +324,6 @@
 
 "Clear link" = "リンクを消去";
 
-/* Playback and local library feedback */
 "Favorite" = "お気に入り";
 "Favorited" = "登録済み";
 "View" = "見る";
@@ -369,13 +366,11 @@
 "Web search" = "ウェブ検索";
 "Opening page…" = "ページを開いています…";
 
-/* Ecloud Plus */
 "Plus benefits" = "Plusの特典";
 "Choose your plan" = "プランを選択";
 "Reload plans" = "プランを再読み込み";
 "Subscribe to Plus" = "Plusに登録";
 
-/* App startup and video links */
 "Opening Ecloud…" = "Ecloudを起動中…";
 "Couldn’t connect to Ecloud" = "Ecloudに接続できませんでした";
 "Connecting to Ecloud…" = "Ecloudに接続中…";
@@ -440,7 +435,6 @@
 "Waiting for Apple…" = "Appleの応答を待機中…";
 "Playback unavailable" = "再生できません";
 
-/* Video workspace */
 "Videos" = "動画";
 "Video" = "動画";
 "Video files" = "動画ファイル";
@@ -464,7 +458,6 @@
 "MP4 and M4A export" = "MP4・M4A 書き出し";
 "Processed on your device. Finished files appear in Files under Exports." = "端末上で処理します。書き出したファイルは「ファイル」の「書き出し」に表示されます。";
 
-/* Device video library */
 "Recent" = "最近";
 "Activity" = "アクティビティ";
 "Settings" = "設定";
@@ -564,13 +557,11 @@
 "Pause" = "一時停止";
 "Find exported files in %@ › %@." = "書き出したファイルは「%@」の「%@」に表示されます。";
 
-/* File library membership */
 "Export and share from your video library." = "動画ライブラリから書き出して共有できます。";
 "Save a separate MP4 copy of your edits." = "編集した動画を別のMP4ファイルとして保存します。";
 "Keep just the soundtrack as an M4A file." = "音声トラックだけをM4Aファイルとして保存します。";
 "Send an original file or an export to another app." = "元のファイルや書き出したファイルを別のアプリに送れます。";
 
-/* Recent, Files and Profile */
 "All Files" = "すべてのファイル";
 "Profile" = "プロフィール";
 "No recent activity" = "最近の履歴はありません";
@@ -621,7 +612,6 @@
 "Files appear here after you finish sharing them with the iOS share sheet. Cancelled or failed shares are not added." = "iOSの共有シートで共有を完了したファイルが表示されます。キャンセルまたは失敗した共有は追加されません。";
 "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept." = "キャッシュされた応答と期限切れの共有用コピーを削除します。ライブラリの動画、フォルダ、最近の共有用コピーは保持されます。";
 
-// Saved videos, offline transfers and playback preferences
 "Waiting to download" = "ダウンロード待機中";
 "Downloading…" = "ダウンロード中…";
 "Download paused" = "ダウンロードを一時停止中";
@@ -683,7 +673,6 @@
 
 "Duration unavailable" = "再生時間を取得できません";
 
-// Search-result video actions
 "Video saved" = "保存済み";
 "Not saved" = "未保存";
 "Saves a copy for offline playback." = "オフライン再生用のコピーを保存します。";
@@ -694,7 +683,6 @@
 "Download video" = "動画をダウンロード";
 "Saves the video before downloading." = "動画を保存してからダウンロードします。";
 
-// One field for library searches, video links and codes
 "Files, video URLs or codes" = "ファイル・動画URL・コード";
 "Search files, video URLs or codes" = "ファイル・動画URL・コードを検索";
 "How to search" = "検索の使い方";
@@ -714,19 +702,16 @@
 "You can still browse files on this device." = "この端末に保存されたファイルは引き続き閲覧できます。";
 "No transfers yet" = "転送履歴はありません";
 
-// Player queue and file feedback.
 "File %@ of %@" = "%@ / %@ 件目";
 "Not enough device space" = "端末の空き容量が不足しています";
 "Free up space on this device to download the file." = "ファイルをダウンロードするには、この端末の空き容量を増やしてください。";
 "OK" = "OK";
 "Enter a folder name." = "フォルダ名を入力してください。";
 
-// Ecloud Plus benefits.
 "Up to 10 TB of cloud storage" = "最大10 TBのクラウドストレージ";
 "Ad-free" = "広告なし";
 "Preview unsaved shared photos and videos" = "共有された未保存の写真と動画をプレビュー";
 
-// Cloud transfers.
 "Upload from Photos" = "「写真」からアップロード";
 "Upload from Files" = "「ファイル」からアップロード";
 "Upload to Ecloud" = "Ecloudにアップロード";
@@ -741,7 +726,6 @@
 "This file changed during upload. Please try again." = "アップロード中にファイルが変更されました。もう一度お試しください。";
 "Ecloud returned invalid upload details. Please try again." = "Ecloudから無効なアップロード情報が返されました。もう一度お試しください。";
 
-// Cloud files and previews.
 "Cloud drive" = "クラウドドライブ";
 "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "クラウドドライブからこのフォルダと中身をすべて削除しますか？ 共有元のファイルは引き続き利用できます。";
 "Remove this file from your cloud drive? The shared original will stay available." = "クラウドドライブからこのファイルを削除しますか？ 共有元のファイルは引き続き利用できます。";
@@ -765,14 +749,12 @@
 "Free plan · %@ GB" = "無料プラン · %@ GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Plusでは広告が表示されず、共有された写真や動画を保存前にプレビューできます。";
 
-// Ecloud service messages.
 "目标父节点不是当前用户的文件夹" = "このフォルダは保存先に指定できません。";
 "Flow 资源不存在或短链不匹配" = "この共有リンクに対応するファイルやフォルダが見つかりません。";
 "Ecloud 节点不存在" = "この項目はクラウドドライブで利用できなくなりました。";
 "资源正在同步，请稍后再试" = "この項目を同期しています。しばらくしてからもう一度お試しください。";
 "该目录正在初始化，请稍后重试" = "このフォルダを準備しています。しばらくしてからもう一度お試しください。";
 
-// Cloud storage and daily ad rewards.
 "Not enough cloud space" = "クラウドの空き容量が足りません";
 "Cloud storage" = "クラウドストレージ";
 "%@ available of %@" = "全%2$@中%1$@空き";
@@ -790,7 +772,6 @@
 "Finish the ad to add temporary storage." = "広告を最後まで見ると一時容量が追加されます。";
 "Some items in this folder can’t be moved." = "このフォルダには移動できない項目があります。";
 
-// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "リンクを知っている人は誰でも共有ファイルにアクセスできます。";
 "Choose a nonempty file that fits the upload limit." = "空でない、アップロード上限内のファイルを選択してください。";
 "Choose files" = "ファイルを選択";

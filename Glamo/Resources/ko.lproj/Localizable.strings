@@ -1,4 +1,3 @@
-// App-owned copy. Remote content and prices are not translated.
 "Link email" = "이메일 연결";
 "Change email" = "이메일 변경";
 "Email address" = "이메일 주소";
@@ -298,7 +297,6 @@
 
 "No more videos are available right now. Try again." = "지금은 더 볼 수 있는 영상이 없습니다. 다시 시도해 주세요.";
 
-
 "Renews automatically. Cancel in your Apple account at least 24 hours before renewal." = "자동 갱신됩니다. 갱신 최소 24시간 전에 Apple 계정에서 취소하세요.";
 
 "Buffering…" = "버퍼링 중…";
@@ -326,7 +324,6 @@
 
 "Clear link" = "링크 지우기";
 
-/* Playback and local library feedback */
 "Favorite" = "즐겨찾기";
 "Favorited" = "저장됨";
 "View" = "보기";
@@ -369,13 +366,11 @@
 "Web search" = "웹 검색";
 "Opening page…" = "페이지 여는 중…";
 
-/* Ecloud Plus */
 "Plus benefits" = "Plus 혜택";
 "Choose your plan" = "구독 플랜 선택";
 "Reload plans" = "플랜 다시 불러오기";
 "Subscribe to Plus" = "Plus 구독하기";
 
-/* App startup and video links */
 "Opening Ecloud…" = "Ecloud 여는 중…";
 "Couldn’t connect to Ecloud" = "Ecloud에 연결하지 못했어요";
 "Connecting to Ecloud…" = "Ecloud에 연결 중…";
@@ -440,7 +435,6 @@
 "Waiting for Apple…" = "Apple 응답을 기다리는 중…";
 "Playback unavailable" = "재생할 수 없어요";
 
-/* Video workspace */
 "Videos" = "동영상";
 "Video" = "동영상";
 "Video files" = "동영상 파일";
@@ -464,7 +458,6 @@
 "MP4 and M4A export" = "MP4 및 M4A 내보내기";
 "Processed on your device. Finished files appear in Files under Exports." = "기기에서 처리합니다. 완성된 파일은 파일 탭의 내보내기에서 확인할 수 있습니다.";
 
-/* Device video library */
 "Recent" = "최근";
 "Activity" = "활동";
 "Settings" = "설정";
@@ -564,13 +557,11 @@
 "Pause" = "일시 정지";
 "Find exported files in %@ › %@." = "내보낸 파일은 %@ › %@에서 확인하세요.";
 
-/* File library membership */
 "Export and share from your video library." = "동영상 보관함에서 파일을 내보내고 공유하세요.";
 "Save a separate MP4 copy of your edits." = "편집한 동영상을 별도의 MP4 파일로 저장하세요.";
 "Keep just the soundtrack as an M4A file." = "오디오 트랙만 M4A 파일로 저장하세요.";
 "Send an original file or an export to another app." = "원본이나 내보낸 파일을 다른 앱으로 보내세요.";
 
-/* Recent, Files and Profile */
 "All Files" = "모든 파일";
 "Profile" = "프로필";
 "No recent activity" = "최근 활동 없음";
@@ -621,7 +612,6 @@
 "Files appear here after you finish sharing them with the iOS share sheet. Cancelled or failed shares are not added." = "iOS 공유 시트에서 공유를 완료한 파일이 표시돼요. 취소하거나 실패한 공유는 추가되지 않아요.";
 "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept." = "캐시된 응답과 만료된 공유용 사본을 삭제해요. 라이브러리의 동영상과 폴더, 최근 공유용 사본은 유지돼요.";
 
-// Saved videos, offline transfers and playback preferences
 "Waiting to download" = "다운로드 대기 중";
 "Downloading…" = "다운로드 중…";
 "Download paused" = "다운로드 일시 정지됨";
@@ -683,7 +673,6 @@
 
 "Duration unavailable" = "재생 시간을 확인할 수 없어요";
 
-// Search-result video actions
 "Video saved" = "저장됨";
 "Not saved" = "저장 안 됨";
 "Saves a copy for offline playback." = "오프라인 재생용 사본을 저장합니다.";
@@ -694,7 +683,6 @@
 "Download video" = "영상 다운로드";
 "Saves the video before downloading." = "영상을 저장한 후 다운로드합니다.";
 
-// One field for library searches, video links and codes
 "Files, video URLs or codes" = "파일, 영상 URL 또는 코드";
 "Search files, video URLs or codes" = "파일, 영상 URL 또는 코드 검색";
 "How to search" = "검색 방법";
@@ -714,19 +702,16 @@
 "You can still browse files on this device." = "이 기기에 저장된 파일은 계속 볼 수 있어요.";
 "No transfers yet" = "아직 전송 내역이 없어요";
 
-// Player queue and file feedback.
 "File %@ of %@" = "파일 %@ / %@";
 "Not enough device space" = "기기 저장 공간이 부족해요";
 "Free up space on this device to download the file." = "파일을 다운로드하려면 이 기기의 저장 공간을 확보해 주세요.";
 "OK" = "확인";
 "Enter a folder name." = "폴더 이름을 입력해 주세요.";
 
-// Ecloud Plus benefits.
 "Up to 10 TB of cloud storage" = "최대 10TB의 클라우드 저장 공간";
 "Ad-free" = "광고 없음";
 "Preview unsaved shared photos and videos" = "저장하지 않은 공유 사진과 동영상 미리보기";
 
-// Cloud transfers.
 "Upload from Photos" = "사진 앱에서 업로드";
 "Upload from Files" = "파일 앱에서 업로드";
 "Upload to Ecloud" = "Ecloud에 업로드";
@@ -741,7 +726,6 @@
 "This file changed during upload. Please try again." = "업로드 중에 파일이 변경됐어요. 다시 시도해 주세요.";
 "Ecloud returned invalid upload details. Please try again." = "Ecloud에서 잘못된 업로드 정보를 보냈어요. 다시 시도해 주세요.";
 
-// Cloud files and previews.
 "Cloud drive" = "클라우드 드라이브";
 "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "클라우드 드라이브에서 이 폴더와 폴더 안의 파일을 모두 삭제할까요? 공유된 원본은 그대로 이용할 수 있어요.";
 "Remove this file from your cloud drive? The shared original will stay available." = "클라우드 드라이브에서 이 파일을 삭제할까요? 공유된 원본은 그대로 이용할 수 있어요.";
@@ -765,14 +749,12 @@
 "Free plan · %@ GB" = "무료 요금제 · %@GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Plus에서는 광고 없이 앱을 이용하고 공유된 사진과 동영상을 저장하기 전에 미리 볼 수 있어요.";
 
-// Ecloud service messages.
 "目标父节点不是当前用户的文件夹" = "이 폴더를 대상 폴더로 사용할 수 없어요.";
 "Flow 资源不存在或短链不匹配" = "이 공유 링크에 연결된 파일이나 폴더를 찾을 수 없어요.";
 "Ecloud 节点不存在" = "클라우드 드라이브에서 이 항목을 더 이상 이용할 수 없어요.";
 "资源正在同步，请稍后再试" = "이 항목을 동기화하고 있어요. 잠시 후 다시 시도하세요.";
 "该目录正在初始化，请稍后重试" = "이 폴더를 준비하고 있어요. 잠시 후 다시 시도하세요.";
 
-// Cloud storage and daily ad rewards.
 "Not enough cloud space" = "클라우드 공간이 부족합니다";
 "Cloud storage" = "클라우드 저장 공간";
 "%@ available of %@" = "전체 %2$@ 중 %1$@ 사용 가능";
@@ -790,7 +772,6 @@
 "Finish the ad to add temporary storage." = "광고를 끝까지 보면 임시 공간이 추가됩니다.";
 "Some items in this folder can’t be moved." = "이 폴더에 이동할 수 없는 항목이 있습니다.";
 
-// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "링크가 있는 누구나 공유 파일에 접근할 수 있습니다.";
 "Choose a nonempty file that fits the upload limit." = "업로드 한도 이내의 비어 있지 않은 파일을 선택하세요.";
 "Choose files" = "파일 선택";

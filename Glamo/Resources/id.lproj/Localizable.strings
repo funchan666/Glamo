@@ -1,4 +1,3 @@
-// App-owned copy. Remote content and prices are not translated.
 "Link email" = "Tautkan email";
 "Change email" = "Ganti email";
 "Email address" = "Alamat email";
@@ -298,7 +297,6 @@
 
 "No more videos are available right now. Try again." = "Belum ada video tambahan. Coba lagi.";
 
-
 "Renews automatically. Cancel in your Apple account at least 24 hours before renewal." = "Diperpanjang otomatis. Batalkan di akun Apple setidaknya 24 jam sebelum perpanjangan.";
 
 "Buffering…" = "Menyangga…";
@@ -326,7 +324,6 @@
 
 "Clear link" = "Hapus tautan";
 
-/* Playback and local library feedback */
 "Favorite" = "Favorit";
 "Favorited" = "Tersimpan";
 "View" = "Lihat";
@@ -369,13 +366,11 @@
 "Web search" = "Penelusuran web";
 "Opening page…" = "Membuka halaman…";
 
-/* Ecloud Plus */
 "Plus benefits" = "Manfaat Plus";
 "Choose your plan" = "Pilih paket";
 "Reload plans" = "Muat ulang paket";
 "Subscribe to Plus" = "Berlangganan Plus";
 
-/* App startup and video links */
 "Opening Ecloud…" = "Membuka Ecloud…";
 "Couldn’t connect to Ecloud" = "Gagal terhubung ke Ecloud";
 "Connecting to Ecloud…" = "Menghubungkan ke Ecloud…";
@@ -440,7 +435,6 @@
 "Waiting for Apple…" = "Menunggu Apple…";
 "Playback unavailable" = "Video belum bisa diputar";
 
-/* Video workspace */
 "Videos" = "Video";
 "Video" = "Video";
 "Video files" = "File video";
@@ -464,7 +458,6 @@
 "MP4 and M4A export" = "Ekspor MP4 dan M4A";
 "Processed on your device. Finished files appear in Files under Exports." = "Diproses di perangkat Anda. Hasilnya ada di File, di bagian Ekspor.";
 
-/* Device video library */
 "Recent" = "Terbaru";
 "Activity" = "Aktivitas";
 "Settings" = "Pengaturan";
@@ -564,13 +557,11 @@
 "Pause" = "Jeda";
 "Find exported files in %@ › %@." = "File yang diekspor muncul di %@ › %@.";
 
-/* File library membership */
 "Export and share from your video library." = "Ekspor dan bagikan dari pustaka video Anda.";
 "Save a separate MP4 copy of your edits." = "Simpan salinan video yang telah diedit sebagai MP4.";
 "Keep just the soundtrack as an M4A file." = "Simpan trek audionya saja sebagai file M4A.";
 "Send an original file or an export to another app." = "Kirim file asli atau hasil ekspor ke aplikasi lain.";
 
-/* Recent, Files and Profile */
 "All Files" = "Semua File";
 "Profile" = "Profil";
 "No recent activity" = "Belum ada aktivitas terbaru";
@@ -621,7 +612,6 @@
 "Files appear here after you finish sharing them with the iOS share sheet. Cancelled or failed shares are not added." = "File muncul di sini setelah Anda selesai membagikannya melalui lembar berbagi iOS. Berbagi yang dibatalkan atau gagal tidak ditambahkan.";
 "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept." = "Menghapus respons cache dan salinan berbagi yang kedaluwarsa. Video pustaka, folder, dan salinan berbagi terbaru tetap disimpan.";
 
-// Saved videos, offline transfers and playback preferences
 "Waiting to download" = "Menunggu unduhan";
 "Downloading…" = "Mengunduh…";
 "Download paused" = "Unduhan dijeda";
@@ -683,7 +673,6 @@
 
 "Duration unavailable" = "Durasi tidak tersedia";
 
-// Search-result video actions
 "Video saved" = "Tersimpan";
 "Not saved" = "Belum disimpan";
 "Saves a copy for offline playback." = "Menyimpan salinan untuk diputar secara offline.";
@@ -694,7 +683,6 @@
 "Download video" = "Unduh video";
 "Saves the video before downloading." = "Menyimpan video sebelum mengunduhnya.";
 
-// One field for library searches, video links and codes
 "Files, video URLs or codes" = "File, URL video, atau kode";
 "Search files, video URLs or codes" = "Cari file, URL video, atau kode";
 "How to search" = "Cara mencari";
@@ -714,19 +702,16 @@
 "You can still browse files on this device." = "Anda masih bisa melihat file di perangkat ini.";
 "No transfers yet" = "Belum ada transfer";
 
-// Player queue and file feedback.
 "File %@ of %@" = "File %@ dari %@";
 "Not enough device space" = "Ruang penyimpanan perangkat tidak cukup";
 "Free up space on this device to download the file." = "Kosongkan ruang pada perangkat ini untuk mengunduh file.";
 "OK" = "Oke";
 "Enter a folder name." = "Masukkan nama folder.";
 
-// Ecloud Plus benefits.
 "Up to 10 TB of cloud storage" = "Penyimpanan cloud hingga 10 TB";
 "Ad-free" = "Bebas iklan";
 "Preview unsaved shared photos and videos" = "Pratinjau foto dan video yang dibagikan sebelum disimpan";
 
-// Cloud transfers.
 "Upload from Photos" = "Unggah dari Foto";
 "Upload from Files" = "Unggah dari File";
 "Upload to Ecloud" = "Unggah ke Ecloud";
@@ -741,7 +726,6 @@
 "This file changed during upload. Please try again." = "File ini berubah saat diunggah. Coba lagi.";
 "Ecloud returned invalid upload details. Please try again." = "Data unggahan dari Ecloud tidak valid. Coba lagi.";
 
-// Cloud files and previews.
 "Cloud drive" = "Drive cloud";
 "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "Hapus folder ini beserta seluruh isinya dari drive cloud kamu? File asli yang dibagikan akan tetap tersedia.";
 "Remove this file from your cloud drive? The shared original will stay available." = "Hapus file ini dari drive cloud kamu? File asli yang dibagikan akan tetap tersedia.";
@@ -765,14 +749,12 @@
 "Free plan · %@ GB" = "Paket gratis · %@ GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Dengan Plus, kamu bisa menggunakan aplikasi tanpa iklan dan melihat pratinjau foto serta video yang dibagikan sebelum menyimpannya.";
 
-// Ecloud service messages.
 "目标父节点不是当前用户的文件夹" = "Folder ini tidak bisa digunakan sebagai tujuan.";
 "Flow 资源不存在或短链不匹配" = "Tautan ini tidak mengarah ke file atau folder yang tersedia.";
 "Ecloud 节点不存在" = "Item ini sudah tidak tersedia di drive cloud kamu.";
 "资源正在同步，请稍后再试" = "Item ini sedang disinkronkan. Coba lagi sebentar.";
 "该目录正在初始化，请稍后重试" = "Folder ini sedang disiapkan. Coba lagi sebentar.";
 
-// Cloud storage and daily ad rewards.
 "Not enough cloud space" = "Ruang cloud tidak cukup";
 "Cloud storage" = "Penyimpanan cloud";
 "%@ available of %@" = "Tersedia %1$@ dari %2$@";
@@ -790,7 +772,6 @@
 "Finish the ad to add temporary storage." = "Tonton iklan sampai selesai untuk menambah ruang sementara.";
 "Some items in this folder can’t be moved." = "Beberapa item di folder ini tidak dapat dipindahkan.";
 
-// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "Siapa pun yang memiliki tautan ini dapat mengakses file yang dibagikan.";
 "Choose a nonempty file that fits the upload limit." = "Pilih file yang tidak kosong dan sesuai batas unggahan.";
 "Choose files" = "Pilih file";

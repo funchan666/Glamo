@@ -1,7 +1,5 @@
 import Foundation
 
-// Contract regression checks for LessonContracts.swift and its model dependencies.
-// Fixtures contain no account, token or real media URL.
 @main
 enum ModelContractChecks {
     static func main() throws {
@@ -37,7 +35,6 @@ enum ModelContractChecks {
         precondition(!AdDisplayTiming.isDue(intervalSeconds: -1, lastShown: nil, now: now))
         precondition(!AdDisplayTiming.isDue(intervalSeconds: .infinity, lastShown: nil, now: now))
         precondition(!AdDisplayTiming.isDue(intervalSeconds: 1, lastShown: now.addingTimeInterval(1), now: now))
-        // Optional billing configuration must not send an empty verification key.
         for json in [#"{}"#, #"{"iosVerifyShareKey":null}"#, #"{"iosVerifyShareKey":"  "}"#] {
             let billing = try decoder.decode(IOSBillingConfiguration.self, from: Data(json.utf8))
             let payload = try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: billing.verificationFields)) as! [String: Any]
@@ -46,7 +43,6 @@ enum ModelContractChecks {
         let noBilling = try decoder.decode(ReleaseConfiguration.self, from: Data(#"{"ios":null}"#.utf8))
         let fallback = noBilling.ios ?? .empty
         precondition(fallback.verificationFields["iosVerifyShareKey"] == nil)
-        // Keep historical order snapshots decodable and preserve supplied sandbox settings.
         let originalBilling = try decoder.decode(IOSBillingConfiguration.self,
             from: Data(#"{"iosVerifyShareKey":"test-verification-key","sandBoxTest":true}"#.utf8))
         let restoredBilling = try decoder.decode(IOSBillingConfiguration.self, from: JSONEncoder().encode(originalBilling))
@@ -92,7 +88,6 @@ enum ModelContractChecks {
         precondition(legacy.baseGB == 8 && legacy.dailyRewardLimit == 3)
         let changed = try policy(#"{"favoriteBaseLimit":0,"unlimitedAfterAdCount":8,"firstAdRewardWatchCount":4}"#)
         precondition(changed.baseGB == 0)
-        // The same completed rewards reflect the current configuration.
         precondition(sample.capacityBytes(isPlus: false, rewardCount: 2) == 11_000_000_000)
         precondition(changed.capacityBytes(isPlus: false, rewardCount: 2) == 8_000_000_000)
         let invalid = try policy(#"{"favoriteBaseLimit":-1,"unlimitedAfterAdCount":9,"dailyWatchLimit":true,"firstAdRewardWatchCount":1.5}"#)
@@ -121,7 +116,6 @@ enum ModelContractChecks {
         defaults.set(first, forKey: key)
         let history = AdImpressionHistory(key: key, defaults: defaults)
         let second = first.addingTimeInterval(60)
-        // A legacy impression just before the hour still counts just after it.
         precondition(!history.isDue(intervalSeconds: 5, maxHourlyImps: 1, now: second))
         precondition(history.isDue(intervalSeconds: 5, maxHourlyImps: 2, now: second))
         history.record(at: second)
@@ -139,8 +133,6 @@ enum ModelContractChecks {
         precondition(!restored.isDue(intervalSeconds: 0, maxHourlyImps: 2, now: second.addingTimeInterval(3_599)))
         precondition(restored.isDue(intervalSeconds: 0, maxHourlyImps: 2, now: second.addingTimeInterval(3_600)))
 
-        // Each visitor gets one invitation before the second impression across
-        // all three triggers. Failed attempts without an impression do not count.
         let trigger = AdImpressionHistory(key: "daily", defaults: defaults)
         let resumed = AdImpressionHistory(key: "daily", defaults: defaults)
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: boundary)!
@@ -155,7 +147,6 @@ enum ModelContractChecks {
         resumed.recordInterstitial(owner: "A", at: tomorrow)
         precondition(trigger.claimSecondGuide(owner: "A", at: tomorrow))
 
-        // All interstitial triggers share one budget, independent from app-open ads.
         let save = AdImpressionHistory(key: "interstitial", defaults: defaults)
         let playback = AdImpressionHistory(key: "interstitial", defaults: defaults)
         precondition(save.isDue(intervalSeconds: 0, maxHourlyImps: 1, now: boundary))

@@ -32,8 +32,6 @@ final class CommerceStore: NSObject, ObservableObject {
     @Published private var emailBonus: EmailBonus?
     @Published private(set) var canOfferEmailBonus = false
 
-    // A single, device-only Keychain entry is also the permanent redemption marker.
-    // Never use it as proof of purchase or send it through receipt verification.
     private struct EmailBonus: Codable {
         static let key = "Ecloud.emailBonus.v1"
         let owner: String
@@ -80,7 +78,6 @@ final class CommerceStore: NSObject, ObservableObject {
     }
     private var bonusExpiration: Date? {
         guard let bonus = accountBonus else { return nil }
-        // A gift queued after paid access must not replace a revoked subscription.
         guard bonus.isActive || (accountExpiration ?? .distantPast) >= bonus.starts else { return nil }
         return bonus.expires
     }
@@ -102,7 +99,6 @@ final class CommerceStore: NSObject, ObservableObject {
             if emailBonus?.expires != saved?.expires || emailBonus?.owner != saved?.owner { emailBonus = saved }
             if canOfferEmailBonus != (saved == nil) { canOfferEmailBonus = saved == nil }
         } catch {
-            // A locked Keychain does not mean the reward is unclaimed.
             canOfferEmailBonus = false
         }
     }
@@ -128,8 +124,6 @@ final class CommerceStore: NSObject, ObservableObject {
     }
     var hasVerifiedMembership: Bool { hasVerifiedRightsForCurrentAccount && premium }
 
-    // Keep this owner's known plan while a refresh is in flight. An unresolved
-    // profile must not silently turn a Plus drive into a free one.
     var storageMembership: Bool? {
         guard let owner = api.session?.userId.value,
               hasVerifiedRightsForCurrentAccount || storageProfileOwner == owner else { return nil }
@@ -172,8 +166,6 @@ final class CommerceStore: NSObject, ObservableObject {
         await task.value
         if refreshID == id { refreshTask = nil; refreshingOwner = nil }
     }
-    // Reopening Cloud storage picks up changes without invalidating membership
-    // or replacing billing settings in the middle of another operation.
     func refreshCloudPolicy() async {
         if let refreshTask {
             await refreshTask.value
@@ -202,7 +194,6 @@ final class CommerceStore: NSObject, ObservableObject {
         quota.configure(userID: userID, policy: policy, remote: nil)
         guard userID != nil else { return }
         error = nil
-        // Independent requests share the authenticated session, not each other's latency.
         async let configurationRequest = api.releaseConfiguration()
         async let rightsRequest = api.rights()
         do {
@@ -217,7 +208,6 @@ final class CommerceStore: NSObject, ObservableObject {
             }
         }
         guard refreshID == id, api.session?.userId.value == userID else { return }
-        // Account rights remain independently refreshable if package configuration fails.
         do {
             let rights = try await rightsRequest
             guard refreshID == id, api.session?.userId.value == userID else { return }
@@ -259,7 +249,6 @@ final class CommerceStore: NSObject, ObservableObject {
                     return
                 }
             } else {
-                // A new storefront or changed price needs a fresh tap with Apple's terms visible.
                 let reference = Decimal(string: plan.displayPriceUSD, locale: Locale(identifier: "en_US_POSIX"))
                 guard let reference, product.priceLocale.currencyCode == "USD",
                       product.price.decimalValue == reference else {
@@ -273,7 +262,6 @@ final class CommerceStore: NSObject, ObservableObject {
             guard !premium else { message = "Plus is already active."; return }
             await buy(product)
         } catch is CancellationError {
-            // No order or payment is created when preparation is cancelled.
         } catch { self.error = error.localizedDescription }
     }
     private func matches(_ period: SKProductSubscriptionPeriod, _ expected: CommerceConfiguration.Product.BillingPeriod) -> Bool {
@@ -338,8 +326,6 @@ final class CommerceStore: NSObject, ObservableObject {
         guard ledgerAvailable else {
             error = "Purchase recovery storage is unavailable. Purchases are paused to protect existing orders."; return
         }
-        // Preserve a failed getV2 response instead of hiding it behind a generic purchase error.
-        // A previous configuration cannot authorize a new charge after refresh failed.
         if let releaseConfigurationError { error = releaseConfigurationError; return }
         guard let release else {
             error = "Purchase configuration could not be loaded. Please try again."; return
@@ -420,8 +406,6 @@ final class CommerceStore: NSObject, ObservableObject {
             Task { await confirm(transaction) }
         }
     }
-    // A durable outbox allows cancellation/error reporting to retry after network loss
-    // or a relaunch, without retaining a failed StoreKit transaction in the queue.
     private func reportFailure(recordID: String) async {
         guard !processingFailures.contains(recordID),
               let record = records.first(where: { $0.id == recordID }),
@@ -441,7 +425,6 @@ final class CommerceStore: NSObject, ObservableObject {
             next[index].failure = nil
             try save(next)
         } catch {
-            // Keep the original status/owner and retry on refresh. Never report success.
             self.error = "Purchase status is waiting to sync. Please try again when connected."
         }
     }
@@ -486,7 +469,6 @@ final class CommerceStore: NSObject, ObservableObject {
                 guard let receiptURL = Bundle.main.appStoreReceiptURL, let receipt = try? Data(contentsOf: receiptURL), !receipt.isEmpty else {
                     throw GlamoError.service("Apple’s receipt is unavailable. Retry confirmation when connected.")
                 }
-                // A refreshed credential is accepted only for the same original user.
                 let owner = api.session?.userId == record.owner.userId ? (api.session ?? record.owner) : record.owner
                 let body: [String: Any] = ["verificationData": receipt.base64EncodedString(), "purchaseID": record.orderID,
                     "status": "purchased", "transactionId": transactionID]
@@ -494,7 +476,7 @@ final class CommerceStore: NSObject, ObservableObject {
                 try await api.confirmPurchaseStatus(body: body, owner: owner)
                 var confirmed = records
                 confirmed[index].confirmedIDs.insert(transactionID)
-                try save(confirmed) // Persist server acknowledgment before finishing the transaction.
+                try save(confirmed)
             } catch {
                 message = nil
                 self.error = "Purchase is awaiting confirmation. Use Restore purchases to try again."
@@ -504,7 +486,6 @@ final class CommerceStore: NSObject, ObservableObject {
         SKPaymentQueue.default().finishTransaction(transaction)
         let owner = record.owner.userId
         guard api.session?.userId == owner else { return }
-        // Let an account refresh that started before confirmation finish before reading fresh rights.
         if let refreshTask { await refreshTask.value }
         guard api.session?.userId == owner, ownerID == owner.value else { return }
         do {

@@ -43,7 +43,6 @@ enum CloudVideoUploadError: LocalizedError {
     }
 }
 
-// Keep confirmation state for a user-initiated retry of the current file only.
 struct CloudUploadCheckpoint {
     let owner: ServiceID
     let name: String
@@ -116,7 +115,6 @@ extension APIClient {
         catch let error as CloudSpaceError { throw error }
         catch CloudVideoUploadError.recordRejected(let reason) { throw CloudVideoUploadError.recordRejected(reason) }
         catch {
-            // A missing response cannot prove that creating the node failed. Never replay the write.
             throw CloudVideoUploadError.confirmationUncertain
         }
     }
@@ -209,7 +207,6 @@ private actor CloudUploadFile {
         }
         let handle = try FileHandle(forReadingFrom: file)
         let length = try handle.seekToEnd()
-        // S3 multipart permits at most 10,000 parts.
         guard length > 0, length <= UInt64(Self.partSize) * 10_000 else {
             throw CloudVideoUploadError.invalidFile
         }
@@ -333,7 +330,6 @@ private final class CloudUploadStorage: Sendable {
         } catch {
             throw CloudVideoUploadError.confirmationUncertain
         }
-        // A completed HTTP status can still carry an S3 Error XML response.
         guard let result = CloudUploadXML(body) else { throw CloudVideoUploadError.confirmationUncertain }
         if result.hasError { throw CloudVideoUploadError.storageRejected }
         guard result.root == "CompleteMultipartUploadResult" else {
@@ -377,7 +373,6 @@ private final class CloudUploadStorage: Sendable {
     }
 }
 
-// Dedicated signed PUTs. Throttle during transmission and account for the last buffered chunk.
 private final class UploadPacer: NSObject, URLSessionTaskDelegate {
     let rate: Int?
     let start = ContinuousClock.now

@@ -2,8 +2,6 @@ import Foundation
 import Combine
 import UniformTypeIdentifiers
 
-// Landing-page endpoints use numeric or string IDs and sizes. Keep that wire
-// representation separate from the persisted, user-owned library.
 enum LandingValue: Decodable {
     case text(String), number(Double), flag(Bool), object([String: LandingValue]), array([LandingValue]), null
     init(from decoder: Decoder) throws {
@@ -48,7 +46,6 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     var previewImageURL: URL?
     var fileURL: URL?
     var byteCount: Int64?
-    // A landing page may have a distinct virtual node for binding. Old library rows used one link.
     var openingLink: String? = nil
     var previewFileURL: URL? = nil
     var documentURL: URL? { fileURL ?? previewFileURL }
@@ -167,7 +164,6 @@ struct LandingResource: Decodable {
         if mime.hasPrefix("video/") || mime.contains("mpegurl") { return .video }
         guard mime.isEmpty || mime == "application/octet-stream" else { return nil }
         if stream != nil { return .video }
-        // An image preview of a PDF or movie doesn't change the file's media type.
         for ext in [(name as NSString).pathExtension, file?.pathExtension, preview?.pathExtension] {
             guard let ext = ext?.nilIfBlank, let type = UTType(filenameExtension: ext), !type.isDynamic else { continue }
             if type.conforms(to: .image) { return .image }
@@ -200,7 +196,6 @@ struct LandingResource: Decodable {
         if let date = iso.date(from: raw) { return date }
         iso.formatOptions.insert(.withFractionalSeconds)
         if let date = iso.date(from: raw) { return date }
-        // The drive service uses UTC+8 when a wall-clock timestamp has no offset.
         let wallTime = raw.replacingOccurrences(of: " ", with: "T") + "+08:00"
         if let date = iso.date(from: wallTime) { return date }
         iso.formatOptions.remove(.withFractionalSeconds)
@@ -224,7 +219,6 @@ private struct FolderSizePart: Sendable {
 }
 
 extension APIClient {
-    // Nested directories share the same worker limit and never materialize cloud-drive nodes.
     func folderBytes(link: String, owner: ServiceID) async throws -> Int64 {
         try await withThrowingTaskGroup(of: FolderSizePart.self) { group in
             var pending: [FolderSizeWork] = [.folder(link: link, ancestors: [])]
@@ -255,7 +249,6 @@ extension APIClient {
             try Task.checkCancellation()
             guard session?.userId == owner else { throw GlamoError.unauthorized }
             var size: Int64 = 0
-            // A source can appear in more than one entry. Charge each entry even when its lookup was shared.
             for link in links {
                 guard let file = details[link], !file.isFolder, let bytes = file.byteCount else {
                     throw CloudSpaceError.unavailable
@@ -324,8 +317,6 @@ extension CloudSpaceStore {
         let preferred = try await resolveNode(forLink: link, api: api, owner: owner)
         try Task.checkCancellation()
         guard api.session?.userId == owner else { throw GlamoError.unauthorized }
-        // Verify current ownership, even when an earlier page still shows the item as saved.
-        // Opening a lazily synced folder can also add a child after the inventory read.
         let preferredID = preferred?.id
         var current = try await api.findCloudNode(link: link, id: preferredID, owner: owner)
         if current == nil, preferredID != nil {

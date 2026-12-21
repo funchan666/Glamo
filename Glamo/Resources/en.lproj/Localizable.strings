@@ -1,4 +1,3 @@
-// App-owned copy. Remote content and prices are not translated.
 "Link email" = "Link email";
 "Change email" = "Change email";
 "Email address" = "Email address";
@@ -298,7 +297,6 @@
 
 "No more videos are available right now. Try again." = "No more videos are available right now. Try again.";
 
-
 "Renews automatically. Cancel in your Apple account at least 24 hours before renewal." = "Renews automatically. Cancel in your Apple account at least 24 hours before renewal.";
 
 "Buffering…" = "Buffering…";
@@ -326,7 +324,6 @@
 
 "Clear link" = "Clear link";
 
-/* Playback and local library feedback */
 "Favorite" = "Favorite";
 "Favorited" = "Favorited";
 "View" = "View";
@@ -369,13 +366,11 @@
 "Web search" = "Web search";
 "Opening page…" = "Opening page…";
 
-/* Ecloud Plus */
 "Plus benefits" = "Plus benefits";
 "Choose your plan" = "Choose your plan";
 "Reload plans" = "Reload plans";
 "Subscribe to Plus" = "Subscribe to Plus";
 
-/* App startup and video links */
 "Opening Ecloud…" = "Opening Ecloud…";
 "Couldn’t connect to Ecloud" = "Couldn’t connect to Ecloud";
 "Connecting to Ecloud…" = "Connecting to Ecloud…";
@@ -440,7 +435,6 @@
 "Waiting for Apple…" = "Waiting for Apple…";
 "Playback unavailable" = "Playback unavailable";
 
-/* Video workspace */
 "Videos" = "Videos";
 "Video" = "Video";
 "Video files" = "Video files";
@@ -464,7 +458,6 @@
 "MP4 and M4A export" = "MP4 and M4A export";
 "Processed on your device. Finished files appear in Files under Exports." = "Processed on your device. Finished files appear in Files under Exports.";
 
-/* Device video library */
 "Recent" = "Recent";
 "Activity" = "Activity";
 "Settings" = "Settings";
@@ -564,13 +557,11 @@
 "Pause" = "Pause";
 "Find exported files in %@ › %@." = "Find exported files in %@ › %@.";
 
-/* File library membership */
 "Export and share from your video library." = "Export and share from your video library.";
 "Save a separate MP4 copy of your edits." = "Save a separate MP4 copy of your edits.";
 "Keep just the soundtrack as an M4A file." = "Keep just the soundtrack as an M4A file.";
 "Send an original file or an export to another app." = "Send an original file or an export to another app.";
 
-/* Recent, Files and Profile */
 "All Files" = "All Files";
 "Profile" = "Profile";
 "No recent activity" = "No recent activity";
@@ -621,7 +612,6 @@
 "Files appear here after you finish sharing them with the iOS share sheet. Cancelled or failed shares are not added." = "Files appear here after you finish sharing them with the iOS share sheet. Cancelled or failed shares are not added.";
 "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept." = "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept.";
 
-// Saved videos, offline transfers and playback preferences
 "Waiting to download" = "Waiting to download";
 "Downloading…" = "Downloading…";
 "Download paused" = "Download paused";
@@ -683,7 +673,6 @@
 
 "Duration unavailable" = "Duration unavailable";
 
-// Search-result video actions
 "Video saved" = "Saved";
 "Not saved" = "Not saved";
 "Saves a copy for offline playback." = "Saves a copy for offline playback.";
@@ -694,7 +683,6 @@
 "Download video" = "Download video";
 "Saves the video before downloading." = "Saves the video before downloading.";
 
-// One field for library searches, video links and codes
 "Files, video URLs or codes" = "Files, video URLs or codes";
 "Search files, video URLs or codes" = "Search files, video URLs or codes";
 "How to search" = "How to search";
@@ -714,19 +702,16 @@
 "You can still browse files on this device." = "You can still browse files on this device.";
 "No transfers yet" = "No transfers yet";
 
-// Player queue and file feedback.
 "File %@ of %@" = "File %@ of %@";
 "Not enough device space" = "Not enough device space";
 "Free up space on this device to download the file." = "Free up space on this device to download the file.";
 "OK" = "OK";
 "Enter a folder name." = "Enter a folder name.";
 
-// Ecloud Plus benefits.
 "Up to 10 TB of cloud storage" = "Up to 10 TB of cloud storage";
 "Ad-free" = "Ad-free";
 "Preview unsaved shared photos and videos" = "Preview unsaved shared photos and videos";
 
-// Cloud transfers.
 "Upload from Photos" = "Upload from Photos";
 "Upload from Files" = "Upload from Files";
 "Upload to Ecloud" = "Upload to Ecloud";
@@ -741,7 +726,6 @@
 "This file changed during upload. Please try again." = "This file changed during upload. Please try again.";
 "Ecloud returned invalid upload details. Please try again." = "Ecloud returned invalid upload details. Please try again.";
 
-// Cloud files and previews.
 "Cloud drive" = "Cloud drive";
 "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available.";
 "Remove this file from your cloud drive? The shared original will stay available." = "Remove this file from your cloud drive? The shared original will stay available.";
@@ -765,14 +749,12 @@
 "Free plan · %@ GB" = "Free plan · %@ GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Plus removes ads and lets you preview shared photos and videos before saving them.";
 
-// Ecloud service messages.
 "目标父节点不是当前用户的文件夹" = "You can’t use this folder as the destination.";
 "Flow 资源不存在或短链不匹配" = "This shared link doesn’t point to an available file or folder.";
 "Ecloud 节点不存在" = "This item is no longer available in your cloud drive.";
 "资源正在同步，请稍后再试" = "This item is syncing. Try again shortly.";
 "该目录正在初始化，请稍后重试" = "This folder is being prepared. Try again shortly.";
 
-// Cloud storage and daily ad rewards.
 "Not enough cloud space" = "Not enough cloud space";
 "Cloud storage" = "Cloud storage";
 "%@ available of %@" = "%@ available of %@";
@@ -790,7 +772,6 @@
 "Finish the ad to add temporary storage." = "Finish the ad to add temporary storage.";
 "Some items in this folder can’t be moved." = "Some items in this folder can’t be moved.";
 
-// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "Anyone with this link can access the shared files.";
 "Choose a nonempty file that fits the upload limit." = "Choose a nonempty file that fits the upload limit.";
 "Choose files" = "Choose files";

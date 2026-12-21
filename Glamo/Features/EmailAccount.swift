@@ -61,7 +61,6 @@ final class EmailAccount: ObservableObject {
         try? SecureStorage.write(Data([1]), key: "emailInvite.\(ownerID)")
     }
 
-    // A new operation invalidates older profile reads. Neither mutation is replayed.
     func request(owner: ServiceID, address: String, code: String?, api: APIClient) async throws {
         guard self.owner == owner, api.session?.userId == owner, !saving,
               status != .checking, status != .unavailable else { throw GlamoError.unauthorized }
@@ -294,7 +293,6 @@ struct EmailAccountSheet: View {
                 focus = .code
                 return
             }
-            // Normalize localized decimal keyboards without dropping leading zeros.
             verification = input.compactMap(\.wholeNumberValue).map(String.init).joined()
         }
         let changing = linked != nil

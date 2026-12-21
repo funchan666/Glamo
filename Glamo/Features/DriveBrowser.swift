@@ -213,7 +213,6 @@ struct DriveBrowser: View {
                             recentSearchHistory
                                 .keyboardInputRegion("drive-search-input")
                         }
-                        // Keep the match that presents a folder or player mounted when the keyboard resigns.
                         if !searchFocused && folder == nil && (!showingMatches || searchTerm.isEmpty) {
                             HomeHistory(play: play, search: { searchFocused = true }, browse: browse)
                         } else if showingMatches && !searchTerm.isEmpty {
@@ -794,7 +793,6 @@ struct DriveBrowser: View {
         }
         searchError = nil
         needsSearchConnection = false
-        // The existing results flow owns link/code resolution and pagination.
         pausePlayback()
         searchRequest = VideoSearchRequest(query: text)
     }
@@ -1129,7 +1127,6 @@ private struct DriveUploadPresenter: ViewModifier {
     }
 }
 
-// Keep presentation on the page even when an import replaces its empty state with progress.
 private struct DriveImportPresenter: ViewModifier {
     @Binding var picker: DriveMediaPicker
     let folderID: UUID?

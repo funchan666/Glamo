@@ -1,6 +1,5 @@
 import Foundation
 
-// Isolate the quota checks from the device keychain.
 @MainActor enum SecureStorage {
     static var values: [String: Data] = [:]
     static var failWrites = false
@@ -30,7 +29,6 @@ import Foundation
         precondition(quota.claimWatchLimitPrompt(premium: false))
         precondition(!quota.claimWatchLimitPrompt(premium: false))
         precondition(!quota.claimWatchLimitPrompt(premium: true))
-        // No-fill gifts stay in the same phase; a second exhausted request has no cooldown.
         for round in 0..<2 {
             let id = UUID()
             precondition(tryValue { try quota.rewardNoFill(id, owner: "test", kind: .watch) } != nil)
@@ -58,7 +56,6 @@ import Foundation
         try quota.reward(fourth, owner: "test", kind: .watch)
         try quota.reward(fourth, owner: "test", kind: .watch)
         precondition(quota.unlimited && quota.completedAds(.watch) == 4 && store().unlimited)
-        // UTC day rollover resets the allowance and completed-ad count.
         var saved = quota.usage!
         saved.day = Date().addingTimeInterval(-2 * 86_400)
         try SecureStorage.write(JSONEncoder().encode(saved), key: "quota.test")
@@ -66,15 +63,12 @@ import Foundation
         precondition(!reset.unlimited && reset.watchesLeft == 5)
         var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(secondsFromGMT: 0)!
         precondition(utc.component(.hour, from: reset.usage!.day) == 5)
-        // Watching during membership must still be remembered when membership expires.
         precondition(reset.recordWatch("premium-view", premium: true))
         precondition(reset.recordWatch("premium-view", premium: false) && reset.watchesLeft == 5)
-        // Failure to save never publishes a charge or reward.
         SecureStorage.failWrites = true
         precondition(!reset.recordWatch("write-fail", premium: false))
         precondition(reset.watchesLeft == 5 && reset.usage?.watched.contains("write-fail") == false)
         SecureStorage.failWrites = false
-        // A live configuration changes ad rewards now, but cannot refill a spent base.
         let oldAllowance = try JSONDecoder().decode(QuotaConfiguration.self, from:
             Data(#"{"dailyWatchLimit":5,"unlimitedAfterAdCount":5,"firstAdRewardWatchCount":3,"favoriteBaseLimit":2}"#.utf8))
         let newAllowance = try JSONDecoder().decode(QuotaConfiguration.self, from:
@@ -83,7 +77,6 @@ import Foundation
         precondition(daily.recordWatch("daily-view", premium: false))
         daily.configure(userID: "daily", policy: policy, remote: newAllowance)
         precondition(daily.watchesLeft == 4)
-        // Both the freeze and pending values survive process recreation / a missing refresh.
         let reloaded = store("daily")
         precondition(reloaded.watchesLeft == 4)
         reloaded.configure(userID: "daily", policy: policy, remote: newAllowance)
@@ -94,7 +87,6 @@ import Foundation
         try SecureStorage.write(JSONEncoder().encode(priorDay), key: "quota.daily")
         let nextDay = store("daily")
         precondition(nextDay.watchesLeft == 20 && nextDay.completedAds(.watch) == 0)
-        // An explicit zero reward still applies while the day's spent base stays locked.
         let separate = store("separate", remote: oldAllowance)
         precondition(separate.recordWatch("used-watch", premium: false))
         separate.configure(userID: "separate", policy: policy, remote: newAllowance)
@@ -104,8 +96,7 @@ import Foundation
         separate.configure(userID: "separate", policy: policy, remote: noBase)
         precondition(separate.watchesLeft == 4)
         try separate.reward(UUID(), owner: "separate", kind: .watch)
-        precondition(separate.watchesLeft == 4) // Explicit zero reward is not replaced by a fallback.
-        // The legacy keys are ignored while existing viewing spend and rewards survive migration.
+        precondition(separate.watchesLeft == 4)
         let legacy = Data(#"{"day":0,"watched":["already-watched"],"favoritesUsed":4,"completedRewardIDs":[],"extraWatches":2,"extraFavorites":10}"#.utf8)
         try SecureStorage.write(legacy, key: "quota.legacy")
         let migrated = store("legacy")

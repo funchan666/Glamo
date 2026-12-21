@@ -17,7 +17,6 @@ final class DrivePlaybackSession: ObservableObject {
 
     init() {
         playback.onEnd = { [weak self] in self?.finishFile() }
-        // A manual seek away from the start after completion dismisses the notice.
         elapsedObservation = playback.timeline.$elapsed
             .filter { $0 > 0 }
             .sink { [weak self] _ in self?.clearCompletion() }
@@ -1633,7 +1632,6 @@ struct DriveMiniPlayer: View {
     }
 
     private func controls(inline: Bool) -> some View {
-        // Reserve the two fixed icon targets, the rate label and the card insets.
         let fitsHorizontally = width == 0 || width >= 142 + rateLabelWidth
         let layout = fitsHorizontally ? AnyLayout(HStackLayout(spacing: 6))
                                      : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))

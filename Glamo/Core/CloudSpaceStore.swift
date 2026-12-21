@@ -38,7 +38,6 @@ final class CloudSpaceStore: ObservableObject {
     @Published private var pendingSaves = 0
     private let defaults: UserDefaults
     private var previews: [String: (bytes: Int64, expires: ContinuousClock.Instant)] = [:]
-    // A verified bind response can arrive before the directory reflects the write.
     @Published private var confirmedCopies: (revision: UInt, foldersByLink: [String: Bool])?
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
@@ -93,7 +92,6 @@ final class CloudSpaceStore: ObservableObject {
         if ownerChanged || capacityBytes != previousCapacity { recalculateLocks() }
     }
 
-    // Absolute UTC intervals keep the same deadline across time zones and DST.
     static func period(_ now: Date = Date()) -> Int {
         Int(floor((now.timeIntervalSince1970 - 4 * 3600) / 86_400))
     }
@@ -119,12 +117,9 @@ final class CloudSpaceStore: ObservableObject {
             let key = claimKey(owner)
             if let saved = defaults.dictionary(forKey: key), saved["day"] as? Int == day,
                let count = saved["count"] as? Int, count >= 0 {
-                // Older ledgers also contain the GB awarded at the time. The
-                // current policy now prices every completed reward for this day.
                 let ids = Set(saved["ids"] as? [String] ?? [])
                 recorded = DailyRewards(count: max(count, ids.count), ids: ids)
             } else if defaults.object(forKey: key) as? Int == day {
-                // The first version stored only the day of a single reward.
                 recorded = DailyRewards(count: 1)
             }
         }
@@ -163,8 +158,6 @@ final class CloudSpaceStore: ObservableObject {
     func isLocked(_ node: CloudDriveNode) -> Bool? {
         if let currentInventory, currentInventory.nodes[node.id] == nil,
            currentInventory.groupForNode[node.parentId] != nil {
-            // Opening a lazily bound directory can materialize a child after the
-            // inventory read. Its parent was charged as one saved folder.
             return isLocked(id: node.parentId)
         }
         return isLocked(id: node.id)
@@ -180,7 +173,6 @@ final class CloudSpaceStore: ObservableObject {
             throw GlamoError.service("This file is no longer in your cloud drive.")
         }
         try requireUnlocked(current)
-        // A folder may itself be accessible even when it contains locked descendants.
         guard !restrictedMoveIDs.contains(node.id) else {
             throw GlamoError.service("This item is locked. Free up cloud space to unlock it.")
         }
@@ -199,7 +191,6 @@ final class CloudSpaceStore: ObservableObject {
         return node(forLink: link, owner: owner)
     }
 
-    // An explicit refresh reloads both the plan and the directory that uses it.
     func refreshPlanAndUsage(commerce: CommerceStore, owner: ServiceID) async throws {
         let api = commerce.api
         guard api.session?.userId == owner else { throw GlamoError.unauthorized }
@@ -218,7 +209,6 @@ final class CloudSpaceStore: ObservableObject {
         if let loading, loading.revision == revision {
             try await loading.task.value
             try Task.checkCancellation()
-            // A badge or capacity request can be in flight before an explicit link lookup.
             if let link, let inventory = currentInventory, inventory.needsLookup(link) {
                 try await refresh(api: api, owner: owner, resolving: link)
             }
@@ -267,10 +257,7 @@ final class CloudSpaceStore: ObservableObject {
         for id in ids {
             guard let node = currentInventory.nodes[id], node.parentId == 0, node.isFolder == isFolder,
                   let bytes = currentInventory.subtreeBytes[id] else { continue }
-            // Search can omit a video's size. Only an individual file can be identified
-            // by an exact binding and a known positive size without a source estimate.
             guard expected.map({ $0 == bytes }) ?? (!isFolder && bytes > 0) else { continue }
-            // A synced folder can keep its old source size after a child is removed.
             if isFolder, let original = node.displayFileSize, original != bytes { continue }
             return bytes
         }
@@ -282,7 +269,6 @@ final class CloudSpaceStore: ObservableObject {
               let link = item.externalLinks?.nilIfBlank else { return false }
         if let confirmedCopies, confirmedCopies.revision == source.cloudDriveRevision,
            confirmedCopies.foldersByLink[link] == item.isFolder { return true }
-        // A folder's own fileSize can be zero even when it has unsaved descendants.
         let bytes = previews[link]?.bytes ?? (item.isFolder ? nil : item.byteCount)
         return completeCopySize(link: link, isFolder: item.isFolder, expected: bytes) != nil
     }
@@ -322,11 +308,7 @@ final class CloudSpaceStore: ObservableObject {
             if seen.insert(link).inserted { links.append(link); files.append(item) }
         }
 
-        // The preview endpoint measures nested folders without materializing them. Reuse a
-        // short-lived quote for the same guest between checkbox updates and confirmation.
         let now = ContinuousClock.now
-        // Keep the source size for existing badges, but never reuse an expired
-        // estimate to calculate the cost of a new save.
         previews = previews.filter { $0.value.expires > now || currentInventory?.idsByLink[$0.key] != nil }
         var sizes: [String: Int64] = [:]
         for (link, file) in zip(links, files) {
@@ -423,7 +405,6 @@ final class CloudSpaceStore: ObservableObject {
                 if valid.count != batch.count { failure = GlamoError.invalidResponse }
             } catch { failure = error }
 
-            // Re-read after each write, including timeouts. An unconfirmed mutation is never replayed automatically.
             try api.confirmCloudDriveChange(owner: owner)
             revision = api.cloudDriveRevision
             do { try await refresh(api: api, owner: owner, force: true) }
@@ -529,8 +510,6 @@ private struct CloudSpaceInventory {
         let initial: [CloudDriveNode]
         if !reloadNodes, let previous { initial = Array(previous.nodes.values) }
         else { initial = try await allPages(parentID: nil) }
-        // A global query only returns materialized Ecloud rows. When the selected
-        // link is missing, expand lazy folders before treating the link as unsaved.
         let needsOwnership = link.map { requested in !initial.contains { $0.externalLinks == requested } } ?? false
         func needsExpansion(_ node: CloudDriveNode, parentIDs: Set<Int64>) -> Bool {
             node.isBoundFolder && node.childrenSyncStatus != 2 && (needsOwnership || parentIDs.contains(node.id))
@@ -540,22 +519,17 @@ private struct CloudSpaceInventory {
         var expanded = Set<Int64>()
         while let folder = pending.popLast() {
             guard needsExpansion(folder, parentIDs: initialParentIDs), expanded.insert(folder.id).inserted else { continue }
-            // The parent-specific request asks the service to materialize its children.
             let children = try await allPages(parentID: folder.id)
             pending.append(contentsOf: children)
         }
         var materialized = initial
         if !expanded.isEmpty {
-            // The global listing now includes the inserted rows and updated sync flags.
-            // An in-progress folder can temporarily return zero children.
             materialized = try await allPages(parentID: nil)
             let parentIDs = Set(materialized.map(\.parentId))
             guard !materialized.contains(where: { needsExpansion($0, parentIDs: parentIDs) }) else {
                 throw CloudSpaceError.unavailable
             }
         }
-        // Uploads have no short link for a Flow lookup. A folder listing can
-        // already have their metadata while the global listing is catching up.
         var positions = Dictionary(uniqueKeysWithValues: materialized.indices.map { (materialized[$0].id, $0) })
         var parents = Set(materialized.compactMap { node -> Int64? in
             guard !node.isFolder, node.externalLinks?.nilIfBlank == nil,
@@ -575,7 +549,6 @@ private struct CloudSpaceInventory {
                           (original.fileSize ?? 0) <= 0, (child.fileSize ?? 0) > 0 else { continue }
                     materialized[index] = child
                 } else if parent == 0, pendingUploads.contains(child.id) {
-                    // Only add a node actually returned by this account's root.
                     positions[child.id] = materialized.count
                     materialized.append(child)
                 }
@@ -588,8 +561,6 @@ private struct CloudSpaceInventory {
         var missingSizes: [SizeSource: [Int64]] = [:]
         for node in materialized {
             try Task.checkCancellation()
-            // A previously unexpanded saved folder represents its whole source
-            // directory. Once synced, only its actual Ecloud children contribute.
             if node.isFolder {
                 guard node.isBoundFolder, node.childrenSyncStatus != 2, !parentIDs.contains(node.id) else { continue }
             }
@@ -674,7 +645,6 @@ private struct CloudSpaceInventory {
                 pending.append(contentsOf: descendants.map { (node: $0, group: group) })
             }
         }
-        // An orphan or cycle means these pages cannot describe the full allocation.
         guard traversal.count == nodes.count else { throw CloudSpaceError.unavailable }
         self.groupForNode = groupForNode
         self.idsByLink = idsByLink.mapValues { $0.sorted() }
@@ -690,8 +660,6 @@ private struct CloudSpaceInventory {
                 sizes[node.id] = Self.sum((children[node.id] ?? []).map { sizes[$0.id] })
             }
         }
-        // A bound folder consumes one allocation for all its children. User-created
-        // folders merely organize independent saves and never add a second charge.
         let dated = groupRoots.map { (node: $0, date: LandingResource.creationDate($0.createTime)) }
         self.groups = dated.sorted {
             if $0.date != $1.date { return ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
@@ -736,8 +704,6 @@ private struct CloudSpaceInventory {
             if lockedGroups.contains(group) { locked.insert(id) }
             if unknownGroups.contains(group) { unknown.insert(id) }
         }
-        // A custom folder can contain both accessible and locked saves. It remains
-        // browsable, but moving the folder would also move its locked descendants.
         var restrictedMoves = locked.union(unknown)
         var pending = Array(restrictedMoves)
         while let id = pending.popLast() {

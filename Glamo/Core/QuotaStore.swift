@@ -15,7 +15,6 @@ struct DailyUsage: Codable {
     var lastLuckyReward: Date?
     var schemaVersion: Int?
     var watchSpend: Int?
-    // Today's admitted base is independent of live per-ad reward configuration.
     var watchBaseForDay: Int?
     var nextWatchBase: Int?
     var collectSpend: Int?
@@ -32,8 +31,6 @@ final class QuotaStore: ObservableObject {
     private var policy: CommerceConfiguration?
     private var remote: QuotaConfiguration?
     private var storageOK = true
-    // Shared by all player pages, so lazy-page recycling and swiping cannot
-    // reopen a dismissed prompt during the same exhausted-allowance period.
     private var watchLimitPromptClaimed = false
     var unlimited: Bool { isUnlimited(.watch) }
     var watchesLeft: Int { max(0, (usage?.watchBaseForDay ?? 0) + (usage?.extraWatches ?? 0) - (usage?.watchSpend ?? usage?.watched.count ?? 0)) }
@@ -73,7 +70,6 @@ final class QuotaStore: ObservableObject {
             if let data = try SecureStorage.read(key) {
                 var saved = try JSONDecoder().decode(DailyUsage.self, from: data)
                 if saved.schemaVersion != 3 {
-                    // Preserve today's allowance when switching to the local 05:00 reset.
                     if Date().timeIntervalSince(saved.day) >= 86_400 { saved = freshDay() }
                     saved.day = boundary()
                     saved.schemaVersion = 3
@@ -87,8 +83,6 @@ final class QuotaStore: ObservableObject {
     }
     private func updateDailyBases() {
         guard storageOK, var next = usage else { return }
-        // A startup refresh may temporarily have no remote configuration. Keep the
-        // last persisted next-day value until a real configuration arrives.
         let watchBase = max(0, remote?.dailyWatchLimit ?? (remote == nil ? next.nextWatchBase : nil) ?? policy?.dailyWatchLimit ?? 0)
         next.nextWatchBase = watchBase
         if next.watchBaseForDay == nil || (next.watchSpend ?? next.watched.count) == 0 { next.watchBaseForDay = watchBase }
@@ -174,8 +168,6 @@ final class QuotaStore: ObservableObject {
               next.luckyRewardIDs?.contains(id) != true else { return nil }
         let gift = kind == .watch ? nextWatchReward : max(0, remote?.unlimitedAfterAdCount ?? 5)
         guard gift > 0 else { return nil }
-        // No-fill gifts leave the completed-ad counter unchanged.
-        // At stage four nextWatchReward remains the third-stage amount.
         if kind == .watch { next.extraWatches += gift }
         else { next.extraCollections = (next.extraCollections ?? 0) + gift }
         next.luckyRewardIDs = (next.luckyRewardIDs ?? []).union([id])

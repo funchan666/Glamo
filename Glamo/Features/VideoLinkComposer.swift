@@ -1,6 +1,5 @@
 import SwiftUI
 
-// Shared search presentation and help. The search field lives in DriveBrowser.
 struct VideoSearchRequest: Identifiable {
     let id = UUID()
     let query: String

@@ -48,7 +48,6 @@ private struct CloudSaveConfirmation: View {
     var body: some View {
         Group {
             if showingFolder {
-                // Keep the original share stack intact when browsing the destination.
                 CloudFolderPage(node: nil, owner: ServiceID(owner))
                     .environment(\.sharedPreviewOwner, nil)
             } else {
@@ -103,8 +102,6 @@ private struct CloudSaveConfirmation: View {
     }
 }
 
-// A first video save can use the email invitation in place of the confirmation.
-// Only the completed invitation counts, never a dismissal caused by a new link.
 private struct SavedVideoInvitation: ViewModifier {
     @Binding var invitation: EmailInvite?
     @EnvironmentObject private var ads: RewardedAds
@@ -927,14 +924,13 @@ private struct SharedDriveList: View {
             let visitor = ServiceID(owner)
             guard space.owner == visitor, collections.contains(where: { $0.externalLinks != nil }) else { return }
             do {
-                // Refresh the badges even when the user has deselected every row.
                 try await space.refresh(api: api, owner: visitor)
                 guard !selected.isEmpty else { return }
                 try await Task.sleep(for: .milliseconds(220))
                 let plan = try await space.measure(selected, api: api, owner: visitor)
                 try Task.checkCancellation()
                 byteCount = plan.bytes
-            } catch { /* The save action retries preflight and reports detailed errors. */ }
+            } catch {}
         }
         .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true) }
         .driveDialog(isPresented: $dailySpace, onDismiss: {
@@ -1174,7 +1170,6 @@ private struct SharedDriveList: View {
         }
     }
 
-    // A default selection covers unloaded pages too. Explicit selections only include checked rows.
     private func completeSelection() async throws -> [DriveCollection] {
         var items = selected
         guard selectByDefault else { return items }

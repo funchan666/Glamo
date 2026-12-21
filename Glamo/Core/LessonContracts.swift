@@ -6,7 +6,6 @@ struct APIEnvelope<Value: Decodable>: Decodable {
     let data: Value?
 }
 
-// The service returns some identifiers as either JSON numbers or strings.
 struct ServiceID: Codable, Hashable {
     let value: String
     init(_ value: String) { self.value = value }
@@ -41,8 +40,6 @@ struct ReleaseConfiguration: Decodable {
         case cloudStoragePolicy = "quotaConfig"
     }
 }
-// getV2 can carry a JSON object or its serialized representation. Isolate
-// individual fields so a malformed ad cannot take down the storage policy.
 private struct ReleaseField<Value: Decodable>: Decodable {
     let value: Value?
 
@@ -62,7 +59,6 @@ extension ReleaseConfiguration {
             NB01 = try box.decodeIfPresent(Bool.self, forKey: .NB01)
             ios = try box.decodeIfPresent(IOSBillingConfiguration.self, forKey: .ios)
         } catch {
-            // Ambiguous billing settings must never authorize a new charge.
             NB01 = true
             ios = nil
         }
@@ -142,13 +138,11 @@ struct LessonLibrarySnapshot: Codable {
     var history: [LessonLinkVisit] = []
     var movies: [PracticeRecording] = []
     var folders: [VideoFolder]? = nil
-    // Optional additions preserve libraries written by previous app versions.
     var savedVideos: [SavedVideo]? = nil
     var remotePlayback: [RemotePlaybackRecord]? = nil
     var packageCollections: [DriveCollection]? = nil
     var playbackHistoryClearedAt: Date? = nil
 }
-// Each queue entry owns its player state. Repeated videos share the same viewing allowance.
 struct PlaybackQueueEntry: Identifiable, Equatable {
     let id: String
     let clip: LessonClip
@@ -187,7 +181,6 @@ struct IOSBillingConfiguration: Codable {
         return fields
     }
 }
-// Release configuration describes available storage plans, never an account's balance.
 struct CloudStoragePolicy: Decodable, Equatable {
     private static let gb: Int64 = 1_000_000_000
     private static let maximumGB = Int(Int64.max / gb)
@@ -220,8 +213,6 @@ struct CloudStoragePolicy: Decodable, Equatable {
 
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        // Only missing or null fields inherit a default. Never turn a zero or
-        // a malformed value into a larger allowance.
         func field(_ key: CodingKeys, fallback: Int?, maximum: Int = .max) -> Int? {
             if !box.contains(key) || (try? box.decodeNil(forKey: key)) == true { return fallback }
             guard let raw = try? box.decode(ServiceID.self, forKey: key),
@@ -246,7 +237,6 @@ struct CloudStoragePolicy: Decodable, Equatable {
     }
 }
 
-// Legacy allowances are independent of Ecloud's getV2 quotaConfig wire format.
 struct QuotaConfiguration: Decodable {
     let dailyWatchLimit: Int?
     let firstAdRewardWatchCount: Int?
@@ -273,7 +263,6 @@ struct AdConfiguration: Decodable {
     let adType: Int
     let advertiser: String?
     let config: AdUnitConfiguration
-    // getV2 supplies the minimum time between ads in seconds.
     let displayInterval: TimeInterval?
     let maxHourlyImps: Int?
 
@@ -301,7 +290,6 @@ private extension KeyedDecodingContainer {
         return Int(value)
     }
 
-    // The ad service sends the interval as a JSON number or a numeric string.
     func decodeMediaNumber(forKey key: Key) throws -> Double? {
         guard contains(key) else { return nil }
         if try decodeNil(forKey: key) { return nil }
@@ -335,7 +323,6 @@ struct AdImpressionHistory {
     private var hourlyKey: String { key + ".hourly" }
 
     private func recentImpressions(at now: Date) -> [Date] {
-        // Older builds only saved the last impression. Count it once on upgrade.
         let dates = defaults.array(forKey: hourlyKey) as? [Date] ?? lastShown.map { [$0] } ?? []
         return dates.filter { now.timeIntervalSince($0) < 3_600 }
     }
@@ -346,8 +333,6 @@ struct AdImpressionHistory {
         return recentImpressions(at: now).count < limit
     }
 
-    // The daily invitation follows this visitor's local calendar day. The
-    // placement's rolling frequency cap remains independent of this counter.
     func recordInterstitial(owner: String, at now: Date = Date()) {
         record(at: now)
         let prefix = key + ".daily." + owner
@@ -394,8 +379,6 @@ enum GoogleDemoAds {
     static let appOpenUnit = "ca-app-pub-3940256099942544/5575463023"
     static let rewardedUnit = "ca-app-pub-3940256099942544/1712485313"
     static let interstitialUnit = "ca-app-pub-3940256099942544/4411468910"
-    // Build-configured test mode (GLAMO_ADS_TEST_MODE). Only honoured together with
-    // the exact Google demo App ID packaged in GADApplicationIdentifier.
     static var isRequested: Bool {
         (Bundle.main.object(forInfoDictionaryKey: "GlamoAdsTestMode") as? String) == "YES"
     }
@@ -413,7 +396,6 @@ enum GoogleDemoAds {
     }
 }
 private extension ReleaseConfiguration {
-    // The backend can select units for the App ID already configured in the SDK.
     func googlePlacement(for type: Int, packagedAppID: String?) -> GoogleAdPlacement? {
         let matches = (adList ?? []).filter {
             $0.adType == type && $0.advertiser?.lowercased() == "google"
@@ -458,7 +440,6 @@ struct UserRights: Decodable {
         let localFormat = DateFormatter()
         localFormat.locale = Locale(identifier: "en_US_POSIX")
         localFormat.timeZone = .current
-        // Both Flow spellings without an offset retain the existing local-time convention.
         let wallClock = raw.replacingOccurrences(of: "T", with: " ")
         localFormat.dateFormat = wallClock.contains(".") ? "yyyy-MM-dd HH:mm:ss.SSS" : "yyyy-MM-dd HH:mm:ss"
         return localFormat.date(from: wallClock)
@@ -468,9 +449,8 @@ struct CommerceConfiguration: Decodable {
     struct Product: Decodable, Identifiable {
         enum BillingPeriod: String, Decodable { case week, month, year }
         let id: String
-        let usdPrice: String // Fixed USD plan value (999 / 9999); send unchanged, no currency conversion.
+        let usdPrice: String
         let label: String
-        // Reference display values are separate from the backend's usdPrice contract.
         let displayPriceUSD: String
         let period: BillingPeriod
     }

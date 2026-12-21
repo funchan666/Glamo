@@ -785,7 +785,6 @@ struct WatchLimitPrompt: View {
             if requestedReward, let completion, completion != previousCompletion { close() }
         }
         .onChange(of: ads.busy) { _, busy in
-            // The SDK load may outlast the reward manager's deadline.
             if requestedReward, !busy, !ads.isPresenting {
                 rewardTask?.cancel()
                 rewardTask = nil

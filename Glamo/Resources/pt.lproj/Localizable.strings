@@ -1,4 +1,3 @@
-// App-owned copy. Remote content and prices are not translated.
 "Link email" = "Vincular e-mail";
 "Change email" = "Alterar e-mail";
 "Email address" = "Endereço de e-mail";
@@ -298,7 +297,6 @@
 
 "No more videos are available right now. Try again." = "Não há mais vídeos disponíveis agora. Tente novamente.";
 
-
 "Renews automatically. Cancel in your Apple account at least 24 hours before renewal." = "Renova automaticamente. Cancele na Conta Apple pelo menos 24 horas antes da renovação.";
 
 "Buffering…" = "Carregando vídeo…";
@@ -326,7 +324,6 @@
 
 "Clear link" = "Limpar link";
 
-/* Playback and local library feedback */
 "Favorite" = "Favoritar";
 "Favorited" = "Favoritado";
 "View" = "Ver";
@@ -369,13 +366,11 @@
 "Web search" = "Pesquisa na web";
 "Opening page…" = "Abrindo página…";
 
-/* Ecloud Plus */
 "Plus benefits" = "Benefícios do Plus";
 "Choose your plan" = "Escolha um plano";
 "Reload plans" = "Recarregar planos";
 "Subscribe to Plus" = "Subscrever o Plus";
 
-/* App startup and video links */
 "Opening Ecloud…" = "Abrindo o Ecloud…";
 "Couldn’t connect to Ecloud" = "Não foi possível conectar ao Ecloud";
 "Connecting to Ecloud…" = "Conectando ao Ecloud…";
@@ -440,7 +435,6 @@
 "Waiting for Apple…" = "A aguardar resposta da Apple…";
 "Playback unavailable" = "Reprodução indisponível";
 
-/* Video workspace */
 "Videos" = "Vídeos";
 "Video" = "Vídeo";
 "Video files" = "Ficheiros de vídeo";
@@ -464,7 +458,6 @@
 "MP4 and M4A export" = "Exportação em MP4 e M4A";
 "Processed on your device. Finished files appear in Files under Exports." = "O processamento é feito no dispositivo. Os ficheiros finais aparecem em Ficheiros, na secção Exportações.";
 
-/* Device video library */
 "Recent" = "Recentes";
 "Activity" = "Atividade";
 "Settings" = "Definições";
@@ -564,13 +557,11 @@
 "Pause" = "Pausar";
 "Find exported files in %@ › %@." = "Os ficheiros exportados aparecem em %@ › %@.";
 
-/* File library membership */
 "Export and share from your video library." = "Exporte e partilhe a partir da sua biblioteca de vídeos.";
 "Save a separate MP4 copy of your edits." = "Guarde uma cópia do vídeo editado em MP4.";
 "Keep just the soundtrack as an M4A file." = "Guarde apenas a faixa de áudio num ficheiro M4A.";
 "Send an original file or an export to another app." = "Envie um ficheiro original ou uma exportação para outra app.";
 
-/* Recent, Files and Profile */
 "All Files" = "Todos os arquivos";
 "Profile" = "Perfil";
 "No recent activity" = "Nenhuma atividade recente";
@@ -621,7 +612,6 @@
 "Files appear here after you finish sharing them with the iOS share sheet. Cancelled or failed shares are not added." = "Os ficheiros aparecem aqui após concluir a partilha na folha do iOS. As partilhas canceladas ou falhadas não são adicionadas.";
 "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept." = "Limpa respostas em cache e cópias de partilha expiradas. Mantém os vídeos e as pastas da biblioteca e as cópias de partilha recentes.";
 
-// Saved videos, offline transfers and playback preferences
 "Waiting to download" = "Aguardando download";
 "Downloading…" = "Baixando…";
 "Download paused" = "Download pausado";
@@ -683,7 +673,6 @@
 
 "Duration unavailable" = "Duração indisponível";
 
-// Search-result video actions
 "Video saved" = "Salvo";
 "Not saved" = "Não salvo";
 "Saves a copy for offline playback." = "Salva uma cópia para assistir sem conexão.";
@@ -694,7 +683,6 @@
 "Download video" = "Baixar vídeo";
 "Saves the video before downloading." = "Salva o vídeo antes de baixá-lo.";
 
-// One field for library searches, video links and codes
 "Files, video URLs or codes" = "Arquivos, URLs de vídeos ou códigos";
 "Search files, video URLs or codes" = "Buscar arquivos, URLs de vídeos ou códigos";
 "How to search" = "Como buscar";
@@ -714,19 +702,16 @@
 "You can still browse files on this device." = "Ainda pode consultar os ficheiros neste dispositivo.";
 "No transfers yet" = "Ainda não há transferências";
 
-// Player queue and file feedback.
 "File %@ of %@" = "Arquivo %@ de %@";
 "Not enough device space" = "Espaço insuficiente no dispositivo";
 "Free up space on this device to download the file." = "Libere espaço neste dispositivo para baixar o arquivo.";
 "OK" = "OK";
 "Enter a folder name." = "Digite um nome para a pasta.";
 
-// Ecloud Plus benefits.
 "Up to 10 TB of cloud storage" = "Até 10 TB de armazenamento na nuvem";
 "Ad-free" = "Sem anúncios";
 "Preview unsaved shared photos and videos" = "Prévia de fotos e vídeos compartilhados sem salvar";
 
-// Cloud transfers.
 "Upload from Photos" = "Enviar de Fotos";
 "Upload from Files" = "Enviar de Arquivos";
 "Upload to Ecloud" = "Enviar ao Ecloud";
@@ -741,7 +726,6 @@
 "This file changed during upload. Please try again." = "Este ficheiro mudou durante o envio. Tente novamente.";
 "Ecloud returned invalid upload details. Please try again." = "O Ecloud retornou dados de envio inválidos. Tente novamente.";
 
-// Cloud files and previews.
 "Cloud drive" = "Drive na nuvem";
 "Remove this folder and everything inside it from your cloud drive? The shared originals will stay available." = "Excluir esta pasta e todo o conteúdo dela do seu drive na nuvem? Os originais compartilhados continuarão disponíveis.";
 "Remove this file from your cloud drive? The shared original will stay available." = "Excluir este arquivo do seu drive na nuvem? O original compartilhado continuará disponível.";
@@ -765,14 +749,12 @@
 "Free plan · %@ GB" = "Plano gratuito · %@ GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Com o Plus, você usa o app sem anúncios e pode ver fotos e vídeos compartilhados antes de salvá-los.";
 
-// Ecloud service messages.
 "目标父节点不是当前用户的文件夹" = "Esta pasta não pode ser usada como destino.";
 "Flow 资源不存在或短链不匹配" = "Este link não aponta para um arquivo ou pasta disponível.";
 "Ecloud 节点不存在" = "Este item não está mais disponível no seu drive na nuvem.";
 "资源正在同步，请稍后再试" = "Este item está sendo sincronizado. Tente de novo em instantes.";
 "该目录正在初始化，请稍后重试" = "Esta pasta está sendo preparada. Tente de novo em instantes.";
 
-// Cloud storage and daily ad rewards.
 "Not enough cloud space" = "Espaço insuficiente na nuvem";
 "Cloud storage" = "Armazenamento na nuvem";
 "%@ available of %@" = "%1$@ disponíveis de %2$@";
@@ -790,7 +772,6 @@
 "Finish the ad to add temporary storage." = "Assista ao anúncio até o fim para ganhar espaço temporário.";
 "Some items in this folder can’t be moved." = "Alguns itens desta pasta não podem ser movidos.";
 
-// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "Qualquer pessoa com este link pode acessar os arquivos compartilhados.";
 "Choose a nonempty file that fits the upload limit." = "Escolha um arquivo que não esteja vazio e respeite o limite de envio.";
 "Choose files" = "Escolher arquivos";

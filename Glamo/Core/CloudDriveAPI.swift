@@ -101,8 +101,6 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         isFolder = folder
         externalLinks = try fields.decodeIfPresent(String.self, forKey: .externalLinks)
         childrenSyncStatus = try integer(.childrenSyncStatus).flatMap { Int(exactly: $0) }
-        // A blank size means metadata is still pending. Keep the rest of the
-        // directory available and resolve this node during allocation.
         fileSize = try? integer(.fileSize)
         sourceName = try fields.decodeIfPresent(String.self, forKey: .sourceName)
         sourceID = try fields.decodeIfPresent(ServiceID.self, forKey: .sourceID)
@@ -153,8 +151,6 @@ struct CloudDrivePage: Decodable {
     }
 }
 
-// tree/page can lag behind createFile. A receipt supplies only the missing
-// byte count, never proof of ownership, a playable URL or an unlock decision.
 @MainActor
 final class ConfirmedUploadSizes {
     private struct Entry: Codable {
@@ -217,8 +213,6 @@ struct CloudDriveServiceError: LocalizedError {
 }
 
 extension APIClient {
-    // The server searches across names and short links. A fuzzy match alone
-    // doesn't establish that a guest saved the requested resource.
     func findCloudNode(link: String?, id: Int64? = nil, parentID: Int64? = nil, owner: ServiceID) async throws -> CloudDriveNode? {
         guard link != nil || id != nil else { return nil }
         var page = 1
@@ -237,8 +231,6 @@ extension APIClient {
 
     func ownedPreviewNode(_ node: CloudDriveNode, owner: ServiceID) async throws -> CloudDriveNode {
         var current = try await ownedCloudNode(node, owner: owner)
-        // No short link is issued for an upload. Re-read only its directory
-        // while the service prepares the stream, without replaying createFile.
         for delay in [500, 1_000] {
             guard current.isUploadedMovie, current.playbackURL == nil else { break }
             try await Task.sleep(for: .milliseconds(delay))

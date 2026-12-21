@@ -85,7 +85,6 @@ final class LibraryStore: ObservableObject {
         try persist(next)
     }
     func url(for movie: PracticeRecording) -> URL { root.appendingPathComponent(movie.filename) }
-    // Internal IDs stay stable; only the user-facing shared copy gets a readable name.
     func shareFile(for movie: PracticeRecording, commerce: CommerceStore) async throws -> URL {
         try commerce.requireMediaExport()
         let exportOwner = commerce.api.session?.userId.value
@@ -95,7 +94,6 @@ final class LibraryStore: ObservableObject {
             let fm = FileManager.default
             let root = fm.temporaryDirectory.appendingPathComponent("GlamoSharedVideos", isDirectory: true)
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
-            // Expired staged copies are disposable; never touch the media library.
             for old in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
                 if let created = try? old.resourceValues(forKeys: [.creationDateKey]).creationDate,
                    created < Date().addingTimeInterval(-7 * 86_400) { try? fm.removeItem(at: old) }
@@ -242,8 +240,6 @@ final class LibraryStore: ObservableObject {
         guard let removed = folders.first(where: { $0.id == id }) else { throw GlamoError.storage }
         var next = snapshot
         next.folders = folders.filter { $0.id != id }
-        // Removing an organizer never removes its media. Keep nested folders and
-        // move immediate children up one level, retaining their stable IDs.
         for index in next.movies.indices where next.movies[index].folderID == id {
             next.movies[index].folderID = removed.parentID
         }
@@ -346,7 +342,6 @@ final class LibraryStore: ObservableObject {
     }
 
     func delete(_ movie: PracticeRecording) {
-        // Commit index removal first; a failed file deletion leaves an orphan, not a broken library entry.
         var next = snapshot
         next.movies.removeAll { $0.id == movie.id }
         do {
@@ -362,7 +357,6 @@ final class LibraryStore: ObservableObject {
     private func persist(_ next: LessonLibrarySnapshot) throws {
         guard readable else { throw GlamoError.storage }
         let data = try JSONEncoder().encode(next)
-        // Atomic replacement is the commit point for both the index and its referenced files.
         try data.write(to: snapshotURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         snapshot = next
     }

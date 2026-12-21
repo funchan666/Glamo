@@ -1,6 +1,5 @@
 import SwiftUI
 import Combine
-import OSLog
 
 @main
 struct GlamoApp: App {
@@ -100,7 +99,6 @@ struct IncomingShareRequest: Equatable {
 private extension VisitorSession {
     var initialShareLink: String? {
         guard let raw = shortLink?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank else { return nil }
-        // Keep short codes and web links, but don't treat another app's URL as a short code.
         if let scheme = URLComponents(string: raw)?.scheme?.lowercased(),
            ![IncomingShareRequest.scheme, "http", "https"].contains(scheme) { return nil }
         return raw
@@ -118,8 +116,6 @@ extension EnvironmentValues {
     }
 }
 
-// Keeps the original splash visible during the bounded cold-start ad opportunity.
-// Guest authentication prepares configuration and opens the app directly.
 struct GlamoStartupHost: View {
     @EnvironmentObject private var emailAccount: EmailAccount
     @EnvironmentObject private var api: APIClient
@@ -135,7 +131,6 @@ struct GlamoStartupHost: View {
     @State private var handledLaunch = false
     @State private var incoming: IncomingShareRequest?
     @State private var finished = false
-    @State private var startupBegan = ContinuousClock.now
 
     private var readyForLaunchPrompt: Bool {
         finished && scenePhase == .active && ads.canPresentGuide && !consentPresentationBlocked
@@ -161,7 +156,6 @@ struct GlamoStartupHost: View {
             return
         }
         guard missed, commerce.hasVerifiedRightsForCurrentAccount, !commerce.premium else { return }
-        // Don't interrupt an existing player, consent sheet or purchase on resume.
         let presenter = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
         guard presenter?.presentedViewController == nil else { return }
@@ -175,8 +169,6 @@ struct GlamoStartupHost: View {
 
     var body: some View {
         ZStack {
-            // Mount once so local content and authentication prepare while the
-            // bounded app-open opportunity runs, without rebuilding navigation.
             GlamoRootView(incoming: incoming)
                 .environment(\.incomingShareID, incoming?.id)
                 .allowsHitTesting(finished)
@@ -201,8 +193,6 @@ struct GlamoStartupHost: View {
         }
         .onReceive(ads.$startupFinished) { complete in
             if complete, !finished {
-                Logger(subsystem: GlamoConfiguration.appNamespace, category: "Startup")
-                    .info("Home became interactive after \(startupBegan.duration(to: .now).description, privacy: .public)")
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { finished = true }
             }
         }
@@ -254,7 +244,6 @@ struct GlamoStartupView: View {
             let loadingSize: CGFloat = 32
             let spacing: CGFloat = 18
             let margin: CGFloat = 8
-            // Match LaunchScreen's preferred icon size, center and minimum margins.
             let iconSize = max(0, min(108, width - 2 * margin, height - 2 * margin - spacing - loadingSize))
             let stackHeight = iconSize + spacing + loadingSize
             let centerY = min(height / 2 + (spacing + loadingSize) / 2, height - margin - stackHeight / 2)
@@ -387,8 +376,6 @@ struct GlamoRootView: View {
             }
             .overlay(alignment: .bottom) {
                 if showsDock {
-                    // Content can pass behind the floating dock; only its end padding
-                    // clears the measured footer, including the optional mini player.
                     footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         dockOverlayHeight = $0
                     }
@@ -604,7 +591,6 @@ private struct GlamoTabDock: View {
                     let index = CGFloat(selection.rawValue)
                     let visualIndex = layoutDirection == .rightToLeft ? count - 1 - index : index
 
-                    // The lens moves independently of the labels and samples the page behind the dock.
                     movingSelectionLens(width: width, height: container.size.height)
                         .position(x: width / 2 + visualIndex * (width + itemSpacing),
                                   y: container.size.height / 2)
@@ -702,7 +688,6 @@ private struct GlamoTabDock: View {
     }
 }
 
-// A network recovery surface, not a second login or consent gate.
 struct ConnectionPanel: View {
     var forCloudDrive = false
     var browseDevice: (() -> Void)? = nil

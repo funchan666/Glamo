@@ -163,7 +163,6 @@ struct CloudFilePreview: View {
                 if audio {
                     CloudAudioPlayer(url: url)
                 } else if let document {
-                    // Leave document scrolling to Quick Look. The heading and hint handle file changes.
                     LocalizedText("Swipe up or down for another file").font(.glam(.footnote))
                         .foregroundStyle(DriveStyle.secondary).padding(.vertical, 6)
                     LocalDocumentPreview(file: document)
@@ -300,8 +299,6 @@ struct CloudUploadPanel: View {
     }
 }
 
-// ImportedMovie creates a private temporary directory for each Photos transfer.
-// Retain these copies through confirmation and retries, never delete Files URLs.
 private final class StagedUploadVideo {
     let url: URL
 
@@ -483,7 +480,6 @@ private struct CloudUploadForm: View {
                 progress = 0
                 current += 1
             }
-            // All writes are confirmed. A read failure must not retry the upload.
             try? await capacity.refresh(api: api, owner: owner, force: true)
         } catch is CancellationError { }
         catch TransferRestriction.upload { restricted = true }

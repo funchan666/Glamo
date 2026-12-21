@@ -2,7 +2,6 @@ import Foundation
 import Combine
 import Security
 import UIKit
-import OSLog
 
 private struct CloudResponseStatus: Decodable {
     let code: Int
@@ -30,7 +29,6 @@ struct GlamoConfiguration {
     let privacyURL: URL?
     let termsURL: URL?
     let websiteURL: URL?
-    // getV2 `name`: the registered application name, case preserved.
     static let applicationName = "Ecloud"
     static let appNamespace = Bundle.main.bundleIdentifier ?? applicationName
     static var current: Self {
@@ -51,7 +49,6 @@ struct GlamoConfiguration {
             && !servicePackageName.isEmpty && !servicePackageName.contains("$(")
     }
 }
-
 
 enum SecureStorage {
     private static let service = "Glamo.Session"
@@ -97,18 +94,13 @@ enum InstallationIdentity {
             defaults.set(existing == "ready" || files.fileExists(atPath: legacy.path), forKey: "Ecloud.introComplete")
         }
         if existing == "ready" { return }
-        // Older versions always created this sandbox directory. Preserve their UUID on
-        // upgrade; an uninstall removes it. Keychain alone is not evidence of an install.
         let legacyLibrary = files.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("GlamoMedia", isDirectory: true)
         if existing == "reset" || !files.fileExists(atPath: legacyLibrary.path) {
-            // Persist reset intent before touching Keychain so an interrupted reset
-            // cannot be mistaken for a legacy upgrade on the next launch.
             try Data("reset".utf8).write(to: marker, options: .atomic)
             try SecureStorage.remove("visitor")
             try SecureStorage.remove("installation")
         }
-        // Purchase ledgers deliberately survive: unpaid/undelivered orders retain owners.
         try Data("ready".utf8).write(to: marker, options: .atomic)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -118,7 +110,6 @@ enum InstallationIdentity {
 
 @MainActor
 final class APIClient: ObservableObject {
-    private let diagnostics = Logger(subsystem: GlamoConfiguration.appNamespace, category: "API")
     let emailAccount = EmailAccount()
     let uploadSizes = ConfirmedUploadSizes()
     @Published private(set) var session: VisitorSession? {
@@ -152,17 +143,12 @@ final class APIClient: ObservableObject {
         transport = URLSession(configuration: config)
         do {
             try InstallationIdentity.prepare()
-            // A persisted token is not a completed login for this process. Every cold
-            // start authenticates again with the existing installation UUID. Keep the
-            // stored credentials and purchase ledger intact for recovery ownership.
         } catch {
             session = nil
             storageFailure = error
         }
     }
 
-    // Once per process after success; concurrent startup/retry callers share loginTask.
-    // Background returns and view/layout changes reuse this process's live session.
     func prepareVisitor() async throws {
         guard session == nil else { return }
         _ = try await signIn()
@@ -184,8 +170,6 @@ final class APIClient: ObservableObject {
             let publicIPv4 = try await loginPublicIPv4()
             try Task.checkCancellation()
             let body = try JSONSerialization.data(withJSONObject: ["deviceCode": device, "source": configuration.servicePackageName, "uniqueId": publicIPv4])
-            // Diagnose the wire payload without logging the IP, UUID or credentials.
-            diagnostics.debug("Guest login payload: uniqueId IPv4 present \(!publicIPv4.isEmpty)")
             let result: VisitorSession = try await perform("/app-api/member/auth/app_tourist_login", method: "POST", body: body, authenticated: false)
             guard !result.accessToken.isEmpty, !result.userId.value.isEmpty else { throw GlamoError.invalidResponse }
             try Task.checkCancellation()
@@ -199,8 +183,6 @@ final class APIClient: ObservableObject {
         return try await task.value
     }
 
-    // Only a server-confirmed recovery may replace a visitor. Preserve the old
-    // session until the replacement credential is safely stored.
     func restoreVisitor(_ recovered: VisitorSession, replacing owner: ServiceID) throws {
         guard session?.userId == owner, recovered.userId.value.nilIfBlank != nil,
               recovered.accessToken.nilIfBlank != nil else { throw GlamoError.unauthorized }
@@ -220,8 +202,6 @@ final class APIClient: ObservableObject {
     }
 
     private func loginPublicIPv4() async throws -> String {
-        // These public services receive no account credentials or installation ID.
-        // A fresh, uncached lookup follows the current connection on each login.
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 2
         config.timeoutIntervalForResource = 2
@@ -231,8 +211,6 @@ final class APIClient: ObservableObject {
         config.urlCredentialStorage = nil
         let lookup = URLSession(configuration: config)
         defer { lookup.invalidateAndCancel() }
-        // Race independent providers: a slow primary must not add its timeout
-        // to the fallback. Only a valid response wins; cancel the other request.
         return try await withThrowingTaskGroup(of: String.self) { group in
             for address in ["https://ipv4.icanhazip.com", "https://api.ipify.org/"] {
                 group.addTask { try await Self.readPublicIPv4(address, using: lookup) }
@@ -242,7 +220,7 @@ final class APIClient: ObservableObject {
                 return candidate
             }
             try Task.checkCancellation()
-            return "" // Both failed; the login contract permits an empty value.
+            return ""
         }
     }
 
@@ -317,7 +295,6 @@ final class APIClient: ObservableObject {
         guard !keys.isEmpty else { return [:] }
 
         let now = ContinuousClock.now
-        // Batch details can omit fields needed by explicit play or download requests.
         cloudBatchDetails = cloudBatchDetails.filter { $0.key.owner == owner && $0.value.expires > now }
         let missing = Set(keys.values).filter { cloudBatchDetails[$0] == nil }.map(\.link).sorted()
         let batchSize = 40
@@ -333,7 +310,6 @@ final class APIClient: ObservableObject {
                 throw GlamoError.unauthorized
             } catch {
                 try Task.checkCancellation()
-                // Preserve usable chunks without retrying each missing link separately.
                 continue
             }
             try Task.checkCancellation()
@@ -445,7 +421,6 @@ final class APIClient: ObservableObject {
 
     func rights() async throws -> UserRights {
         guard let owner = session?.userId else { throw GlamoError.unauthorized }
-        // One account-scoped profile read supplies both rights and the email badge.
         let lookup = emailAccount.beginLookup(owner: owner)
         do {
             let profile: UserRights = try await perform("/app-api/ecloud/user/get", query: ["userId": owner.value], scope: .drive(owner))
@@ -474,7 +449,6 @@ final class APIClient: ObservableObject {
 
     private static let cloudResourcePath = "/app-api/ecloud/resource"
 
-    // Only active, unexpired cloud links count. The paginated feed also includes other sources.
     private func activeShareCount(owner: ServiceID) async throws -> Int {
         var page = 1
         var seen = Set<String>()
@@ -493,7 +467,7 @@ final class APIClient: ObservableObject {
                 guard let status = fields["status"].flatMap({ Int($0.text) }) else { throw GlamoError.invalidResponse }
                 guard status == 1 else { continue }
                 if let expiry = fields["expireTime"] {
-                    if case .null = expiry { /* No expiry. */ }
+                    if case .null = expiry {}
                     else {
                         guard let end = LandingResource.creationDate(expiry.text) else { throw GlamoError.invalidResponse }
                         if end <= now { continue }
@@ -600,7 +574,6 @@ final class APIClient: ObservableObject {
                                  authenticated: !presigning, retry: false, scope: .upload(owner))
     }
 
-    // Payment requests use the immutable order owner. They never silently rebind to a renewed guest.
     private static let purchaseConfirmationPath = "/app-api/flow/rights-order/buySuccess"
 
     func paymentRequest(path: String, body: [String: Any], owner: VisitorSession) async throws -> Data {
@@ -615,12 +588,6 @@ final class APIClient: ObservableObject {
         guard let http = response as? HTTPURLResponse else { throw GlamoError.invalidResponse }
         struct Status: Decodable { let code: Int; let msg: String? }
         let status = try? JSONDecoder().decode(Status.self, from: data)
-        if path == Self.purchaseConfirmationPath {
-            let businessCode = status.map { String($0.code) } ?? "unreadable"
-            let sandboxFlag = (body["sandBoxTest"] as? Bool).map { $0 ? "true" : "false" } ?? "missing"
-            let sandboxNull = status?.msg?.contains("sandBoxTest") == true && status?.msg?.contains("null") == true
-            diagnostics.notice("Purchase confirmation HTTP \(http.statusCode, privacy: .public), business \(businessCode, privacy: .public), sent sandbox flag \(sandboxFlag, privacy: .public), server sandbox null \(sandboxNull, privacy: .public)")
-        }
         if http.statusCode == 401 { throw GlamoError.unauthorized }
         guard (200..<300).contains(http.statusCode) else { throw GlamoError.service("Purchase service is unavailable (\(http.statusCode)).") }
         guard let status else { throw GlamoError.invalidResponse }
@@ -631,10 +598,8 @@ final class APIClient: ObservableObject {
     func confirmPurchaseStatus(body: [String: Any], owner: VisitorSession) async throws {
         let data = try await paymentRequest(path: Self.purchaseConfirmationPath, body: body, owner: owner)
         guard let result = try? JSONDecoder().decode(APIEnvelope<Bool>.self, from: data) else {
-            diagnostics.error("Purchase confirmation response did not contain a readable result.")
             throw GlamoError.invalidResponse
         }
-        diagnostics.notice("Purchase confirmation accepted \(result.data == true, privacy: .public)")
         guard result.data == true else { throw GlamoError.service(result.msg?.nilIfBlank ?? "Purchase confirmation failed.") }
     }
 
@@ -649,20 +614,10 @@ final class APIClient: ObservableObject {
               var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw GlamoError.configuration }
         if let scope, session?.userId != scope.owner { throw GlamoError.unauthorized }
         var effectiveQuery = query
-        // A renewed visitor can have a different user ID.
         if authenticated, effectiveQuery["userId"] != nil { effectiveQuery["userId"] = session?.userId.value }
         components.queryItems = effectiveQuery.isEmpty ? nil : effectiveQuery.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
-        // Form-style server parsers otherwise turn a literal '+' into a space.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let url = components.url else { throw GlamoError.configuration }
-        #if DEBUG
-        // Targeted request diagnostics: never emit credentials or the entered search text.
-        if path == "/app-api/ecloud/release-package/getV2" {
-            diagnostics.debug("Release configuration name: \(effectiveQuery["name"] ?? "", privacy: .public)")
-        } else if path == "/app-api/ecloud/search-check" {
-            diagnostics.debug("Search request: query UTF-8 bytes \(effectiveQuery["query"]?.utf8.count ?? 0), paginated \(effectiveQuery["cursor"] != nil)")
-        }
-        #endif
         var request = URLRequest(url: url)
         if case .drive = scope { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.httpMethod = method
@@ -680,15 +635,10 @@ final class APIClient: ObservableObject {
         if authenticated, generation != sessionGeneration { throw CancellationError() }
         if let scope, session?.userId != scope.owner { throw GlamoError.unauthorized }
         guard let response = response as? HTTPURLResponse else { throw GlamoError.invalidResponse }
-        #if DEBUG
-        // Never log tokens, passwords, query values, user IDs or response bodies.
-        diagnostics.debug("\(method, privacy: .public) \(path, privacy: .public) HTTP \(response.statusCode)")
-        #endif
         let status = scope == nil ? nil : try? JSONDecoder().decode(CloudResponseStatus.self, from: data)
         let httpSuccess = (200..<300).contains(response.statusCode)
         if authenticated, response.statusCode == 401 || (httpSuccess && status?.code == 401) {
             guard retry else {
-                // Renew on an explicit rejection, but never automatically replay a drive mutation.
                 if case .drive = scope, method != "GET", session?.accessToken == usedToken { try await signIn() }
                 throw GlamoError.unauthorized
             }
@@ -714,14 +664,8 @@ final class APIClient: ObservableObject {
         let result: APIEnvelope<Value>
         do { result = try JSONDecoder().decode(APIEnvelope<Value>.self, from: data) }
         catch {
-            #if DEBUG
-            diagnostics.error("\(path, privacy: .public): response decoding failed")
-            #endif
             throw GlamoError.invalidResponse
         }
-        #if DEBUG
-        diagnostics.debug("\(path, privacy: .public): business code \(result.code), data present \(result.data != nil)")
-        #endif
         guard result.code == 0 else { throw GlamoError.service(result.msg?.nilIfBlank ?? "The request could not be completed.") }
         guard let value = result.data ?? emptyDataValue else {
             if let missingDataMessage { throw GlamoError.service(missingDataMessage) }
@@ -733,10 +677,6 @@ final class APIClient: ObservableObject {
     private func send(_ request: URLRequest, delegate: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) {
         do { return try await transport.data(for: request, delegate: delegate) }
         catch {
-            #if DEBUG
-            let code = (error as NSError).code
-            diagnostics.error("\(request.url?.path ?? "", privacy: .public): transport failed (\(code))")
-            #endif
             throw GlamoError.connectionFailure(error)
         }
     }

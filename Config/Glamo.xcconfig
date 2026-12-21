@@ -1,11 +1,7 @@
-// Ecloud production service endpoints and advertising for the Glamo app target.
 PRODUCT_BUNDLE_IDENTIFIER = website.ecloudapp.drivefiles
-// The client adds https:// to both hosts.
 GLAMO_API_HOST = rnzxsw.ecloud.website
 GLAMO_UPLOAD_HOST = upload.ecloud.website
-// Production registration for guest login and media requests.
 GLAMO_SERVICE_PACKAGE_NAME = $(PRODUCT_BUNDLE_IDENTIFIER)
-// Empty expansion preserves // in xcconfig URL values.
 GLAMO_WEBSITE_URL = https:/$()/www.ecloud.website/
 GLAMO_PRIVACY_URL = https:/$()/www.ecloud.website/privacy.html
 GLAMO_TERMS_URL = https:/$()/www.ecloud.website/terms.html
@@ -16,7 +12,6 @@ MARKETING_VERSION = 1.4.0
 CURRENT_PROJECT_VERSION = 2
 CODE_SIGN_STYLE = Automatic
 DEVELOPMENT_TEAM =
-// Set to NO before publishing to restore getV2.adList ad units in both builds.
 GLAMO_ADS_TEST_MODE = YES
 GLAMO_GOOGLE_ADS_APP_ID_YES = ca-app-pub-3940256099942544~1458002511
 GLAMO_GOOGLE_ADS_APP_ID_NO = ca-app-pub-4423220037289714~5504830192

@@ -15,8 +15,6 @@ private struct OfflineRequest: Codable, Sendable {
     }
 }
 
-// The delegate runs on the main operation queue. Plain-file temporary URLs must
-// be moved synchronously, before Foundation removes them after the callback.
 private final class OfflineDownloadDelegate: NSObject, URLSessionDownloadDelegate, AVAssetDownloadDelegate, @unchecked Sendable {
     enum Event {
         case progress(OfflineRequest, Double)
@@ -259,8 +257,6 @@ final class OfflineVideoCache: ObservableObject {
             catch { self?.fail(request, message: error.localizedDescription) }
         }
     }
-    // Background tasks remain owned by URLSession. Pace reported bytes while the app is scheduled.
-    // A user pause or a replaced request must never be resumed by an old timer.
     private func pace(_ task: URLSessionTask, request: OfflineRequest) {
         let id = request.videoID
         pacing.removeValue(forKey: id)?.cancel()
@@ -324,7 +320,6 @@ final class OfflineVideoCache: ObservableObject {
             progress[request.videoID] = min(0.99, max(0, amount))
         case .playlist(let request):
             guard isCurrent(request), let clip = library.favorites.first(where: { $0.id == request.videoID }) else { return }
-            // A signed endpoint may serve HLS without a .m3u8 path extension.
             switchedToHLS.insert(request.generation)
             startAsset(clip, request: request)
         case .asset(let request, let url), .file(let request, let url):

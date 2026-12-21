@@ -14,7 +14,7 @@ enum GlamoStyle {
     static let paperMuted = Color(red: 223 / 255, green: 235 / 255, blue: 252 / 255)
     static let line = Color(red: 228 / 255, green: 228 / 255, blue: 234 / 255)
     static let controlLine = Color(red: 0.424, green: 0.475, blue: 0.565)
-    static let danger = Color(red: 0.647, green: 0.176, blue: 0.212)     // #A52D36
+    static let danger = Color(red: 0.647, green: 0.176, blue: 0.212)
 }
 
 enum DriveStyle {
@@ -45,8 +45,6 @@ extension EnvironmentValues {
     }
 }
 
-/// A real native presentation owns dismissal and child system sheets. Only its
-/// app-owned content floats; the background does not become an opaque drawer.
 struct DriveFloatingDialog<Content: View>: View {
     var maxWidth: CGFloat = DriveStyle.dialogWidth
     var title: String? = nil
@@ -57,7 +55,6 @@ struct DriveFloatingDialog<Content: View>: View {
     @State private var headingHeight: CGFloat = 0
     @State private var contentHeight: CGFloat?
 
-    // The host handles the screen margins. Titled pages need their own inset inside the glass.
     private var heading: some View {
         SheetHeading(title: title, inset: false) { dismiss() }
             .foregroundStyle(DriveStyle.ink)
@@ -72,7 +69,6 @@ struct DriveFloatingDialog<Content: View>: View {
             let margins = drivePaneMargins(in: container, includesHorizontalFold: true)
             let width = max(0, min(maxWidth, container.size.width - margins.leading - margins.trailing - 48))
             let capacity = max(0, container.size.height - margins.top - margins.bottom - 32)
-            // In a short pane a large localized heading can otherwise crowd out the entire list.
             let scrollHeading = headingHeight > capacity / 2
             let bodyLimit = max(0, capacity - (scrollHeading ? 0 : headingHeight))
             let inset = title == nil ? 0 : DriveStyle.dialogInset
@@ -202,7 +198,6 @@ struct DriveEmptyActionStyle: ButtonStyle {
     }
 }
 
-/// Uses a localized label if the image is unavailable.
 struct AssetMask: View {
     let name: String
     var tint: Color = GlamoStyle.ink
@@ -269,8 +264,6 @@ struct Glyph: View {
             .accessibilityHidden(true)
     }
 }
-
-// MARK: - Control surfaces
 
 struct IconButton: View {
     let symbol: GlamoGlyph
@@ -415,7 +408,6 @@ struct MessagePanel: View {
 struct GlamoEmptyState<Actions: View>: View {
     let title: String
     let message: String
-    /// Optional original illustration shown above the title. Hidden at accessibility sizes.
     var art: String? = nil
     @ViewBuilder let actions: () -> Actions
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -467,8 +459,6 @@ struct FieldStyle: ViewModifier {
             .tint(GlamoStyle.accent)
     }
 }
-// Measure in the owning screen, so scrolling, keyboard avoidance and resizing
-// keep the input exclusion region aligned. No global window or focus broadcast.
 private struct KeyboardInputBounds: PreferenceKey {
     static var defaultValue: [String: CGRect] { [:] }
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
@@ -481,7 +471,7 @@ private struct OutsideInputTap: ViewModifier {
     @State private var inputBounds: CGRect?
     func body(content: Content) -> some View {
         content
-            .contentShape(Rectangle()) // Hit area only, no visible artwork.
+            .contentShape(Rectangle())
             .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named(scope)).onEnded { tap in
                 guard focus.wrappedValue, let inputBounds, !inputBounds.contains(tap.location) else { return }
                 focus.wrappedValue = false
@@ -540,8 +530,6 @@ extension View {
         modifier(OutsideInputTap(focus: focus, scope: scope))
     }
     func glamoField() -> some View { modifier(FieldStyle()) }
-    // Keep the surface continuous under system chrome. The foreground keeps
-    // its container margins and keyboard avoidance.
     func glamoScreenBackground() -> some View {
         glamoScreenBackground(GlamoStyle.background)
             .foregroundStyle(GlamoStyle.ink)
@@ -552,7 +540,6 @@ extension View {
             .background { color.ignoresSafeArea(.container, edges: .all).allowsHitTesting(false).accessibilityHidden(true) }
             .presentationBackground(color)
     }
-    // A readable column that follows the available container width.
     func glamoPage() -> some View {
         pageHorizontalMargins().padding(.top, 16).padding(.bottom, 24)
             .frame(maxWidth: 680).frame(maxWidth: .infinity, alignment: .top)
@@ -629,7 +616,6 @@ struct FeatureRow: View {
     }
 }
 
-/// Horizontal single-choice chips (categories, filters, record options).
 struct ChipFilter: View {
     let values: [String]
     let selected: String

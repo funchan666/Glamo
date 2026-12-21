@@ -1039,7 +1039,6 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
-// One owner for the close button, explicit cancel and interactive dismissal.
 @MainActor
 final class ExportDeparture: ObservableObject {
     @Published private(set) var running = false
