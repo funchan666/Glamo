@@ -1,31 +1,5 @@
 import SwiftUI
 
-enum EmailAction {
-    case link, change, recover
-
-    var title: String {
-        switch self {
-        case .link: "Link email"
-        case .change: "Change email"
-        case .recover: "Recover account"
-        }
-    }
-}
-
-// These are presentation values. The service owns password verification, device
-// reassociation and reward eligibility. An absent service must never accept credentials.
-@MainActor
-protocol EmailAccountService {
-    func linkedEmail(owner: ServiceID) async throws -> String?
-    func submit(_ action: EmailAction, owner: ServiceID, email: String, password: String) async throws -> EmailReceipt
-}
-
-struct EmailReceipt {
-    let maskedEmail: String
-    let restoredVisitor: VisitorSession?
-    let grantedOneDay: Bool
-}
-
 @MainActor
 final class EmailAccount: ObservableObject {
     enum Status: Equatable {
@@ -34,41 +8,44 @@ final class EmailAccount: ObservableObject {
 
     enum Placement { case launch, videoSaved }
 
-    private let service: (any EmailAccountService)?
-    private let firstLaunch: Bool
+    private let firstLaunch = !UserDefaults.standard.bool(forKey: "Ecloud.introComplete")
     private var loadID = UUID()
     private var invitedOwners = Set<String>()
     @Published private(set) var owner: ServiceID?
     @Published private(set) var status: Status = .unavailable
     @Published private(set) var saving = false
 
-    init(service: (any EmailAccountService)? = nil) {
-        self.service = service
-        firstLaunch = !UserDefaults.standard.bool(forKey: "Ecloud.introComplete")
+    func configure(owner: ServiceID?) {
+        guard self.owner != owner else { return }
+        loadID = UUID()
+        self.owner = owner
+        saving = false
+        status = owner == nil ? .unavailable : .checking
     }
 
-    var canRetry: Bool { service != nil && owner != nil }
+    func beginLookup(owner: ServiceID) -> UUID? {
+        guard self.owner == owner, !saving else { return nil }
+        loadID = UUID()
+        if status == .unavailable { status = .checking }
+        return loadID
+    }
 
-    func refresh(api: APIClient) async {
-        let current = api.session?.userId
-        if current == owner && saving { return }
-        let id = UUID()
-        loadID = id
-        owner = current
-        guard let current, let service else { status = .unavailable; return }
-        status = .checking
-        do {
-            let address = try await service.linkedEmail(owner: current)
-            guard id == loadID, current == api.session?.userId else { return }
-            if let address {
-                guard let masked = address.nilIfBlank else { throw GlamoError.invalidResponse }
-                status = .linked(masked)
-            } else {
-                status = .unlinked
-            }
-        } catch {
-            if id == loadID { status = .unavailable }
+    func finishLookup(_ lookup: UUID?, profile: UserRights?) {
+        guard let lookup, lookup == loadID else { return }
+        guard let profile else {
+            if status == .checking { status = .unavailable }
+            return
         }
+        if let email = profile.email?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank {
+            status = .linked(Self.mask(email))
+        } else {
+            status = .unlinked
+        }
+    }
+
+    private static func mask(_ address: String) -> String {
+        guard let at = address.lastIndex(of: "@"), at > address.startIndex else { return "••••" }
+        return String(address.prefix(1)) + "•••" + String(address[at...])
     }
 
     func canInvite(_ placement: Placement, ownerID: String) -> Bool {
@@ -84,37 +61,21 @@ final class EmailAccount: ObservableObject {
         try? SecureStorage.write(Data([1]), key: "emailInvite.\(ownerID)")
     }
 
-    func submit(_ action: EmailAction, for owner: ServiceID, address: String, password: String, api: APIClient,
-                commerce: CommerceStore) async throws -> String {
-        guard self.owner == owner, owner == api.session?.userId, let service, !saving,
-              !commerce.busy, !commerce.preparingPurchase else { throw GlamoError.unauthorized }
-        switch (action, status) {
-        case (.link, .unlinked), (.change, .linked), (.recover, .unlinked), (.recover, .linked): break
-        default: throw GlamoError.unauthorized
-        }
+    // A new operation invalidates older profile reads. Neither mutation is replayed.
+    func request(owner: ServiceID, address: String, code: String?, api: APIClient) async throws {
+        guard self.owner == owner, api.session?.userId == owner, !saving,
+              status != .checking, status != .unavailable else { throw GlamoError.unauthorized }
+        let id = UUID()
+        loadID = id
         saving = true
-        defer { saving = false }
-        let id = loadID
-        let receipt = try await service.submit(action, owner: owner, email: address, password: password)
-        guard id == loadID, owner == api.session?.userId, let masked = receipt.maskedEmail.nilIfBlank else {
-            throw GlamoError.invalidResponse
+        defer { if loadID == id { saving = false } }
+        if let code {
+            try await api.bindEmail(address, code: code, owner: owner)
+        } else {
+            try await api.sendEmailCode(to: address, owner: owner)
         }
-        if action == .recover {
-            guard let visitor = receipt.restoredVisitor else { throw GlamoError.invalidResponse }
-            try api.restoreVisitor(visitor, replacing: owner)
-            self.owner = visitor.userId
-        }
-        status = .linked(masked)
-        if action == .recover || (action == .link && receipt.grantedOneDay) {
-            // An in-flight rights lookup may predate the server's confirmation.
-            await commerce.refresh(afterEntitlementChange: true)
-        }
-        guard self.owner == api.session?.userId, id == loadID else { throw CancellationError() }
-        switch action {
-        case .link: return receipt.grantedOneDay ? "Email linked. You received 1 day of Ecloud Plus." : "Email linked."
-        case .change: return "Email changed."
-        case .recover: return "Account recovered."
-        }
+        guard loadID == id, api.session?.userId == owner else { throw CancellationError() }
+        if code != nil { status = .linked(Self.mask(address)) }
     }
 }
 
@@ -130,25 +91,21 @@ struct EmailAccountSheet: View {
     @EnvironmentObject private var access: AccountAccessFlow
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var api: APIClient
-    @EnvironmentObject private var space: CloudSpaceStore
-    @EnvironmentObject private var library: LibraryStore
     @State private var editing = false
-    @State private var recovering = false
     @State private var address = ""
-    @State private var password = ""
-    @State private var confirmation = ""
+    @State private var sentTo: String?
+    @State private var code = ""
     @State private var error: String?
     @State private var result: String?
     @State private var submitting = false
     @FocusState private var focus: Field?
-    private enum Field { case address, password, confirmation }
+    private enum Field { case address, code }
 
     private var linked: String? {
         guard let owner = api.session?.userId, owner == account.owner,
               case .linked(let address) = account.status else { return nil }
         return address
     }
-    private var action: EmailAction { recovering ? .recover : (linked == nil ? .link : .change) }
     private var normalizedAddress: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var ready: Bool {
         guard let owner = api.session?.userId, owner == account.owner else { return false }
@@ -156,16 +113,16 @@ struct EmailAccountSheet: View {
     }
     private var blocked: Bool {
         submitting || access.isBusy || account.saving || commerce.busy || commerce.preparingPurchase
-            || (recovering && (space.isSaving || library.importingVideo))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SheetHeading(title: invitation != nil && !editing ? "Link email" : "Email & recovery", inset: false) {
+            SheetHeading(title: invitation != nil && !editing ? "Link email" : "Account email", inset: false) {
                 dismiss()
             }.disabled(submitting)
             if let result {
                 LocalizedText(result).fixedSize(horizontal: false, vertical: true)
+                if let linked { maskedLabel(linked) }
                 Button { dismiss() } label: { LocalizedText("Done") }.buttonStyle(DrivePrimaryButtonStyle())
             } else if invitation != nil && !editing && ready && linked == nil {
                 invitationContent
@@ -174,12 +131,11 @@ struct EmailAccountSheet: View {
             } else if ready {
                 form
             } else {
-                explanation
-                LocalizedText("Email linking and account recovery are currently unavailable.")
+                LocalizedText("Couldn’t load your account email.")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if account.canRetry {
-                    Button { Task { await account.refresh(api: api) } } label: { LocalizedText("Try again") }
+                if api.session != nil {
+                    Button { Task { _ = try? await api.rights() } } label: { LocalizedText("Try again") }
                         .buttonStyle(DrivePrimaryButtonStyle())
                 }
             }
@@ -197,20 +153,24 @@ struct EmailAccountSheet: View {
         }
         .onChange(of: api.session?.userId) { _, _ in
             clearFields()
-            if !submitting && result == nil { dismiss() }
+            dismiss()
         }
         .onDisappear { clearFields() }
     }
 
+    private func maskedLabel(_ value: String) -> some View {
+        Text(verbatim: value).font(.glam(.headline)).privacySensitive()
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var explanation: some View {
-        LocalizedText("Link an email to recover your cloud files after reinstalling Ecloud.")
+        LocalizedText("Verify your email to link it to this Ecloud account.")
             .font(.glam(.body)).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var invitationContent: some View {
         explanation
-        rewardHint
-        LocalizedText("You can also link it later in Profile under Email & recovery.")
+        LocalizedText("You can do this later in Profile under Account email.")
             .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
             .fixedSize(horizontal: false, vertical: true)
         Button { editing = true } label: { LocalizedText("Link email") }
@@ -219,91 +179,112 @@ struct EmailAccountSheet: View {
             .buttonStyle(DriveDialogButtonStyle())
     }
 
-    private var rewardHint: some View {
-        LocalizedText("Eligible accounts get 1 day of Ecloud Plus. Once per device and email.")
-            .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
     @ViewBuilder private var form: some View {
-        if recovering {
-            LocalizedText("Recovery switches this device to the account linked to your email.")
+        if let sentTo {
+            VStack(alignment: .leading, spacing: 4) {
+                LocalizedText("Enter the 4–6 digit code sent to")
+                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+                Text(verbatim: sentTo).font(.glam(.body, weight: .semibold)).privacySensitive()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            TextField("Verification code", text: $code)
+                .textContentType(.oneTimeCode).keyboardType(.numberPad)
+                .focused($focus, equals: .code).glamoField().privacySensitive()
+                .disabled(submitting)
+                .onChange(of: code) { _, _ in error = nil }
+                .accessibilityIdentifier("email.code")
+            LocalizedText("If this email is linked to another account, it will be moved here. Files and subscriptions stay with their accounts.")
+                .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-        } else if let linked {
-            Text(verbatim: linked).font(.glam(.headline)).privacySensitive()
-                .fixedSize(horizontal: false, vertical: true)
+            if let error { ErrorNote(message: error).privacySensitive() }
+            Button { submit(binding: true) } label: {
+                LocalizedText(submitting ? "Loading…" : (linked == nil ? "Link email" : "Change email"))
+            }
+            .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || code.isEmpty)
+            .accessibilityIdentifier("email.bind")
+            DriveDialogActions {
+                Button {
+                    self.sentTo = nil
+                    code = ""
+                    error = nil
+                    focus = .address
+                } label: { LocalizedText("Edit email") }
+                Button { submit(binding: false) } label: { LocalizedText("Resend code") }
+            }
+            .buttonStyle(CompactActionStyle(embedded: true)).disabled(blocked)
         } else {
-            explanation
-            rewardHint
-        }
-        VStack(spacing: 10) {
-            TextField(LocalizedStringKey(action == .change ? "New email address" : "Email address"), text: $address)
+            if let linked { maskedLabel(linked) } else { explanation }
+            TextField(LocalizedStringKey(linked == nil ? "Email address" : "New email address"), text: $address)
                 .textContentType(.emailAddress).keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .focused($focus, equals: .address).submitLabel(.next).onSubmit { focus = .password }
-                .glamoField().privacySensitive()
-            SecureField(LocalizedStringKey(action == .link ? "Create a password" : "Password"), text: $password)
-                .textContentType(action == .link ? .newPassword : .password)
-                .focused($focus, equals: .password).submitLabel(action == .link ? .next : .done)
-                .onSubmit { focus = action == .link ? .confirmation : nil }
-                .glamoField().privacySensitive()
-            if action == .link {
-                SecureField("Confirm password", text: $confirmation)
-                    .textContentType(.newPassword).focused($focus, equals: .confirmation)
-                    .submitLabel(.done).onSubmit { focus = nil }.glamoField().privacySensitive()
-            }
+                .focused($focus, equals: .address).submitLabel(.send).onSubmit { submit(binding: false) }
+                .glamoField().privacySensitive().disabled(submitting)
+                .onChange(of: address) { _, _ in error = nil }
+                .accessibilityIdentifier("email.address")
+            if let error { ErrorNote(message: error).privacySensitive() }
+            Button { submit(binding: false) } label: { LocalizedText(submitting ? "Loading…" : "Send code") }
+                .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || normalizedAddress.isEmpty)
+                .accessibilityIdentifier("email.sendCode")
         }
-        .disabled(submitting)
-        if let error { ErrorNote(message: error) }
-        Button(action: submit) { LocalizedText(submitting ? "Loading…" : action.title) }
-            .buttonStyle(DrivePrimaryButtonStyle())
-            .disabled(blocked || normalizedAddress.isEmpty || password.isEmpty || (action == .link && confirmation.isEmpty))
-        Button {
-            clearFields()
-            recovering.toggle()
-        } label: { LocalizedText(recovering ? "Back" : "Recover account") }
-            .buttonStyle(DriveDialogButtonStyle()).disabled(submitting)
     }
 
     private func clearFields() {
         focus = nil
         address = ""
-        password = ""
-        confirmation = ""
+        code = ""
+        sentTo = nil
         error = nil
     }
 
-    private func submit() {
+    private func submit(binding: Bool) {
         guard ready, !blocked, let owner = api.session?.userId else { return }
-        let parts = normalizedAddress.split(separator: "@", omittingEmptySubsequences: false)
+        let email = sentTo ?? normalizedAddress
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2, !parts.contains(where: { $0.isEmpty }),
-              !normalizedAddress.contains(where: \.isWhitespace) else {
+              !email.contains(where: \.isWhitespace) else {
             error = "Enter a valid email address."
             focus = .address
             return
         }
-        guard !password.isEmpty else { focus = .password; return }
-        guard action != .link || password == confirmation else {
-            error = "Passwords do not match."
-            focus = .confirmation
-            return
+        var verification: String?
+        if binding {
+            let input = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard sentTo == email, (4...6).contains(input.count),
+                  input.allSatisfy({ $0.isNumber && $0.wholeNumberValue.map { (0...9).contains($0) } == true }) else {
+                error = "Enter a 4–6 digit verification code."
+                focus = .code
+                return
+            }
+            // Normalize localized decimal keyboards without dropping leading zeros.
+            verification = input.compactMap(\.wholeNumberValue).map(String.init).joined()
         }
-        let request = (action, normalizedAddress, password)
+        let changing = linked != nil
         focus = nil
         error = nil
         submitting = true
-        Task {
+        Task { @MainActor in
             defer { submitting = false }
             do {
                 try await access.perform("Loading…") {
-                    result = try await account.submit(request.0, for: owner, address: request.1, password: request.2,
-                                                      api: api, commerce: commerce)
+                    try await account.request(owner: owner, address: email, code: verification, api: api)
                 }
-                clearFields()
+                guard api.session?.userId == owner else { return }
+                if binding {
+                    result = changing ? "Email changed." : "Email linked."
+                    clearFields()
+                    await commerce.refresh(afterEntitlementChange: true)
+                } else {
+                    sentTo = email
+                    code = ""
+                    focus = .code
+                }
             } catch {
-                password = ""
-                confirmation = ""
-                self.error = "Couldn’t verify your details. Check them and try again."
+                guard api.session?.userId == owner else { return }
+                if let service = error as? CloudDriveServiceError, service.code == 423 {
+                    self.error = "This email is being updated. Please try again shortly."
+                } else {
+                    self.error = error.localizedDescription
+                }
             }
         }
     }
