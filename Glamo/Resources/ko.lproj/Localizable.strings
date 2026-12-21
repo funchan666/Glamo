@@ -814,3 +814,5 @@
 "Swipe up or down for another file" = "위아래로 쓸어넘겨 다른 파일 보기";
 "Remove this folder and everything inside it from your cloud drive?" = "클라우드 드라이브에서 이 폴더와 폴더 안의 모든 항목을 삭제할까요?";
 "Remove this file from your cloud drive?" = "클라우드 드라이브에서 이 파일을 삭제할까요?";
+"Preview supported shared files before saving" = "지원되는 공유 파일을 저장하기 전에 미리 보기";
+"Plus removes ads and lets you preview supported shared files before saving them." = "Plus를 이용하면 광고 없이 지원되는 공유 파일을 저장하기 전에 미리 볼 수 있습니다.";

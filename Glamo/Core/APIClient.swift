@@ -258,7 +258,8 @@ final class APIClient: ObservableObject {
         if let feedID = feedID?.nilIfBlank { queryItems["feedId"] = feedID }
         if let cursor = cursor?.nilIfBlank { queryItems["cursor"] = cursor }
         queryItems["query"] = query
-        return try await perform("/app-api/ecloud/search-check", query: queryItems, emptyDataValue: LessonFeedPage.empty)
+        return try await perform("/app-api/ecloud/search-check", query: queryItems,
+                                 emptyDataValue: LessonFeedPage.empty, scope: .drive(session.userId))
     }
 
     func packageCollections(links raw: [String]) async throws -> [DriveCollection] {
@@ -420,7 +421,9 @@ final class APIClient: ObservableObject {
 
     func rights() async throws -> UserRights {
         guard let owner = session?.userId else { throw GlamoError.unauthorized }
-        return try await perform("/app-api/ecloud/user/get", query: ["userId": owner.value], scope: .drive(owner))
+        let profile: UserRights = try await perform("/app-api/ecloud/user/get", query: ["userId": owner.value], scope: .drive(owner))
+        if let returned = profile.userId ?? profile.id, returned != owner { throw GlamoError.unauthorized }
+        return profile
     }
 
     private static let cloudResourcePath = "/app-api/ecloud/resource"

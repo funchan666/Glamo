@@ -134,7 +134,7 @@ struct MembershipView: View {
             benefit("Up to 10 TB of cloud storage", symbol: .driveFolder)
             benefit("Ad-free", symbol: .close)
             benefit("Faster transfers with Plus", symbol: .driveActivity)
-            benefit("Preview unsaved shared photos and videos", symbol: .play)
+            benefit("Preview supported shared files before saving", symbol: .play)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .driveGlassCard()
@@ -941,7 +941,7 @@ struct DriveIntroduction: View {
                         if benefits {
                             line(.driveFolder, "Up to 10 TB of cloud storage")
                             line(.driveActivity, "Faster transfers with Plus")
-                            line(.play, "Preview unsaved shared photos and videos")
+                            line(.play, "Preview supported shared files before saving")
                             line(.close, "Ad-free")
                         } else {
                             line(.link, "Save files here from a shared link.")

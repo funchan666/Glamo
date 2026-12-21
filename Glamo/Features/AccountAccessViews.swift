@@ -510,7 +510,7 @@ private struct AccountHelpView: View {
     private let topics: [(String, String)] = [
         ("Import videos", "In Files, tap Add files and choose Files or Photos. Videos are copied into the folder you have open."),
         ("Clear cache", "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept."),
-        ("Ecloud Plus", "Plus removes ads and lets you preview shared photos and videos before saving them.")
+        ("Ecloud Plus", "Plus removes ads and lets you preview supported shared files before saving them.")
     ]
 
     var body: some View {

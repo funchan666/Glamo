@@ -1096,6 +1096,36 @@ struct IncomingSharedResourceView: View {
     @State private var error: String?
     @State private var retry = UUID()
     var body: some View {
+        Group {
+            if let resource, resource.isFolder, let resourceOwner, api.session?.userId.value == resourceOwner {
+                DriveCollectionContents(collection: resource, trail: [resource.title], openFolder: nil, back: back)
+                    .environment(\.sharedPreviewOwner, resourceOwner)
+                    .id(resourceOwner)
+            } else {
+                singleFile
+            }
+        }
+        .task(id: "\(api.session?.userId.value ?? ""):\(retry.uuidString)") {
+            guard let owner = api.session?.userId.value, owner != resourceOwner || resource == nil else { return }
+            error = nil
+            do {
+                var item = try await api.sharedResource(link: link, owner: ServiceID(owner))
+                try Task.checkCancellation()
+                guard owner == api.session?.userId.value else { return }
+                if item.isFolder { item.openingLink = link }
+                resource = item
+                resourceOwner = owner
+                library.record(link: link, title: item.title)
+            } catch is CancellationError { }
+            catch {
+                if !Task.isCancelled, owner == api.session?.userId.value {
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private var singleFile: some View {
         GeometryReader { container in
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
@@ -1128,30 +1158,13 @@ struct IncomingSharedResourceView: View {
             .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }
         .driveScreenBackground()
-        .task(id: "\(api.session?.userId.value ?? ""):\(retry.uuidString)") {
-            guard let owner = api.session?.userId.value, owner != resourceOwner || resource == nil else { return }
-            error = nil
-            do {
-                let item = try await api.sharedResource(link: link, owner: ServiceID(owner))
-                try Task.checkCancellation()
-                guard owner == api.session?.userId.value else { return }
-                resource = item
-                resourceOwner = owner
-                library.record(link: link, title: item.title)
-            } catch is CancellationError { }
-            catch {
-                if !Task.isCancelled, owner == api.session?.userId.value {
-                    self.error = error.localizedDescription
-                }
-            }
-        }
     }
 }
 
 private struct DriveCollectionContents: View {
     let collection: DriveCollection
     let trail: [String]
-    let openFolder: (DriveCollection) -> Void
+    let openFolder: ((DriveCollection) -> Void)?
     let back: () -> Void
     @EnvironmentObject private var api: APIClient
     @StateObject private var store = DriveCollectionStore()

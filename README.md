@@ -4,9 +4,9 @@ Ecloud combines a guest cloud drive and a local video library for iPhone. Import
 
 Open a file to play it. The player shares its queue and position with the in-app mini player. Activity shows local import and export results.
 
-Home shows recent saves and playback history. Focus the search field for recent searches. Submitting a file name, shared URL or short code sends the original query to search-check. Incoming links open a share list. Free users can select and save files, then open them from Files. Plus includes direct previews of shared photos and videos.
+Home shows recent saves and playback history. Focus the search field for recent searches. Submitting a file name, shared URL or short code sends the original query to search-check. Incoming links open a share list. Free users can select and save files, then open them from Files. Plus includes direct previews of shared photos, audio, videos and supported documents.
 
-Version 1.0.1 adds file uploads and share creation from the cloud drive. See the [1.0.1 integration checklist](docs/Ecloud-1.0.1-对接与验收.md) for the server assumptions and release checks.
+Version 1.0.1 adds file uploads and share creation from the cloud drive. See the [1.0.1 integration checklist](docs/Ecloud-1.0.1-对接与验收.md) for the client API mapping and outstanding release checks.
 
 Open `Glamo.xcodeproj` and select the shared `Glamo` scheme. The minimum deployment target is iOS 17. The Duo layout paths use the iOS 27.1 SDK. The app supports portrait and landscape.
 
@@ -18,7 +18,7 @@ Open `Glamo.xcodeproj` and select the shared `Glamo` scheme. The minimum deploym
 
 ## Service configuration
 
-Both Debug and Release use `https://rnzxsw.ecloud.website`. The website, privacy policy, and terms point to `https://www.ecloud.website`. The app uses Ecloud's AdMob App ID and takes the app-open, interstitial, and rewarded units from the production `getV2` response.
+Both Debug and Release use `https://rnzxsw.ecloud.website`. The upload gateway uses `GLAMO_UPLOAD_HOST`, which defaults to the Ecloud API host. The website, privacy policy, and terms point to `https://www.ecloud.website`. The app uses Ecloud's AdMob App ID and takes the app-open, interstitial, and rewarded units from the production `getV2` response.
 
 ## Verification
 

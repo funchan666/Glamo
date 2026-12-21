@@ -37,13 +37,19 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         [coverURLValue, coverUrl, coverImage, shortCover, videoCover, cover].lazy.compactMap(WebAddress.cover).first
             ?? flowDetail?.coverURL ?? WebAddress.cover(previewUrl) ?? flowDetail?.previewImageURL
     }
-    var originalURL: URL? { WebAddress.media(fileUrl) ?? WebAddress.media(originUrl) ?? flowDetail?.fileURL }
+    var originalURL: URL? {
+        [WebAddress.media(originUrl), WebAddress.media(fileUrl), flowDetail?.fileURL]
+            .compactMap { $0 }.first { $0.pathExtension.lowercased() != "m3u8" }
+    }
     private var fileType: UTType? {
         if let mimeType, let type = UTType(mimeType: mimeType), type != .data { return type }
         return UTType(filenameExtension: ((sourceName ?? name) as NSString).pathExtension)
     }
     var isAudio: Bool { fileType?.conforms(to: .audio) == true || flowDetail?.mediaKind == .audio }
-    var documentURL: URL? { originalURL ?? flowDetail?.previewFileURL ?? WebAddress.media(previewUrl) }
+    var documentURL: URL? {
+        if isAudio, let stream = WebAddress.media(m3u8Url) { return stream }
+        return originalURL ?? flowDetail?.previewFileURL ?? WebAddress.media(previewUrl)
+    }
     var photoURL: URL? {
         if let detail = flowDetail, detail.isImage { return detail.previewImageURL }
         guard fileType?.conforms(to: .image) == true else { return nil }
@@ -51,7 +57,11 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     }
     var playbackURL: URL? {
         guard !isAudio else { return nil }
-        return WebAddress.media(m3u8Url) ?? flowDetail?.clip?.playbackURL ?? (fileType?.conforms(to: .movie) == true ? originalURL : nil)
+        if let source = WebAddress.media(m3u8Url) ?? flowDetail?.clip?.playbackURL { return source }
+        if let stream = [fileUrl, originUrl].compactMap(WebAddress.media).first(where: { $0.pathExtension.lowercased() == "m3u8" }) {
+            return stream
+        }
+        return fileType?.conforms(to: .movie) == true ? originalURL : nil
     }
     var displayFileSize: Int64? {
         if let fileSize, fileSize > 0 { return fileSize }

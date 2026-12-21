@@ -149,7 +149,11 @@ extension APIClient {
         for part in parts {
             guard session?.userId == owner else { throw GlamoError.unauthorized }
             let bytes = try await input.readPart(min(CloudUploadFile.partSize, Int(size - uploaded)))
-            tags.append(try await storage.upload(bytes, to: part.url))
+            let base = uploaded
+            let tag = try await storage.upload(bytes, to: part.url) { sent in
+                progress(0.20 + 0.77 * Double(base + sent) / Double(size))
+            }
+            tags.append(tag)
             uploaded += Int64(bytes.count)
             progress(0.20 + 0.77 * Double(uploaded) / Double(size))
         }
@@ -282,7 +286,7 @@ private final class CloudUploadStorage: Sendable {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 60
-        configuration.timeoutIntervalForResource = 15 * 60
+        configuration.timeoutIntervalForResource = max(15 * 60, rate.map { Double(CloudUploadFile.partSize) / Double($0) + 120 } ?? 0)
         session = URLSession(configuration: configuration, delegate: RejectCloudUploadRedirects(), delegateQueue: nil)
     }
 
@@ -304,8 +308,9 @@ private final class CloudUploadStorage: Sendable {
         return uploadID
     }
 
-    func upload(_ bytes: Data, to url: String) async throws -> String {
-        let (_, response) = try await request(url, method: "PUT", contentType: "application/octet-stream", body: bytes)
+    func upload(_ bytes: Data, to url: String, progress: @escaping @MainActor @Sendable (Int64) -> Void) async throws -> String {
+        let (_, response) = try await request(url, method: "PUT", contentType: "application/octet-stream",
+                                              body: bytes, progress: progress)
         guard let header = response.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespacesAndNewlines),
               let tag = header.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).nilIfBlank else {
             throw CloudVideoUploadError.invalidStorageResponse
@@ -339,14 +344,18 @@ private final class CloudUploadStorage: Sendable {
     }
 
     private func request(_ address: String, method: String, contentType: String,
-                         body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
+                         body: Data? = nil,
+                         progress: (@MainActor @Sendable (Int64) -> Void)? = nil) async throws -> (Data, HTTPURLResponse) {
         guard let url = Self.secureURL(address) else { throw CloudVideoUploadError.invalidStorageResponse }
         try Task.checkCancellation()
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.httpMethod = method
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        if method == "PUT", let body, let rate {
-            let pacer = UploadPacer(rate: rate)
+        if method == "PUT", let body {
+            let pacer = UploadPacer(rate: rate, progress: progress)
+            if let rate {
+                request.timeoutInterval = max(60, Double(body.count) / Double(rate) + 60)
+            }
             let (data, response) = try await session.upload(for: request, from: body, delegate: pacer)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 throw CloudVideoUploadError.storageRejected
@@ -372,23 +381,44 @@ private final class CloudUploadStorage: Sendable {
 
 // Dedicated signed PUTs. Throttle during transmission and account for the last buffered chunk.
 private final class UploadPacer: NSObject, URLSessionTaskDelegate {
-    let rate: Int
+    let rate: Int?
     let start = ContinuousClock.now
-    init(rate: Int) { self.rate = rate }
+    let progress: (@MainActor @Sendable (Int64) -> Void)?
+
+    init(rate: Int?, progress: (@MainActor @Sendable (Int64) -> Void)?) {
+        self.rate = rate
+        self.progress = progress
+    }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
                     totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard task.state == .running else { return }
+        guard let rate else {
+            Task { @MainActor in progress?(totalBytesSent) }
+            return
+        }
         let expected = start.advanced(by: .seconds(Double(totalBytesSent) / Double(rate)))
-        let delay = ContinuousClock.now.duration(to: expected)
-        guard delay > .milliseconds(40), task.state == .running else { return }
+        guard ContinuousClock.now.duration(to: expected) > .milliseconds(40) else {
+            Task { @MainActor in progress?(totalBytesSent) }
+            return
+        }
         task.suspend()
         Task {
-            try? await Task.sleep(for: delay)
+            while task.state == .suspended {
+                let remaining = ContinuousClock.now.duration(to: expected)
+                if remaining <= .zero { break }
+                let parts = remaining.components
+                let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+                let sent = max(0, totalBytesSent - Int64(seconds * Double(rate)))
+                await progress?(sent)
+                try? await Task.sleep(for: min(remaining, .milliseconds(500)))
+            }
             if task.state == .suspended { task.resume() }
         }
     }
 
     func finish(bytes: Int) async throws {
+        guard let rate else { return }
         try await Task.sleep(until: start.advanced(by: .seconds(Double(bytes) / Double(rate))), clock: .continuous)
     }
 

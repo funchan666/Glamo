@@ -814,3 +814,5 @@
 "Swipe up or down for another file" = "上下にスワイプして別のファイルを表示";
 "Remove this folder and everything inside it from your cloud drive?" = "このフォルダと中のすべての項目をクラウドドライブから削除しますか？";
 "Remove this file from your cloud drive?" = "このファイルをクラウドドライブから削除しますか？";
+"Preview supported shared files before saving" = "対応する共有ファイルを保存前にプレビュー";
+"Plus removes ads and lets you preview supported shared files before saving them." = "Plus では広告が非表示になり、対応する共有ファイルを保存前にプレビューできます。";

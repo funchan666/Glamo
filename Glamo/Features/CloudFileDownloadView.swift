@@ -372,7 +372,8 @@ struct CloudUploadPanel: View {
                 guard commerce.hasVerifiedRightsForCurrentAccount else { throw CloudSpaceError.unavailable }
                 try await capacity.refresh(api: api, owner: owner)
                 guard let available = capacity.remainingBytes else { throw CloudSpaceError.unavailable }
-                let url = selection.files[current]
+                let index = current
+                let url = selection.files[index]
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 let limits = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy)
@@ -386,7 +387,9 @@ struct CloudUploadPanel: View {
                     let latest = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy)
                     try latest.check(file: url, size: size)
                     guard free >= size else { throw CloudSpaceError.insufficientSpace }
-                }, progress: { progress = $0 })
+                }, progress: { value in
+                    if current == index, operation != nil { progress = min(1, max(progress, value)) }
+                })
                 checkpoint = nil
                 progress = 0
                 current += 1
