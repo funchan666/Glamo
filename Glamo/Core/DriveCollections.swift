@@ -54,6 +54,7 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     var documentURL: URL? { fileURL ?? previewFileURL }
 
     var isImage: Bool { mediaKind == .image }
+    var isSharedVideo: Bool { !isFolder && (mediaKind == .video || (mediaKind == nil && clip != nil)) }
     var listingLink: String { openingLink?.nilIfBlank ?? externalLinks?.nilIfBlank ?? id }
 
     static func linkID(_ input: String) -> String {

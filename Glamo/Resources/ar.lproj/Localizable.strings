@@ -1,4 +1,25 @@
 // App-owned copy. Remote content and prices are not translated.
+"Email & recovery" = "البريد الإلكتروني والاسترداد";
+"Link email" = "ربط البريد الإلكتروني";
+"Change email" = "تغيير البريد الإلكتروني";
+"Recover account" = "استرداد الحساب";
+"Email address" = "عنوان البريد الإلكتروني";
+"New email address" = "عنوان البريد الإلكتروني الجديد";
+"Password" = "كلمة المرور";
+"Create a password" = "أنشئ كلمة مرور";
+"Confirm password" = "تأكيد كلمة المرور";
+"Link an email to recover your cloud files after reinstalling Ecloud." = "اربط بريدك الإلكتروني لاسترداد ملفاتك السحابية بعد إعادة تثبيت Ecloud.";
+"You can also link it later in Profile under Email & recovery." = "يمكنك ربطه لاحقًا من «البريد الإلكتروني والاسترداد» في الملف الشخصي.";
+"Eligible accounts get 1 day of Ecloud Plus. Once per device and email." = "تحصل الحسابات المؤهلة على يوم واحد من Ecloud Plus. العرض متاح مرة واحدة لكل جهاز ولكل عنوان بريد إلكتروني.";
+"Recovery switches this device to the account linked to your email." = "سيؤدي الاسترداد إلى تبديل الحساب على هذا الجهاز إلى الحساب المرتبط ببريدك الإلكتروني.";
+"Email linking and account recovery are currently unavailable." = "ربط البريد الإلكتروني واسترداد الحساب غير متاحين حاليًا.";
+"Enter a valid email address." = "أدخل عنوان بريد إلكتروني صالحًا.";
+"Passwords do not match." = "كلمتا المرور غير متطابقتين.";
+"Couldn’t verify your details. Check them and try again." = "تعذّر التحقق من بياناتك. راجعها وحاول مرة أخرى.";
+"Email linked." = "تم ربط البريد الإلكتروني.";
+"Email linked. You received 1 day of Ecloud Plus." = "تم ربط البريد الإلكتروني وحصلت على يوم واحد من Ecloud Plus.";
+"Email changed." = "تم تغيير البريد الإلكتروني.";
+"Account recovered." = "تم استرداد الحساب.";
 "%@ item · On this device" = "عدد العناصر: %@ · على هذا الجهاز";
 "%@ items · On this device" = "عدد العناصر: %@ · على هذا الجهاز";
 "%@ videos" = "عدد الفيديوهات: %@";

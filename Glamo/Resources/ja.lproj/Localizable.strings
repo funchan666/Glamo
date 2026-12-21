@@ -1,4 +1,25 @@
 // App-owned copy. Remote content and prices are not translated.
+"Email & recovery" = "メールとアカウント復元";
+"Link email" = "メールアドレスを連携";
+"Change email" = "メールアドレスを変更";
+"Recover account" = "アカウントを復元";
+"Email address" = "メールアドレス";
+"New email address" = "新しいメールアドレス";
+"Password" = "パスワード";
+"Create a password" = "パスワードを作成";
+"Confirm password" = "パスワードを再入力";
+"Link an email to recover your cloud files after reinstalling Ecloud." = "メールアドレスを連携すると、Ecloudを再インストールした後もクラウドのファイルを復元できます。";
+"You can also link it later in Profile under Email & recovery." = "後から「プロフィール」の「メールとアカウント復元」でも連携できます。";
+"Eligible accounts get 1 day of Ecloud Plus. Once per device and email." = "対象のアカウントにはEcloud Plusを1日分付与します。端末とメールアドレスごとに1回限りです。";
+"Recovery switches this device to the account linked to your email." = "復元すると、この端末はメールアドレスに連携したアカウントに切り替わります。";
+"Email linking and account recovery are currently unavailable." = "現在、メールアドレスの連携とアカウントの復元は利用できません。";
+"Enter a valid email address." = "有効なメールアドレスを入力してください。";
+"Passwords do not match." = "パスワードが一致しません。";
+"Couldn’t verify your details. Check them and try again." = "入力内容を確認できませんでした。内容を確認してもう一度お試しください。";
+"Email linked." = "メールアドレスを連携しました。";
+"Email linked. You received 1 day of Ecloud Plus." = "メールアドレスを連携しました。Ecloud Plusを1日分獲得しました。";
+"Email changed." = "メールアドレスを変更しました。";
+"Account recovered." = "アカウントを復元しました。";
 "%@ item · On this device" = "%@項目 · この端末内";
 "%@ items · On this device" = "%@項目 · この端末内";
 "%@ videos" = "動画%@本";

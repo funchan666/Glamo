@@ -1,4 +1,25 @@
 // App-owned copy. Remote content and prices are not translated.
+"Email & recovery" = "Correo y recuperación";
+"Link email" = "Vincular correo";
+"Change email" = "Cambiar correo";
+"Recover account" = "Recuperar cuenta";
+"Email address" = "Correo electrónico";
+"New email address" = "Nuevo correo electrónico";
+"Password" = "Contraseña";
+"Create a password" = "Crea una contraseña";
+"Confirm password" = "Confirmar contraseña";
+"Link an email to recover your cloud files after reinstalling Ecloud." = "Vincula tu correo para recuperar tus archivos en la nube si vuelves a instalar Ecloud.";
+"You can also link it later in Profile under Email & recovery." = "También puedes hacerlo más tarde en Perfil, en Correo y recuperación.";
+"Eligible accounts get 1 day of Ecloud Plus. Once per device and email." = "Las cuentas que cumplan los requisitos recibirán 1 día de Ecloud Plus. Solo una vez por dispositivo y correo.";
+"Recovery switches this device to the account linked to your email." = "Al recuperar la cuenta, este dispositivo pasará a usar la cuenta vinculada a tu correo.";
+"Email linking and account recovery are currently unavailable." = "La vinculación de correo y la recuperación de cuentas no están disponibles en este momento.";
+"Enter a valid email address." = "Introduce un correo electrónico válido.";
+"Passwords do not match." = "Las contraseñas no coinciden.";
+"Couldn’t verify your details. Check them and try again." = "No se han podido verificar tus datos. Revísalos e inténtalo de nuevo.";
+"Email linked." = "Correo vinculado.";
+"Email linked. You received 1 day of Ecloud Plus." = "Correo vinculado. Has recibido 1 día de Ecloud Plus.";
+"Email changed." = "Correo actualizado.";
+"Account recovered." = "Cuenta recuperada.";
 "%@ item · On this device" = "%@ elemento · En este dispositivo";
 "%@ items · On this device" = "%@ elementos · En este dispositivo";
 "%@ videos" = "%@ vídeos";

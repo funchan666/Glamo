@@ -337,6 +337,7 @@ final class CloudSpaceStore: ObservableObject {
         var confirmed = Set<String>()
         var failure: Error?
         var submitted = false
+        var savedVideo = false
     }
 
     func saveSelection(_ items: [DriveCollection], api: APIClient, owner: ServiceID) async throws -> BatchResult {
@@ -400,6 +401,9 @@ final class CloudSpaceStore: ObservableObject {
         }
         try Task.checkCancellation()
         guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
+        result.savedVideo = plan.files.contains { item in
+            item.isSharedVideo && result.confirmed.contains(item.externalLinks ?? "")
+        }
         return result
     }
 

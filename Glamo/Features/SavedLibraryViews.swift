@@ -34,6 +34,8 @@ struct SharedCloudSaveButton: View {
     let onPresentationChange: (Bool) -> Void
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var space: CloudSpaceStore
+    @EnvironmentObject private var email: EmailAccount
+    @State private var emailInvite: EmailInvite?
     @State private var request: UUID?
     @State private var failure: String?
     @State private var showFailure = false
@@ -57,7 +59,8 @@ struct SharedCloudSaveButton: View {
         .fullScreenCover(isPresented: $showFailure) {
             AccountDecisionDialog(title: "Save to Ecloud", message: failure ?? "", confirmTitle: "OK") { showFailure = false }
         }
-        .onChange(of: showFailure || showSpace) { _, presented in onPresentationChange(presented) }
+        .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
+        .onChange(of: showFailure || showSpace || emailInvite != nil) { _, presented in onPresentationChange(presented) }
         .onDisappear { request = nil }
     }
 
@@ -68,9 +71,14 @@ struct SharedCloudSaveButton: View {
         Task {
             defer { if request == token { request = nil } }
             do {
-                let item = DriveCollection(id: link, title: "", coverURL: nil, isFolder: false, clip: nil, externalLinks: link)
+                let item = DriveCollection(id: link, title: "", coverURL: nil, isFolder: false, clip: nil,
+                                           externalLinks: link, mediaKind: .video)
                 let result = try await space.saveSelection([item], api: api, owner: ServiceID(owner))
                 if let failure = result.failure { throw failure }
+                if result.savedVideo, request == token, api.session?.userId.value == owner,
+                   email.canInvite(.videoSaved, ownerID: owner) {
+                    emailInvite = EmailInvite(ownerID: owner)
+                }
             } catch is CancellationError { }
             catch {
                 guard request == token, api.session?.userId.value == owner else { return }
@@ -748,6 +756,8 @@ private struct SharedDriveList: View {
     @State private var insufficient = false
     @State private var dailySpace = false
     @State private var savedOffer = false
+    @EnvironmentObject private var email: EmailAccount
+    @State private var emailInvite: EmailInvite?
     @State private var waitingSelection: [DriveCollection]?
     @State private var remainingFiles: [DriveCollection] = []
     @EnvironmentObject private var api: APIClient
@@ -798,6 +808,7 @@ private struct SharedDriveList: View {
             }
         }) { CloudSpaceNotice(insufficient: false, beforeSave: true, cancelSave: { waitingSelection = nil }) }
         .driveDialog(isPresented: $previewDenied) { PlusInvitation(title: "Plus preview", message: "Save files to open them in Files, or preview them here with Ecloud Plus.") }
+        .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
         .driveDialog(isPresented: $savedOffer, onDismiss: {
             ads.finishGuide(after: .cloudSave, commerce: commerce, owner: owner)
         }) {
@@ -814,6 +825,7 @@ private struct SharedDriveList: View {
             preview = nil
             playing = nil
             previewDenied = false
+            emailInvite = nil
             waitingSelection = nil
             dailySpace = false
         }
@@ -1009,6 +1021,8 @@ private struct SharedDriveList: View {
                 if plan.files.isEmpty {
                     finishSaving(showOffer: false)
                     working = false
+                } else if plan.files.contains(where: \.isSharedVideo), email.canInvite(.videoSaved, ownerID: owner) {
+                    submit(files)
                 } else if commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership,
                           DailyOffer.claim("space", owner: owner) {
                     waitingSelection = files
@@ -1034,7 +1048,9 @@ private struct SharedDriveList: View {
                     handle(failure)
                     return
                 }
-                finishSaving(showOffer: result.submitted)
+                let invite = result.savedVideo && email.canInvite(.videoSaved, ownerID: owner)
+                finishSaving(showOffer: result.submitted && !invite)
+                if invite { emailInvite = EmailInvite(ownerID: owner) }
             } catch { handle(error) }
         }
     }

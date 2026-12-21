@@ -322,6 +322,8 @@ struct AccountSettingsSection: View {
                                    tint: Color(red: 0.08, green: 0.79, blue: 0.91))
                 }.accessibilityIdentifier("account.transfers")
                 rowDivider
+                AccountEmailEntry().disabled(unavailable || clearingCache)
+                rowDivider
                 Button { Task { await clearCache() } } label: {
                     AccountMenuRow(title: clearingCache ? "Clearing cache…" : "Clear cache",
                                    detail: cacheBytes.formatted(.byteCount(style: .file).locale(locale)), symbol: .folder)
@@ -529,6 +531,8 @@ private struct AccountHelpView: View {
             LocalizedText("Settings").driveFont(17, relativeTo: .headline, weight: .semibold)
                 .padding(.top, 10).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
+                AccountEmailEntry()
+                Divider().overlay(DriveStyle.separator).padding(.leading, 60).padding(.trailing, 16)
                 Button { languagePicker = true } label: {
                     AccountMenuRow(title: "App language", detail: AppLanguage(rawValue: languageCode)?.nativeName ?? "Follow system",
                                    symbol: .driveSettings)
@@ -555,6 +559,27 @@ private struct AccountHelpView: View {
         .foregroundStyle(DriveStyle.ink)
         .driveDialog(isPresented: $languagePicker, title: "Choose your language") { LanguagePicker() }
         .driveDialog(isPresented: $playbackSettings, maxWidth: 420, title: "Playback settings") { PlaybackSettingsSheet() }
+    }
+}
+
+private struct AccountEmailEntry: View {
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var account: EmailAccount
+    @State private var presented = false
+
+    private var maskedEmail: String? {
+        guard let owner = api.session?.userId, owner == account.owner,
+              case .linked(let address) = account.status else { return nil }
+        return address
+    }
+
+    var body: some View {
+        Button { presented = true } label: {
+            AccountMenuRow(title: "Email & recovery", detail: maskedEmail, symbol: .link, tint: DriveStyle.link)
+                .privacySensitive(maskedEmail != nil)
+        }
+        .accessibilityIdentifier("account.email")
+        .driveDialog(isPresented: $presented, maxWidth: 420) { EmailAccountSheet() }
     }
 }
 

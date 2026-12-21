@@ -1,4 +1,25 @@
 // App-owned copy. Remote content and prices are not translated.
+"Email & recovery" = "Email dan pemulihan";
+"Link email" = "Tautkan email";
+"Change email" = "Ganti email";
+"Recover account" = "Pulihkan akun";
+"Email address" = "Alamat email";
+"New email address" = "Alamat email baru";
+"Password" = "Kata sandi";
+"Create a password" = "Buat kata sandi";
+"Confirm password" = "Konfirmasi kata sandi";
+"Link an email to recover your cloud files after reinstalling Ecloud." = "Tautkan email agar Anda dapat memulihkan file cloud setelah menginstal ulang Ecloud.";
+"You can also link it later in Profile under Email & recovery." = "Anda juga dapat menautkannya nanti di Profil, pada bagian Email dan pemulihan.";
+"Eligible accounts get 1 day of Ecloud Plus. Once per device and email." = "Akun yang memenuhi syarat mendapat Ecloud Plus selama 1 hari. Hanya sekali per perangkat dan alamat email.";
+"Recovery switches this device to the account linked to your email." = "Pemulihan akan mengalihkan perangkat ini ke akun yang tertaut ke email Anda.";
+"Email linking and account recovery are currently unavailable." = "Penautan email dan pemulihan akun saat ini tidak tersedia.";
+"Enter a valid email address." = "Masukkan alamat email yang valid.";
+"Passwords do not match." = "Kata sandi tidak cocok.";
+"Couldn’t verify your details. Check them and try again." = "Data Anda tidak dapat diverifikasi. Periksa dan coba lagi.";
+"Email linked." = "Email berhasil ditautkan.";
+"Email linked. You received 1 day of Ecloud Plus." = "Email berhasil ditautkan. Anda mendapat Ecloud Plus selama 1 hari.";
+"Email changed." = "Email berhasil diganti.";
+"Account recovered." = "Akun berhasil dipulihkan.";
 "%@ item · On this device" = "%@ item · Di perangkat ini";
 "%@ items · On this device" = "%@ item · Di perangkat ini";
 "%@ videos" = "%@ video";

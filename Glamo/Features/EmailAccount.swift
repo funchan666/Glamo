@@ -214,7 +214,7 @@ struct EmailAccountSheet: View {
 
     @ViewBuilder private var form: some View {
         if recovering {
-            LocalizedText("Recovery switches this device to the account linked to your email. Cloud files are not merged.")
+            LocalizedText("Recovery switches this device to the account linked to your email.")
                 .fixedSize(horizontal: false, vertical: true)
         } else if let linked {
             Text(verbatim: linked).font(.glam(.headline)).privacySensitive()
