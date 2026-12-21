@@ -27,6 +27,75 @@ extension CommerceStore {
     }
 }
 
+private enum CloudSaveOutcome: String, Identifiable {
+    case saved = "Saved Successfully"
+    case existing = "Already Saved"
+
+    var id: String { rawValue }
+}
+
+private struct CloudSaveConfirmation: View {
+    let outcome: CloudSaveOutcome
+    let owner: String
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorSchemeContrast) private var contrast
+    @EnvironmentObject private var api: APIClient
+    @State private var showingFolder = false
+
+    var body: some View {
+        Group {
+            if showingFolder {
+                // Keep the original share stack intact when browsing the destination.
+                CloudFolderPage(node: nil, owner: ServiceID(owner))
+                    .environment(\.sharedPreviewOwner, nil)
+            } else {
+                DriveFloatingDialog {
+                    VStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            LocalizedText(outcome.rawValue)
+                                .driveFont(20, relativeTo: .title3, weight: .semibold)
+                                .foregroundStyle(DriveStyle.ink)
+                                .accessibilityAddTraits(.isHeader)
+                            LocalizedText("Saved to “Ecloud”")
+                                .driveFont(14, relativeTo: .subheadline)
+                                .foregroundStyle(contrast == .increased ? DriveStyle.ink : DriveStyle.secondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+
+                        action("Go to the Folder", primary: true) { showingFolder = true }
+                            .accessibilityIdentifier("save.openFolder")
+                        action("Cancel", primary: false) { dismiss() }
+                            .accessibilityIdentifier("save.cancel")
+                    }
+                    .padding(16)
+                    .background(GlamoStyle.surface)
+                }
+            }
+        }
+        .onChange(of: api.session?.userId.value, initial: true) { _, current in
+            if current != owner { dismiss() }
+        }
+    }
+
+    private func action(_ title: String, primary: Bool, perform: @escaping () -> Void) -> some View {
+        let blue = contrast == .increased ? DriveStyle.link : DriveStyle.accent
+        return Button(action: perform) {
+            LocalizedText(title)
+                .driveFont(20, relativeTo: .body, weight: .semibold)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundStyle(primary ? GlamoStyle.onAccent : DriveStyle.ink)
+                .background(primary ? blue : Color(white: 0.765), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
 @MainActor
 struct SharedCloudSaveButton: View {
     let link: String
@@ -36,6 +105,7 @@ struct SharedCloudSaveButton: View {
     @EnvironmentObject private var space: CloudSpaceStore
     @EnvironmentObject private var email: EmailAccount
     @State private var emailInvite: EmailInvite?
+    @State private var confirmation: CloudSaveOutcome?
     @State private var request: UUID?
     @State private var failure: String?
     @State private var showFailure = false
@@ -60,7 +130,10 @@ struct SharedCloudSaveButton: View {
             AccountDecisionDialog(title: "Save to Ecloud", message: failure ?? "", confirmTitle: "OK") { showFailure = false }
         }
         .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
-        .onChange(of: showFailure || showSpace || emailInvite != nil) { _, presented in onPresentationChange(presented) }
+        .fullScreenCover(item: $confirmation) { CloudSaveConfirmation(outcome: $0, owner: owner) }
+        .onChange(of: showFailure || showSpace || emailInvite != nil || confirmation != nil) { _, presented in
+            onPresentationChange(presented)
+        }
         .onDisappear { request = nil }
     }
 
@@ -75,9 +148,11 @@ struct SharedCloudSaveButton: View {
                                            externalLinks: link, mediaKind: .video)
                 let result = try await space.saveSelection([item], api: api, owner: ServiceID(owner))
                 if let failure = result.failure { throw failure }
-                if result.savedVideo, request == token, api.session?.userId.value == owner,
-                   email.canInvite(.videoSaved, ownerID: owner) {
+                guard request == token, api.session?.userId.value == owner else { return }
+                if result.savedVideo, email.canInvite(.videoSaved, ownerID: owner) {
                     emailInvite = EmailInvite(ownerID: owner)
+                } else {
+                    confirmation = result.submitted ? .saved : .existing
                 }
             } catch is CancellationError { }
             catch {
