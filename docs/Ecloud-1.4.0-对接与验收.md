@@ -18,7 +18,7 @@
 
 ## 客户端接法
 
-根据已确认的接口一致性，用 Stow 的请求和响应结构对照 Ecloud。以下相对路径均使用 `/app-api/ecloud/` 前缀。游客沿用 `/app-api/member/auth/app_tourist_login`，订单与购买确认沿用 `/app-api/flow/rights-order/`。不引用 Stow 域名、账号、商品或广告配置。
+以下相对路径均使用 `/app-api/ecloud/` 前缀。游客沿用 `/app-api/member/auth/app_tourist_login`，订单与购买确认沿用 `/app-api/flow/rights-order/`。
 
 | 能力 | 请求与返回 |
 | --- | --- |
@@ -31,12 +31,13 @@
 
 ## 限制与待确认项
 
-`getV2.quotaConfig` 的 `uploadBytesPerSecond`、`uploadMaxBytes`、`activeLinkLimit` 优先采用下发值。未下发时沿用 Stow 的上传与分享默认值，分别为每秒 37,500 字节、单文件 100,000,000 字节及同时有效 3 条。Ecloud 的免费下载速度仍按更版说明设置为每秒 300,000 字节。
+`getV2.quotaConfig` 的 `uploadBytesPerSecond`、`uploadMaxBytes`、`activeLinkLimit` 优先采用下发值。未下发时默认值分别为每秒 37,500 字节、单文件 100,000,000 字节及同时有效 3 条。Ecloud 的免费下载速度仍按更版说明设置为每秒 300,000 字节。
 
 - **上传地址**。预签名、上传确认及登记走 `GLAMO_UPLOAD_HOST`，默认使用业务域名 `rnzxsw.ecloud.website`。若部署了独立上传接口域名，修改该配置即可。文件分片直接发往接口返回的签名地址。
-- **文件类型**。按 Stow 通用文件上传规则，免费用户和 Plus 用户都可以多选普通文件，客户端不按扩展名拦截。上传前核对文件非空和可用空间，免费用户另受上传速度与单文件大小限制。
+- **文件类型**。免费用户和 Plus 用户都可以多选普通文件，客户端不按扩展名拦截。上传前核对文件非空和可用空间，免费用户另受上传速度与单文件大小限制。
 - **空间提示**。已确认后端没有专用状态码。转存和上传均在客户端比较所需字节数与可用容量。空间不足时，按当前游客的当日奖励记录判断次数是否用完。还有次数且广告可用时提供激励入口，广告暂不可用时单独提示。每日 04:00 UTC 重置。
 - **短链拉起**。已确认落地页配置为 `ecloud://`，客户端仅注册该自定义 URL Scheme。端到端拉起仍待设备验证。
+- **离线下载**。普通文件和 HLS 分别使用当前 Bundle ID 加 `.offline.files` 和 `.offline.hls` 作为后台会话标识。升级后保留已下载的文件和暂停状态，未完成的任务在找不到对应会话时可重新下载。
 
 ## 发布前核对
 
