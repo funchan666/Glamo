@@ -418,7 +418,6 @@ struct DriveBrowser: View {
                 DriveCollectionRows(collections: collections, hasCard: false)
             }
         }
-        .driveGlassCard()
     }
 
     private func fileListToolbar(canUseGrid: Bool, includesLibraryActions: Bool = false,
@@ -577,7 +576,7 @@ struct DriveBrowser: View {
                     LocalizedText("Cloud drive").driveFont(14, relativeTo: .subheadline)
                 }
                 importSourceButton(.uploadPhotos(api.session?.userId), title: "Upload from Photos",
-                                   detail: "Select one or more videos.", glyph: .feed, tint: GlamoStyle.paper)
+                                   detail: "Choose photos or videos.", glyph: .photo, tint: GlamoStyle.paper)
                     .disabled(api.session == nil)
                     .accessibilityIdentifier("cloud.uploadPhotos")
                 importSourceButton(.uploadFiles(api.session?.userId), title: "Upload from Files",
@@ -585,17 +584,13 @@ struct DriveBrowser: View {
                     .disabled(api.session == nil)
                     .accessibilityIdentifier("cloud.uploadFiles")
             }
-            if !uploadOnly {
-                if addingInCloud {
-                    newFolderAction
-                    Divider().overlay(DriveStyle.separator)
-                    LocalizedText("On this device").driveFont(14, relativeTo: .subheadline)
-                }
+            if addingInCloud && !uploadOnly { newFolderAction }
+            if !uploadOnly && !addingInCloud {
                 importSourceButton(.files, title: "Import from Files", detail: "Select one or more videos.",
                                    glyph: .driveFolder, tint: GlamoStyle.paper)
                     .accessibilityIdentifier("video.importFiles")
                 importSourceButton(.photos, title: "Import from Photos", detail: "Pick a video to add to your library.",
-                                   glyph: .feed, tint: GlamoStyle.paper)
+                                   glyph: .photo, tint: GlamoStyle.paper)
                     .accessibilityIdentifier("video.importPhotos")
             }
             if case .files = surface, !addingInCloud, !uploadOnly {
@@ -2177,7 +2172,6 @@ struct DriveItemSheet: View {
     private let closeVideoOptions: (() -> Void)?
     private var returnsToVideoOptions = false
     @State private var mode: Mode = .actions
-    @State private var videoDetail: Mode?
     @State private var exporting = false
     @State private var paywall = false
     @State private var share: SharedFile?
@@ -2201,12 +2195,6 @@ struct DriveItemSheet: View {
         self.closeVideoOptions = closeVideoOptions
     }
 
-    private init(item: DriveItem, pausePlayback: @escaping () -> Void, opening detail: Mode) {
-        self.init(item: item, pausePlayback: pausePlayback)
-        _mode = State(initialValue: detail)
-        returnsToVideoOptions = true
-    }
-
     private struct MoveDestination: Identifiable {
         let folder: VideoFolder
         let path: [VideoFolder]
@@ -2218,6 +2206,11 @@ struct DriveItemSheet: View {
         case .file(let file): .file(library.movies.first { $0.id == file.id } ?? file)
         case .folder(let folder): .folder(library.folders.first { $0.id == folder.id } ?? folder)
         }
+    }
+
+    private var isFile: Bool {
+        if case .file = current { return true }
+        return false
     }
 
     private var currentName: String {
@@ -2267,9 +2260,6 @@ struct DriveItemSheet: View {
             })
         }
         .driveDialog(isPresented: $showingDeviceSpace) { DriveDeviceSpaceNotice() }
-        .driveDialog(item: $videoDetail) { detail in
-            DriveItemSheet(item: item, pausePlayback: pausePlayback, opening: detail)
-        }
     }
 
     private var sheetContent: some View {
@@ -2279,19 +2269,18 @@ struct DriveItemSheet: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 16)
             } else {
-                SheetHeading(title: sheetTitle, inset: false) {
+                SheetHeading(title: mode == .actions ? currentName : sheetTitle, inset: false) {
                     if let closeVideoOptions { closeVideoOptions() } else { dismiss() }
                 }
             }
             switch mode {
             case .actions:
-                itemSummary
-                Divider().overlay(DriveStyle.separator)
+
                 if case .file(let file) = current {
                     favoriteOption(file)
                     if sharing || shareError != nil || share != nil || shareOutcome != nil { shareStatus(for: file) }
                     if !file.isAudio {
-                        compactOption("Export video", glyph: .driveShare,
+                        compactOption("Export video", glyph: .exportFile,
                                       tint: Color(red: 0.98, green: 0.58, blue: 0.15), action: beginExport)
                     }
                     compactOption(shareActionTitle, glyph: .driveShare,
@@ -2299,14 +2288,14 @@ struct DriveItemSheet: View {
                         .disabled(sharing)
                 }
                 compactOption("Rename", glyph: .edit, tint: DriveStyle.accent) { openDetail(.rename) }
-                compactOption("Move to folder", glyph: .driveFolder, tint: Color(red: 0.22, green: 0.68, blue: 0.37)) {
+                compactOption("Move to folder", glyph: .move, tint: Color(red: 0.22, green: 0.68, blue: 0.37)) {
                     openDetail(.move)
                 }
                 Divider().overlay(DriveStyle.separator)
-                compactOption("Delete", glyph: .close, tint: GlamoStyle.danger) { openDetail(.remove) }
+                compactOption("Delete", glyph: .trash, tint: GlamoStyle.danger) { openDetail(.remove) }
                 errorMessage
             case .rename:
-                DriveNameForm(startingName: currentName, cancel: returnToActions) { name in
+                DriveNameForm(startingName: currentName, file: isFile, cancel: returnToActions) { name in
                     switch current {
                     case .file(let file): try library.renameFile(file.id, to: name)
                     case .folder(let folder): try library.renameFolder(folder.id, to: name)
@@ -2335,65 +2324,20 @@ struct DriveItemSheet: View {
                                action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Glyph(symbol: glyph, size: 17, tint: .white)
+                Glyph(symbol: glyph, size: 24, tint: glyph == .trash ? GlamoStyle.danger : DriveStyle.link)
                     .frame(width: 32, height: 32)
-                    .background(tint, in: RoundedRectangle(cornerRadius: 9))
-                LocalizedText(title).driveFont(16, relativeTo: .subheadline)
+                LocalizedText(title).driveFont(16, relativeTo: .subheadline).foregroundStyle(glyph == .trash ? GlamoStyle.danger : DriveStyle.ink)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.vertical, 2).frame(minHeight: 48).contentShape(Rectangle())
         }.buttonStyle(PressStyle())
     }
 
-    private func openDetail(_ detail: Mode) {
-        if closeVideoOptions != nil {
-            videoDetail = detail
-        } else {
-            mode = detail
-        }
-    }
+    private func openDetail(_ detail: Mode) { mode = detail }
 
     private func returnToActions() {
-        if returnsToVideoOptions {
-            dismiss()
-            return
-        }
         mode = .actions
         error = nil
-    }
-
-    private var itemSummary: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                                                  : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            Group {
-                switch current {
-                case .file(let movie):
-                    DriveThumbnail(movie: movie)
-                case .folder:
-                    Glyph(symbol: .driveFolder, size: 26, tint: GlamoStyle.accent)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(GlamoStyle.paper)
-                }
-            }
-            .frame(width: 76, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .accessibilityHidden(true).allowsHitTesting(false)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: currentName)
-                    .font(.glam(.headline)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                switch current {
-                case .file(let movie):
-                    DriveFileMetadata(movie: movie, detail: nil)
-                case .folder:
-                    LocalizedText("Folder").font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 
     private func favoriteOption(_ file: PracticeRecording) -> some View {
@@ -2401,12 +2345,11 @@ struct DriveItemSheet: View {
             perform { try library.toggleFileFavorite(file.id) }
         } label: {
             HStack(spacing: 10) {
-                Image(file.isFavorite == true ? "PlayerSaved" : "PlayerSave").resizable().scaledToFit()
-                    .frame(width: 28, height: 28).accessibilityHidden(true)
+                Glyph(symbol: .bookmark, size: 24, tint: DriveStyle.link).frame(width: 32, height: 32)
                 LocalizedText(file.isFavorite == true ? "Remove from saved" : "Save video")
                     .font(.glam(.subheadline, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }.multilineTextAlignment(.leading).padding(.horizontal, 12).padding(.vertical, 8)
+            }.multilineTextAlignment(.leading).padding(.vertical, 8)
                 .frame(minHeight: 48).contentShape(Rectangle())
         }.buttonStyle(PressStyle())
     }

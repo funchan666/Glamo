@@ -119,6 +119,7 @@ struct CloudDriveListing: View {
     @Environment(\.incomingShareID) private var incomingShareID
     @State private var media: Media?
     @State private var resolving: CloudDriveNode?
+    @State private var unlock = false
     @State private var mediaError: String?
     @State private var guide = false
     @State private var played = false
@@ -139,6 +140,19 @@ struct CloudDriveListing: View {
     var body: some View {
         let nodes = displayNodes
         return VStack(alignment: .leading, spacing: 8) {
+            if history == nil, keyword == nil, let used = capacity.usedBytes, let limit = capacity.capacityBytes, used > limit {
+                Button { unlock = true } label: {
+                    HStack {
+                        Glyph(symbol: .lock, size: 24, tint: GlamoStyle.danger)
+                        VStack(alignment: .leading, spacing: 4) {
+                            LocalizedText("Not enough cloud space").font(.glam(.headline))
+                            Text(verbatim: "\(driveBytes(used)) / \(driveBytes(limit))").font(.glam(.footnote))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        LocalizedText(commerce.hasVerifiedMembership ? "Cloud storage" : "Get Plus").font(.glam(.footnote, weight: .semibold))
+                    }.multilineTextAlignment(.leading).padding(12).foregroundStyle(GlamoStyle.danger)
+                    .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                }.buttonStyle(PressStyle())
+            }
             if let mediaError { ErrorNote(message: mediaError) }
             if !nodes.isEmpty {
                 if keyword != nil {
@@ -174,14 +188,6 @@ struct CloudDriveListing: View {
                             Button { open(node) } label: { nodeLabel(node, withCover: true) }
                                 .buttonStyle(PressStyle())
                             moreButton(node)
-                        }
-                    }
-                    .background {
-                        if isFolderListing {
-                            RoundedRectangle(cornerRadius: DriveStyle.cardRadius)
-                                .fill(GlamoStyle.paper)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
                         }
                     }
                 }
@@ -225,6 +231,7 @@ struct CloudDriveListing: View {
         .driveDialog(item: $options) { node in
             CloudDriveEditor(owner: owner, parentID: node.parentId, node: node)
         }
+        .driveDialog(isPresented: $unlock) { CloudSpaceNotice(insufficient: true) }
         .interstitialGuide(isPresented: $guide, ads: ads)
         .fullScreenCover(item: $media, onDismiss: returnedFromMedia) { item in
             switch item {
@@ -279,7 +286,7 @@ struct CloudDriveListing: View {
         let locked = capacity.isLocked(node) == true
         let kind = node.isFolder ? L10n.text("Folder", language: language) : nil
         let detail = locked ? L10n.text("Locked", language: language)
-            : [kind, duration].compactMap { $0 }.joined(separator: " · ")
+            : [kind, duration, node.displayFileSize.map(driveBytes)].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: withCover ? 11 : 4) {
             if withCover { CloudNodeCover(node: node) }
             VStack(alignment: .leading, spacing: 3) {
@@ -330,7 +337,7 @@ struct CloudDriveListing: View {
         mediaError = nil
         resolving = nil
         if capacity.isLocked(node) == true {
-            options = node
+            unlock = true
         } else if node.isFolder {
             folder = node
         } else if node.photoURL != nil || (node.playbackURL == nil && node.originalURL != nil) {
@@ -503,7 +510,7 @@ private struct CloudNodeCover: View {
                 }
             }.accessibilityHidden(true)
         } else {
-            content.frame(width: 34, height: 34)
+            content.frame(width: 42, height: 42)
                 .clipShape(RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
         }
     }
@@ -593,6 +600,7 @@ struct CloudDriveEditor: View {
     @EnvironmentObject private var capacity: CloudSpaceStore
     @Environment(\.dismiss) private var dismiss
     @State private var mode: Mode
+    private let suffix: String
     @State private var name: String
     @State private var destinations: [CloudDriveNode] = []
     @State private var saving = false
@@ -607,7 +615,11 @@ struct CloudDriveEditor: View {
         self.parentID = parentID
         self.node = node
         self.parentNode = parentNode
-        _name = State(initialValue: node?.name ?? "")
+        let original = node?.name ?? ""
+        let ext = node?.isFolder == false ? (original as NSString).pathExtension : ""
+        let ending = ext.isEmpty ? "" : "." + ext
+        suffix = ending
+        _name = State(initialValue: String(original.dropLast(ending.count)))
         _mode = State(initialValue: node == nil ? .name : .actions)
     }
 
@@ -623,6 +635,13 @@ struct CloudDriveEditor: View {
     }
 
     var body: some View {
+        Group {
+            if sharing, let node { CloudSharePanel(node: node, owner: owner) }
+            else { editor }
+        }
+    }
+
+    private var editor: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Group {
@@ -646,11 +665,11 @@ struct CloudDriveEditor: View {
                 if let node {
                     if itemLocked == false {
                         if !node.isFolder && (node.externalLinks?.nilIfBlank != nil || node.originalURL != nil) {
-                            menuButton("Download file", glyph: .driveActivity) { downloading = true }
+                            menuButton("Download file", glyph: .download) { downloading = true }
                         }
                         menuButton("Create share link", glyph: .driveShare) { sharing = true }
                         menuButton("Rename", glyph: .edit) { mode = .name }
-                        menuButton("Move to folder", glyph: .driveFolder) { mode = .move }
+                        menuButton("Move to folder", glyph: .move) { mode = .move }
                             .disabled(!capacity.canMove(node))
                         if node.isFolder && !capacity.canMove(node) {
                             LocalizedText("Some items in this folder can’t be moved.")
@@ -663,22 +682,22 @@ struct CloudDriveEditor: View {
                         spaceCheckStatus
                     }
                     Divider()
-                    menuButton("Delete", glyph: .close, tint: GlamoStyle.danger) { mode = .delete }
+                    menuButton("Delete", glyph: .trash, tint: GlamoStyle.danger) { mode = .delete }
                 }
             case .name:
                 if let node {
                     Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline).foregroundStyle(DriveStyle.secondary)
                 }
                 if itemLocked == nil { spaceCheckStatus }
-                TextField(LocalizedStringKey(node == nil ? "Folder name" : "New name"), text: $name)
-                    .glamoField().autocorrectionDisabled().submitLabel(.done)
-                    .onSubmit { if itemLocked == false, name.nilIfBlank != nil { saveName() } }
+                FileNameField(title: node == nil ? "Folder name" : "New name", value: $name, suffix: suffix) {
+                    if itemLocked == false, name.nilIfBlank != nil { saveName() }
+                }.onChange(of: name) { _, _ in error = nil }
                 if node?.customName?.nilIfBlank != nil, node?.flowNetDiskId != nil {
                     Button { saveName(restoringOriginal: true) } label: { LocalizedText("Use original name") }
                         .buttonStyle(DriveEmptyActionStyle())
                 }
                 actionButtons(node == nil ? "Create folder" : "Save name",
-                              disabled: itemLocked != false || name.nilIfBlank == nil || node?.name == name) { saveName() }
+                              disabled: itemLocked != false || name.nilIfBlank == nil || node?.name == (name.nilIfBlank ?? "") + suffix) { saveName() }
             case .delete:
                 if let node {
                     Text(verbatim: node.name).driveFont(17, relativeTo: .subheadline, weight: .medium)
@@ -686,6 +705,7 @@ struct CloudDriveEditor: View {
                                   ? "Remove this folder and everything inside it from your cloud drive?"
                                   : "Remove this file from your cloud drive?")
                         .driveFont(15, relativeTo: .body).foregroundStyle(DriveStyle.secondary)
+                    LocalizedText("This can’t be undone.").font(.glam(.footnote)).foregroundStyle(GlamoStyle.danger)
                     actionButtons("Delete", destructive: true) {
                         mutate { try await api.deleteCloudNode(id: node.id, owner: owner) }
                     }
@@ -724,9 +744,6 @@ struct CloudDriveEditor: View {
         .task {
             if itemLocked == nil { try? await capacity.refresh(api: api, owner: owner, force: true) }
         }
-        .driveDialog(isPresented: $sharing) {
-            if let node { CloudSharePanel(node: node, owner: owner) }
-        }
         .fullScreenCover(isPresented: $downloading) {
             if let node { CloudFileDownloadView(node: node, owner: owner) }
         }
@@ -755,8 +772,8 @@ struct CloudDriveEditor: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Glyph(symbol: glyph, size: 19, tint: tint).frame(width: 32, height: 32)
-                LocalizedText(title).driveFont(16, relativeTo: .body)
+                Glyph(symbol: glyph, size: 24, tint: tint).frame(width: 32, height: 32)
+                LocalizedText(title).driveFont(16, relativeTo: .body).foregroundStyle(glyph == .trash ? GlamoStyle.danger : DriveStyle.ink)
                 Spacer(minLength: 0)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
@@ -773,8 +790,8 @@ struct CloudDriveEditor: View {
     }
 
     private func saveName(restoringOriginal: Bool = false) {
-        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard restoringOriginal || !value.isEmpty else { return }
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines) + suffix
+        guard restoringOriginal || (name.nilIfBlank != nil && node?.name != value) else { return }
         mutate {
             if let node {
                 try capacity.requireUnlocked(node)
