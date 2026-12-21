@@ -806,7 +806,7 @@
 "Search files, links or codes" = "Search files, links or codes";
 "Select all" = "Select all";
 "Share link" = "Share link";
-"This file exceeds the free upload size or type limit." = "This file exceeds the free upload size or type limit.";
+"This file exceeds the free upload limit." = "This file exceeds the free upload limit.";
 "Use for free" = "Use for free";
 "You’ve reached the free plan’s active link limit." = "You’ve reached the free plan’s active link limit.";
 "Retry remaining files" = "Retry remaining files";

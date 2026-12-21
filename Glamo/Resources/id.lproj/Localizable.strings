@@ -806,7 +806,7 @@
 "Search files, links or codes" = "Cari file, tautan, atau kode";
 "Select all" = "Pilih semua";
 "Share link" = "Bagikan tautan";
-"This file exceeds the free upload size or type limit." = "Ukuran atau jenis file ini tidak didukung untuk unggahan gratis.";
+"This file exceeds the free upload limit." = "File ini melebihi batas unggahan paket gratis.";
 "Use for free" = "Gunakan gratis";
 "You’ve reached the free plan’s active link limit." = "Batas tautan aktif paket gratis telah tercapai.";
 "Retry remaining files" = "Coba lagi file tersisa";

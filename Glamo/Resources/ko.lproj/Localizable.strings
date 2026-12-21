@@ -806,7 +806,7 @@
 "Search files, links or codes" = "파일, 링크 또는 코드 검색";
 "Select all" = "전체 선택";
 "Share link" = "링크 공유";
-"This file exceeds the free upload size or type limit." = "이 파일의 크기 또는 형식은 무료 업로드 범위를 벗어납니다.";
+"This file exceeds the free upload limit." = "이 파일은 무료 플랜의 업로드 한도를 초과합니다.";
 "Use for free" = "무료로 사용";
 "You’ve reached the free plan’s active link limit." = "무료 요금제의 활성 링크 한도에 도달했습니다.";
 "Retry remaining files" = "남은 파일 다시 시도";

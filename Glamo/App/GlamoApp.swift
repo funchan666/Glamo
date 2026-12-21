@@ -87,8 +87,19 @@ private struct CloudSpaceLifecycle: ViewModifier {
 }
 
 struct IncomingShareRequest: Equatable {
+    static let scheme = "ecloud"
     let id = UUID()
     let links: [String]
+}
+
+private extension VisitorSession {
+    var initialShareLink: String? {
+        guard let raw = shortLink?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank else { return nil }
+        // Keep short codes and web links, but don't treat another app's URL as a short code.
+        if let scheme = URLComponents(string: raw)?.scheme?.lowercased(),
+           ![IncomingShareRequest.scheme, "http", "https"].contains(scheme) { return nil }
+        return raw
+    }
 }
 
 private struct IncomingShareKey: EnvironmentKey {
@@ -159,14 +170,14 @@ struct GlamoStartupHost: View {
             }
         }
         .onOpenURL { url in
-            guard ["ecloud", "glamo"].contains(url.scheme?.lowercased() ?? "") else { return }
+            guard url.scheme?.lowercased() == IncomingShareRequest.scheme else { return }
             let links = DriveCollection.incomingLinks(url)
             guard !links.isEmpty else { return }
             incoming = IncomingShareRequest(links: links)
             intro = false
             returningOffer = false
         }
-        .onChange(of: api.session?.shortLink?.nilIfBlank) { _, link in
+        .onChange(of: api.session?.initialShareLink) { _, link in
             if link != nil { intro = false; returningOffer = false }
         }
         .onChange(of: commerce.hasVerifiedMembership, initial: true) { _, _ in
@@ -177,7 +188,7 @@ struct GlamoStartupHost: View {
             guard ready, !handledLaunch else { return }
             handledLaunch = true
             ads.discardIneligibleGuide(commerce: commerce)
-            guard incoming == nil, api.session?.shortLink?.nilIfBlank == nil else { return }
+            guard incoming == nil, api.session?.initialShareLink == nil else { return }
             if !introComplete { intro = true }
             else if let owner = commerce.api.session?.userId.value, !commerce.hasVerifiedMembership {
                 returningOffer = DailyOffer.claim("launch", owner: owner)
@@ -391,8 +402,8 @@ struct GlamoRootView: View {
         .onChange(of: api.session?.userId, initial: true) { _, owner in
             guard owner != nil, !checkedFirstShare, incoming == nil else { return }
             checkedFirstShare = true
-            guard let raw = api.session?.shortLink?.nilIfBlank else { return }
-            if let url = URL(string: raw), url.query != nil || ["ecloud", "glamo"].contains(url.scheme?.lowercased() ?? "") {
+            guard let raw = api.session?.initialShareLink else { return }
+            if let url = URL(string: raw), url.query != nil || url.scheme?.lowercased() == IncomingShareRequest.scheme {
                 let links = DriveCollection.incomingLinks(url)
                 if !links.isEmpty {
                     for link in links { openIncomingLink(link) }

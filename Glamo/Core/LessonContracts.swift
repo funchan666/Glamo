@@ -160,14 +160,13 @@ struct CloudStoragePolicy: Decodable, Equatable {
     let dailyRewardLimit: Int?
     let uploadBytesPerSecond: Int?
     let uploadMaxBytes: Int?
-    let uploadExtensions: [String]?
     let maxActiveShareLinks: Int?
 
     private enum CodingKeys: String, CodingKey {
         case baseGB = "favoriteBaseLimit"
         case rewardGB = "firstAdRewardWatchCount"
         case dailyRewardLimit = "dailyWatchLimit"
-        case uploadBytesPerSecond, uploadMaxBytes, uploadExtensions
+        case uploadBytesPerSecond, uploadMaxBytes
         case maxActiveShareLinks = "activeLinkLimit"
     }
 
@@ -178,7 +177,6 @@ struct CloudStoragePolicy: Decodable, Equatable {
         dailyRewardLimit = try box.decodeQuotaCount(forKey: .dailyRewardLimit)
         uploadBytesPerSecond = try? box.decodeQuotaCount(forKey: .uploadBytesPerSecond)
         uploadMaxBytes = try? box.decodeQuotaCount(forKey: .uploadMaxBytes)
-        uploadExtensions = try? box.decode([String].self, forKey: .uploadExtensions)
         maxActiveShareLinks = try? box.decodeQuotaCount(forKey: .maxActiveShareLinks)
     }
 }

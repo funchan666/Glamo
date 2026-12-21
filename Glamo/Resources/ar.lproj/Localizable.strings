@@ -806,7 +806,7 @@
 "Search files, links or codes" = "البحث عن ملفات أو روابط أو رموز";
 "Select all" = "تحديد الكل";
 "Share link" = "مشاركة الرابط";
-"This file exceeds the free upload size or type limit." = "حجم هذا الملف أو نوعه غير مدعوم ضمن حدود الرفع المجاني.";
+"This file exceeds the free upload limit." = "يتجاوز هذا الملف حدّ الرفع المجاني.";
 "Use for free" = "الاستخدام مجانًا";
 "You’ve reached the free plan’s active link limit." = "بلغت الحد الأقصى للروابط النشطة في الخطة المجانية.";
 "Retry remaining files" = "إعادة محاولة الملفات المتبقية";

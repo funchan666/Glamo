@@ -806,7 +806,7 @@
 "Search files, links or codes" = "ファイル、リンク、コードを検索";
 "Select all" = "すべて選択";
 "Share link" = "リンクを共有";
-"This file exceeds the free upload size or type limit." = "このファイルは無料プランのサイズまたは形式の制限を超えています。";
+"This file exceeds the free upload limit." = "このファイルは無料プランのアップロード上限を超えています。";
 "Use for free" = "無料で使う";
 "You’ve reached the free plan’s active link limit." = "無料プランの有効なリンク数の上限に達しました。";
 "Retry remaining files" = "残りのファイルを再試行";

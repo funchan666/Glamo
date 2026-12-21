@@ -9,21 +9,17 @@ struct TransferLimits {
     static let freeDownloadRate = 300_000
     let rate: Int?
     let maximum: Int64?
-    let extensions: Set<String>?
     let activeLinks: Int?
 
     init(plus: Bool, policy: CloudStoragePolicy?) {
         rate = plus ? nil : policy?.uploadBytesPerSecond ?? 37_500
         maximum = plus ? nil : Int64(policy?.uploadMaxBytes ?? 100_000_000)
-        let types = policy?.uploadExtensions ?? ["mp4", "mov", "m4v", "jpg", "jpeg", "png", "heic", "pdf", "txt"]
-        extensions = plus ? nil : Set(types.map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". ")) })
         activeLinks = plus ? nil : policy?.maxActiveShareLinks ?? 3
     }
 
-    func check(file: URL, size: Int64) throws {
+    func checkUpload(size: Int64) throws {
         guard let maximum else { return }
-        guard size <= maximum, let rate, rate > 0,
-              extensions?.contains(file.pathExtension.lowercased()) == true else { throw TransferRestriction.upload }
+        guard size <= maximum, let rate, rate > 0 else { throw TransferRestriction.upload }
     }
 }
 
@@ -66,7 +62,7 @@ extension APIClient {
         guard let name = name.nilIfBlank else { throw CloudVideoUploadError.invalidFile }
         let input = try CloudUploadFile(file)
         let size = input.size
-        try limits.check(file: file, size: size)
+        try limits.checkUpload(size: size)
         guard size <= available else { throw CloudSpaceError.insufficientSpace }
         let md5 = try await input.checksum(progress: progress)
         var state: CloudUploadCheckpoint

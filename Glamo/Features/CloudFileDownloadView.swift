@@ -334,7 +334,7 @@ struct CloudUploadPanel: View {
         .padding(20).foregroundStyle(DriveStyle.ink)
         .interactiveDismissDisabled(operation != nil)
         .driveDialog(isPresented: $restricted) {
-            PlusInvitation(title: "Upload to Ecloud", message: "This file exceeds the free upload size or type limit.")
+            PlusInvitation(title: "Upload to Ecloud", message: "This file exceeds the free upload limit.")
         }
         .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true, noReward: exhausted) }
         .onChange(of: api.session?.userId) { _, owner in
@@ -360,7 +360,7 @@ struct CloudUploadPanel: View {
                 defer { if access { file.stopAccessingSecurityScopedResource() } }
                 let info = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
                 guard info.isRegularFile == true, let size = info.fileSize, size > 0 else { throw CloudVideoUploadError.invalidFile }
-                try initial.check(file: file, size: Int64(size))
+                try initial.checkUpload(size: Int64(size))
                 guard free >= Int64(size) else { throw CloudSpaceError.insufficientSpace }
                 free -= Int64(size)
             }
@@ -385,7 +385,7 @@ struct CloudUploadPanel: View {
                         throw CloudSpaceError.unavailable
                     }
                     let latest = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy)
-                    try latest.check(file: url, size: size)
+                    try latest.checkUpload(size: size)
                     guard free >= size else { throw CloudSpaceError.insufficientSpace }
                 }, progress: { value in
                     if current == index, operation != nil { progress = min(1, max(progress, value)) }

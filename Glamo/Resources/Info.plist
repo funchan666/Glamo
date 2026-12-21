@@ -28,7 +28,6 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>ecloud</string>
-				<string>glamo</string>
 			</array>
 		</dict>
 	</array>
