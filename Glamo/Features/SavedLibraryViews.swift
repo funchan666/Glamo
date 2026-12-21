@@ -1379,24 +1379,32 @@ struct OfflineTransfersSection: View {
 struct PlaybackSettingsSheet: View {
     @ObservedObject private var preferences = PlaybackPreferences.shared
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
+        let columns = [GridItem(typeSize >= .xxLarge ? .flexible() : .adaptive(minimum: 96), spacing: 8)]
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 12) {
                 LocalizedText("Default playback speed").font(.glam(.headline))
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(PlaybackPreferences.rates, id: \.self) { rate in
                         let selected = preferences.speed == rate
                         let shape = RoundedRectangle(cornerRadius: 14)
                         Button { preferences.speed = rate } label: {
                             VStack(spacing: 4) {
                                 Text(verbatim: driveRateText(rate, locale: locale))
+                                    .environment(\.layoutDirection, .leftToRight)
                                 if selected { LocalizedText("Selected").font(.glam(.caption)) }
-                            }.font(.glam(.subheadline, weight: .semibold))
-                                .frame(maxWidth: .infinity, minHeight: 56)
-                                .foregroundStyle(selected ? .white : DriveStyle.ink)
-                                .glamoGlass(in: shape, tint: selected ? DriveStyle.link : GlamoStyle.surface,
-                                            interactive: true, prominent: selected)
-                                .contentShape(shape)
+                            }
+                            .font(.glam(.subheadline, weight: .semibold))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, minHeight: 56)
+                            .foregroundStyle(selected ? .white : DriveStyle.ink)
+                            .glamoGlass(in: shape, tint: selected ? DriveStyle.link : GlamoStyle.surface,
+                                        interactive: true, prominent: selected)
+                            .contentShape(shape)
                         }
                         .buttonStyle(PressStyle())
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1411,10 +1419,19 @@ struct PlaybackSettingsSheet: View {
     private func setting(_ title: String, detail: String, value: Binding<Bool>) -> some View {
         Button { value.wrappedValue.toggle() } label: {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 12) {
-                    LocalizedText(title).font(.glam(.headline)).frame(maxWidth: .infinity, alignment: .leading)
-                    LocalizedText(value.wrappedValue ? "On" : "Off").font(.glam(.subheadline, weight: .semibold))
-                        .foregroundStyle(value.wrappedValue ? DriveStyle.accent : DriveStyle.secondary)
+                let name = LocalizedText(title).font(.glam(.headline))
+                let state = LocalizedText(value.wrappedValue ? "On" : "Off").font(.glam(.subheadline, weight: .semibold))
+                    .foregroundStyle(value.wrappedValue ? DriveStyle.link : DriveStyle.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        name.fixedSize()
+                        Spacer(minLength: 0)
+                        state.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        name
+                        state
+                    }
                 }
                 LocalizedText(detail).font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
             }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)

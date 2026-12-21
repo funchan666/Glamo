@@ -512,7 +512,7 @@ private struct AccountHelpView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary)
-                                .rotationEffect(.degrees(expanded == title ? -90 : (layoutDirection == .rightToLeft ? 0 : 180)))
+                                .rotationEffect(.degrees(expanded == title ? (layoutDirection == .rightToLeft ? 90 : -90) : 180))
                         }
                         .padding(14).frame(minHeight: 48).contentShape(Rectangle())
                     }.buttonStyle(PressStyle())
@@ -560,7 +560,6 @@ private struct AccountHelpView: View {
 
 // Plain native rows with the original raster navigation glyph.
 private struct AccountMenuRow: View {
-    @Environment(\.layoutDirection) private var layoutDirection
     let title: String
     var detail: String? = nil
     let symbol: GlamoGlyph
@@ -593,7 +592,7 @@ private struct AccountMenuRow: View {
                 rowTitle.frame(maxWidth: .infinity, alignment: .leading)
             }
             Glyph(symbol: .back, size: 10, tint: DriveStyle.secondary)
-                .rotationEffect(.degrees(layoutDirection == .rightToLeft ? 0 : 180))
+                .rotationEffect(.degrees(180))
                 .frame(width: 20, height: 24)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
