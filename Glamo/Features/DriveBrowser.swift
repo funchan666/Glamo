@@ -8,7 +8,7 @@ struct DriveBrowser: View {
     private enum ImportSource { case files, photos, newFolder, upload }
     enum Surface {
         case files(search: () -> Void, profile: () -> Void)
-        case search
+        case search(focusRequest: Binding<Bool>, browse: () -> Void)
     }
 
     @Environment(\.driveBottomOverlayInset) private var bottomOverlayInset
@@ -35,17 +35,12 @@ struct DriveBrowser: View {
     @State private var showingAllVideos = false
     @State private var choosingImportSource = false
     @State private var importSource: ImportSource?
-    @State private var showImporter = false
-    @State private var uploadingFiles: UploadSelection?
-    @State private var uploadOwner: ServiceID?
-    @State private var showPhotoPicker = false
-    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var picker = DriveMediaPicker()
     @State private var showNewFolder = false
     @State private var showsCloudFiles = true
     @State private var creatingCloudFolder = false
     @State private var cloudRefresh = 0
     @State private var options: DriveItem?
-    @State private var showingDeviceSpace = false
     @State private var usesVideoGrid = true
     @FocusState private var searchFocused: Bool
     let surface: Surface
@@ -54,7 +49,6 @@ struct DriveBrowser: View {
     let pausePlayback: () -> Void
     let showActivity: () -> Void
     let isActive: Bool
-    var focusRequest: UUID? = nil
     var folderVisibility: (Bool) -> Void = { _ in }
     var usesVideoWindow = false
     var playVideos: (([PracticeRecording]) -> Void)? = nil
@@ -115,9 +109,9 @@ struct DriveBrowser: View {
                 case .files(let search, let profile):
                     fileWorkspace(folders: folders, movies: movies, canUseGrid: canUseGrid,
                                   width: paneWidth, height: paneHeight, search: search, profile: profile)
-                case .search:
+                case .search(let focusRequest, let browse):
                     searchWorkspace(folders: folders, movies: movies, width: paneWidth,
-                                    canUseGrid: canUseGrid)
+                                    canUseGrid: canUseGrid, focusRequest: focusRequest, browse: browse)
                 }
             }
             .padding(pane)
@@ -145,38 +139,7 @@ struct DriveBrowser: View {
             folderVisibility(id != nil)
         }
         .onDisappear { isSearching = false }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: uploadOwner == nil ? [.movie] : [.data],
-                      allowsMultipleSelection: true) { selection in
-            let owner = uploadOwner
-            uploadOwner = nil
-            switch selection {
-            case .success(let urls):
-                guard !urls.isEmpty else { return }
-                if let owner {
-                    guard api.session?.userId == owner else { return }
-                    uploadingFiles = UploadSelection(files: urls, owner: owner)
-                } else {
-                    let destination = folder?.id
-                    Task { await library.importFiles(urls, into: destination) }
-                }
-            case .failure(let failure): showImportError(failure)
-            }
-        }
-        .driveDialog(item: $uploadingFiles) { CloudUploadPanel(selection: $0) }
-        .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhoto,
-                      matching: .videos, photoLibrary: .shared())
-        .onChange(of: selectedPhoto) { _, selected in
-            guard let selected else { return }
-            selectedPhoto = nil
-            importPhoto(selected)
-        }
-        .onChange(of: library.importingVideo) { _, importing in
-            if isActive, !importing,
-               library.fileImport?.failures.contains(where: { $0.message == DeviceSpaceFailure.message }) == true {
-                showingDeviceSpace = true
-            }
-        }
-        .driveDialog(isPresented: $showingDeviceSpace) { DriveDeviceSpaceNotice() }
+        .modifier(DriveImportPresenter(picker: $picker, folderID: folder?.id, isActive: isActive))
         .driveDialog(isPresented: $choosingImportSource, onDismiss: presentImportPicker) { importSources }
         .driveDialog(isPresented: $showNewFolder) {
             DriveNameSheet(title: "New folder", startingName: "") { name in
@@ -198,7 +161,8 @@ struct DriveBrowser: View {
     }
 
     private func searchWorkspace(folders: [VideoFolder], movies: [PracticeRecording],
-                                 width: CGFloat, canUseGrid: Bool) -> some View {
+                                 width: CGFloat, canUseGrid: Bool, focusRequest: Binding<Bool>,
+                                 browse: @escaping () -> Void) -> some View {
         let hasItems = !folders.isEmpty || !movies.isEmpty || !remoteFiles.isEmpty || !packageCollections.isEmpty
         let hasHistory = !recentSearches.isEmpty
         let compact = verticalSizeClass == .compact
@@ -221,7 +185,7 @@ struct DriveBrowser: View {
                         }
                         // Keep the match that presents a folder or player mounted when the keyboard resigns.
                         if !searchFocused && folder == nil && (!showingMatches || searchTerm.isEmpty) {
-                            HomeHistory(play: play, search: { searchFocused = true })
+                            HomeHistory(play: play, search: { searchFocused = true }, browse: browse)
                         } else if showingMatches && !searchTerm.isEmpty {
                             let owner = api.session?.userId
                             let matches = owner.map { inventory.matchingFiles(searchTerm, owner: $0) } ?? []
@@ -269,8 +233,10 @@ struct DriveBrowser: View {
             }
         }
         .onAppear { query = linkDraft }
-        .onChange(of: focusRequest) { _, request in
-            if request != nil, isActive { searchFocused = true }
+        .task(id: isActive && focusRequest.wrappedValue) {
+            guard isActive, focusRequest.wrappedValue, !Task.isCancelled else { return }
+            focusRequest.wrappedValue = false
+            searchFocused = true
         }
         .dismissKeyboardOnOutsideTap($searchFocused, scope: "drive-search-input")
         .accessibilityAction(.escape) { searchFocused = false }
@@ -305,7 +271,7 @@ struct DriveBrowser: View {
                     if folder == nil && showsCloudFiles {
                         if let owner = api.session?.userId {
                             CloudDriveListing(owner: owner, parentID: 0, refresh: cloudRefresh, canUseGrid: canUseGrid,
-                                              emptyAction: canAddFiles ? openImportSources : nil)
+                                              emptyAction: canAddFiles ? { picker.openFiles(uploadTo: owner) } : nil)
                                 .id(owner)
                                 .driveDialog(isPresented: $creatingCloudFolder) {
                                     CloudDriveEditor(owner: owner, parentID: 0, node: nil)
@@ -326,11 +292,8 @@ struct DriveBrowser: View {
                     } else {
                         DriveWorkspaceEmpty(artwork: "DriveShelf", artworkWidth: min(width * 0.42, height * 0.34, 164),
                                             title: "No files yet", message: "Add your first file to keep everything in one place.") {
-                            Button(action: openImportSources) {
-                                LocalizedText("Add files")
-                            }.buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                            DriveImportActions(picker: $picker)
                                 .disabled(!canAddFiles)
-                                .accessibilityIdentifier("drive.import")
                         }
                         .frame(minHeight: max(0, height - 148 - bottomOverlayInset))
                     }
@@ -538,9 +501,12 @@ struct DriveBrowser: View {
         .glamoGlass(in: RoundedRectangle(cornerRadius: 12), tint: GlamoStyle.paper)
     }
 
-    private var canAddFiles: Bool { !library.importingVideo && !showImporter && !showPhotoPicker }
+    private var canAddFiles: Bool {
+        !library.importingVideo && !picker.isPresented && !choosingImportSource && importSource == nil
+    }
 
     private func openImportSources() {
+        guard canAddFiles else { return }
         searchFocused = false
         choosingImportSource = true
     }
@@ -627,6 +593,7 @@ struct DriveBrowser: View {
     }
 
     private func chooseImportSource(_ source: ImportSource) {
+        guard choosingImportSource, importSource == nil else { return }
         importSource = source
         choosingImportSource = false
     }
@@ -634,44 +601,21 @@ struct DriveBrowser: View {
     private func presentImportPicker() {
         let source = importSource
         importSource = nil
+        guard isActive, canAddFiles else { return }
         switch source {
         case .upload:
             guard let owner = api.session?.userId else { return }
-            uploadOwner = owner
-            showImporter = true
+            picker.openFiles(uploadTo: owner)
         case .files:
-            uploadOwner = nil
             if addingInCloud { showsCloudFiles = false }
-            showImporter = true
+            picker.openFiles()
         case .photos:
             if addingInCloud { showsCloudFiles = false }
-            showPhotoPicker = true
+            picker.openPhotos()
         case .newFolder:
             if addingInCloud { creatingCloudFolder = true } else { showNewFolder = true }
         case nil: break
         }
-    }
-
-    private func importPhoto(_ selection: PhotosPickerItem) {
-        guard library.beginVideoImport() else { return }
-        let destination = folder?.id
-        Task {
-            defer { library.finishVideoImport() }
-            do {
-                _ = try await library.importPhoto(selection, folderID: destination)
-                pausePlayback()
-            } catch { showImportError(error) }
-        }
-    }
-
-    private func showImportError(_ failure: Error) {
-        let error = failure as NSError
-        guard !(failure is CancellationError),
-              !(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError),
-              !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) else { return }
-        let message = DeviceSpaceFailure.description(for: failure)
-        if message == DeviceSpaceFailure.message { showingDeviceSpace = true }
-        else { library.error = message }
     }
 
     private func searchBar(compact: Bool) -> some View {
@@ -1045,9 +989,116 @@ struct DriveBrowser: View {
     }
 }
 
+private struct DriveMediaPicker {
+    var showingFiles = false
+    var showingPhotos = false
+    private(set) var uploadOwner: ServiceID?
+
+    var isPresented: Bool { showingFiles || showingPhotos }
+
+    mutating func openFiles(uploadTo owner: ServiceID? = nil) {
+        guard !isPresented else { return }
+        uploadOwner = owner
+        showingFiles = true
+    }
+
+    mutating func openPhotos() {
+        guard !isPresented else { return }
+        uploadOwner = nil
+        showingPhotos = true
+    }
+}
+
+// Keep presentation on the page even when an import replaces its empty state with progress.
+private struct DriveImportPresenter: ViewModifier {
+    @Binding var picker: DriveMediaPicker
+    let folderID: UUID?
+    let isActive: Bool
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var library: LibraryStore
+    @Environment(\.pauseLocalPlayback) private var pausePlayback
+    @State private var uploadingFiles: UploadSelection?
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var showingDeviceSpace = false
+
+    func body(content: Content) -> some View {
+        content
+            .fileImporter(isPresented: $picker.showingFiles,
+                          allowedContentTypes: picker.uploadOwner == nil ? [.movie] : [.data],
+                          allowsMultipleSelection: true) { selection in
+                switch selection {
+                case .success(let urls):
+                    guard !urls.isEmpty else { return }
+                    if let owner = picker.uploadOwner {
+                        guard api.session?.userId == owner else { return }
+                        uploadingFiles = UploadSelection(files: urls, owner: owner)
+                    } else {
+                        Task { await library.importFiles(urls, into: folderID) }
+                    }
+                case .failure(let failure): showImportError(failure)
+                }
+            }
+            .driveDialog(item: $uploadingFiles) { CloudUploadPanel(selection: $0) }
+            .photosPicker(isPresented: $picker.showingPhotos, selection: $selectedPhoto,
+                          matching: .videos, photoLibrary: .shared())
+            .onChange(of: selectedPhoto) { _, selected in
+                guard let selected else { return }
+                selectedPhoto = nil
+                importPhoto(selected)
+            }
+            .onChange(of: library.importingVideo) { _, importing in
+                if isActive, !importing,
+                   library.fileImport?.failures.contains(where: { $0.message == DeviceSpaceFailure.message }) == true {
+                    showingDeviceSpace = true
+                }
+            }
+            .driveDialog(isPresented: $showingDeviceSpace) { DriveDeviceSpaceNotice() }
+    }
+
+    private func importPhoto(_ selection: PhotosPickerItem) {
+        guard library.beginVideoImport() else { return }
+        let destination = folderID
+        Task {
+            defer { library.finishVideoImport() }
+            do {
+                _ = try await library.importPhoto(selection, folderID: destination)
+                pausePlayback()
+            } catch { showImportError(error) }
+        }
+    }
+
+    private func showImportError(_ failure: Error) {
+        let error = failure as NSError
+        guard !(failure is CancellationError),
+              !(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError),
+              !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) else { return }
+        let message = DeviceSpaceFailure.description(for: failure)
+        if message == DeviceSpaceFailure.message { showingDeviceSpace = true }
+        else { library.error = message }
+    }
+}
+
+private struct DriveImportActions: View {
+    @Binding var picker: DriveMediaPicker
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        Group {
+            Button { picker.openFiles() } label: { LocalizedText("Import from Files") }
+                .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                .accessibilityIdentifier("video.importFiles")
+            Button { picker.openPhotos() } label: { LocalizedText("Import from Photos") }
+                .buttonStyle(DriveEmptyActionStyle())
+                .accessibilityIdentifier("video.importPhotos")
+        }
+        .disabled(library.importingVideo || picker.isPresented)
+    }
+}
+
 private struct HomeHistory: View {
     let play: (PracticeRecording, [PracticeRecording]) -> Void
     let search: () -> Void
+    let browse: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var api: APIClient
@@ -1093,8 +1144,15 @@ private struct HomeHistory: View {
             }
             if !remote.isEmpty { DriveRemoteVideoRows(clips: remote, viewingHistory: true) }
             if local.isEmpty && remote.isEmpty && shared.isEmpty && cloud.isEmpty {
-                DriveEmptyHint(artwork: "DriveHistoryArtwork", message: "Videos you watch will appear here.")
-                    .padding(.vertical, 6)
+                Button(action: browse) {
+                    DriveEmptyHint(artwork: "DriveHistoryArtwork", title: "Browse files",
+                                   message: "Videos you watch will appear here.")
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .foregroundStyle(DriveStyle.link)
+                .multilineTextAlignment(.leading)
             }
         }
         .task(id: [owner?.value, space.owner?.value, String(api.cloudDriveRevision), String(retry)]) {
@@ -1542,9 +1600,14 @@ enum DriveActivityFilter: String, CaseIterable {
 struct DriveActivityView: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.locale) private var locale
+    @Environment(\.pauseLocalPlayback) private var pausePlayback
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var picker = DriveMediaPicker()
+    @State private var choosingExportVideo = false
     @Binding var filter: DriveActivityFilter
     let play: (PracticeRecording, [PracticeRecording]) -> Void
     let browse: () -> Void
+    let search: () -> Void
     let back: () -> Void
 
     var body: some View {
@@ -1579,7 +1642,7 @@ struct DriveActivityView: View {
                             if !failures.isEmpty {
                                 VStack(alignment: .leading, spacing: 8) {
                                     importFailures(failures)
-                                    ActionButton(title: "Browse files", primary: false, action: browse)
+                                    retryImportButton
                                 }
                                 .padding(12)
                                 .driveGlassCard()
@@ -1599,7 +1662,12 @@ struct DriveActivityView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
-        }.driveScreenBackground()
+        }
+        .driveScreenBackground()
+        .modifier(DriveImportPresenter(picker: $picker, folderID: nil, isActive: !choosingExportVideo))
+        .fullScreenCover(isPresented: $choosingExportVideo) {
+            EditorSheet(exportOnly: true)
+        }
     }
 
     @ViewBuilder private func emptyTransfers(in size: CGSize) -> some View {
@@ -1613,12 +1681,40 @@ struct DriveActivityView: View {
             DriveWorkspaceEmpty(artwork: filter.emptyArtwork,
                                 artworkWidth: min(size.width * 0.46, size.height * 0.38, 184),
                                 title: filter.emptyTitle, message: filter.emptyMessage) {
-                if filter == .all || filter == .imports || filter == .exports {
+                switch filter {
+                case .all:
+                    Button { filter = .imports } label: { LocalizedText("Import videos") }
+                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
                     Button(action: browse) { LocalizedText("Browse files") }
                         .buttonStyle(DriveEmptyActionStyle())
+                case .imports:
+                    DriveImportActions(picker: $picker)
+                case .exports:
+                    Button {
+                        guard !choosingExportVideo, !library.importingVideo else { return }
+                        pausePlayback()
+                        choosingExportVideo = true
+                    } label: { LocalizedText("Choose a video") }
+                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                    .disabled(choosingExportVideo || library.importingVideo)
+                case .downloads:
+                    Button(action: search) { LocalizedText("Search videos") }
+                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                case .failed:
+                    EmptyView()
                 }
             }
         }
+    }
+
+    private var retryImportButton: some View {
+        Button {
+            guard !library.importingVideo else { return }
+            filter = .imports
+            picker.openFiles()
+        } label: { LocalizedText("Import from Files") }
+        .buttonStyle(DriveEmptyActionStyle())
+        .disabled(library.importingVideo || picker.isPresented)
     }
 
     private var activityHeader: some View {
@@ -1632,9 +1728,10 @@ struct DriveActivityView: View {
                     .frame(maxWidth: .infinity)
                 Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(DriveActivityFilter.allCases, id: \.self) { choice in
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(DriveActivityFilter.allCases, id: \.self) { choice in
                         let selected = filter == choice
                         Button { filter = choice } label: {
                             LocalizedText(choice.rawValue)
@@ -1649,10 +1746,18 @@ struct DriveActivityView: View {
                         }
                         .buttonStyle(PressStyle())
                         .accessibilityAddTraits(selected ? .isSelected : [])
+                        .id(choice)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .onAppear { scroll.scrollTo(filter) }
+                .onChange(of: filter) { _, selected in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        scroll.scrollTo(selected)
                     }
                 }
             }
-            .scrollIndicators(.hidden)
         }
     }
 
@@ -1678,6 +1783,7 @@ struct DriveActivityView: View {
                     LocalizedText("%@ failed", failureCount.formatted(.number.locale(locale)))
                         .font(.glam(.footnote, weight: .semibold)).foregroundStyle(GlamoStyle.danger)
                     importFailures(batch.failures)
+                    if !library.importingVideo { retryImportButton }
                 }
             }
         }

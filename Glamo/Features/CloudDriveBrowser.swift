@@ -312,8 +312,9 @@ struct CloudDriveListing: View {
             DriveWorkspaceEmpty(artwork: "DriveCloudArtwork", artworkWidth: 176,
                                 title: "No files yet", message: "Upload files or save them from a shared link.") {
                 if let emptyAction {
-                    Button(action: emptyAction) { LocalizedText("Add files") }
+                    Button(action: emptyAction) { LocalizedText("Upload to Ecloud") }
                         .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                        .accessibilityIdentifier("drive.upload")
                 }
             }
             .padding(.top, 36)

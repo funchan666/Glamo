@@ -290,7 +290,7 @@ struct GlamoRootView: View {
     }
 
     let incoming: IncomingShareRequest?
-    @State private var focusRequest: UUID?
+    @State private var focusRequest = false
 
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
@@ -416,9 +416,9 @@ struct GlamoRootView: View {
 
     private var tabs: some View {
         TabView(selection: $tab) {
-            DriveBrowser(surface: .search, isSearching: $searching, play: open, pausePlayback: player.pause,
-                         showActivity: { openActivity(.imports) }, isActive: tab == .home && destinations.isEmpty,
-                         focusRequest: focusRequest)
+            DriveBrowser(surface: .search(focusRequest: $focusRequest, browse: openFiles),
+                         isSearching: $searching, play: open, pausePlayback: player.pause,
+                         showActivity: { openActivity(.imports) }, isActive: tab == .home && destinations.isEmpty)
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.home) }.tag(GlamoTab.home)
             DriveBrowser(surface: .files(search: openFileSearch, profile: { tab = .profile }),
@@ -443,7 +443,8 @@ struct GlamoRootView: View {
     private func destinationView(_ destination: Destination) -> some View {
         switch destination {
         case .activity:
-            DriveActivityView(filter: $activityFilter, play: open, browse: openFiles, back: closeDestination)
+            DriveActivityView(filter: $activityFilter, play: open, browse: openFiles,
+                              search: openFileSearch, back: closeDestination)
         case .sharedFiles:
             DriveSharedFilesView(play: open, pausePlayback: player.pause, browse: openFiles, back: closeDestination)
         case .incomingLink(_, let link):
@@ -501,11 +502,13 @@ struct GlamoRootView: View {
     }
 
     private func openFileSearch() {
+        destinations.removeAll()
         tab = .home
-        focusRequest = UUID()
+        focusRequest = true
     }
 
     private func openIncomingLink(_ link: String) {
+        focusRequest = false
         player.pause()
         destinations.append(.incomingLink(UUID(), link))
     }

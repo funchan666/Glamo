@@ -211,7 +211,9 @@ struct EditorWorkspace: View {
                                     .frame(maxWidth: wide ? 440 : .infinity)
                             }
                         } else {
-                            GlamoEmptyState(title: "Choose a video", message: initialTool.detail, art: "DriveImportArtwork") {
+                            let exportHint = commerce.canExportMedia ? "MP4 and M4A export" : "Export is included with Plus."
+                            GlamoEmptyState(title: "Choose a video", message: exportOnly ? exportHint : initialTool.detail,
+                                            art: "DriveImportArtwork") {
                                 VideoImportControls(onImport: choose)
                             }
                             let availableVideos = library.movies.filter { !$0.isAudio }
