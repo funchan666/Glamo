@@ -295,12 +295,15 @@ struct DriveBrowser: View {
                     if folder == nil && showsCloudFiles {
                         if let owner = api.session?.userId {
                             CloudDriveListing(owner: owner, parentID: 0, refresh: cloudRefresh, canUseGrid: canUseGrid,
-                                              emptyAction: canAddFiles ? { picker.openFiles(uploadTo: owner) } : nil)
+                                              emptyAction: canAddFiles ? { picker.openFiles(uploadTo: owner) } : nil,
+                                              browseDevice: { showsCloudFiles = false })
                                 .id(owner)
                                 .driveDialog(isPresented: $creatingCloudFolder) {
                                     CloudDriveEditor(owner: owner, parentID: 0, node: nil)
                                 }
-                        } else { ConnectionPanel(forCloudDrive: true) }
+                        } else {
+                            ConnectionPanel(forCloudDrive: true, browseDevice: { showsCloudFiles = false })
+                        }
                     } else if hasItems {
                         fileListToolbar(canUseGrid: canUseGrid, videos: videos).padding(.top, 4)
                         if prefersGrid && canUseGrid {
@@ -479,7 +482,7 @@ struct DriveBrowser: View {
 
     @ViewBuilder
     private var importStatus: some View {
-        if let batch = library.fileImport, library.importingVideo || !batch.failures.isEmpty {
+        if library.importingVideo || library.fileImport?.failures.isEmpty == false {
             Button {
                 searchFocused = false
                 showActivity()

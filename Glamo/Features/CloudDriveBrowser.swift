@@ -98,6 +98,7 @@ struct CloudDriveListing: View {
     var canUseGrid = false
     var path: [String] = []
     var emptyAction: (() -> Void)? = nil
+    var browseDevice: (() -> Void)? = nil
     @AppStorage("drive.cloudGrid") private var useGrid = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var api: APIClient
@@ -189,7 +190,7 @@ struct CloudDriveListing: View {
                 emptyState
             }
             if history == nil {
-                CloudPageFooter(pages: pages, showsFailureArtwork: showsEmptyState, showsDeviceFiles: parentID == 0) {
+                CloudPageFooter(pages: pages, showsFailureArtwork: showsEmptyState, browseDevice: browseDevice) {
                     Task { await pages.load(api: api, owner: owner, parentID: parentID, keyword: keyword) }
                 }
             }
@@ -441,6 +442,7 @@ struct CloudDriveListing: View {
 
 struct CloudFilesUnavailable: View {
     let showsDeviceFiles: Bool
+    var browseDevice: (() -> Void)? = nil
     let retry: () -> Void
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -451,6 +453,10 @@ struct CloudFilesUnavailable: View {
                             messageWidth: 280) {
             Button(action: retry) { LocalizedText("Try again") }
                 .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+            if let browseDevice {
+                Button(action: browseDevice) { LocalizedText("On this device") }
+                    .buttonStyle(DriveEmptyActionStyle())
+            }
         }
         .padding(.top, verticalSizeClass == .compact ? 4 : 18)
     }
@@ -459,13 +465,13 @@ struct CloudFilesUnavailable: View {
 private struct CloudPageFooter: View {
     @ObservedObject var pages: CloudDirectoryPages
     var showsFailureArtwork = false
-    var showsDeviceFiles = false
+    var browseDevice: (() -> Void)? = nil
     let load: () -> Void
 
     var body: some View {
         if pages.loadFailed {
             if showsFailureArtwork && pages.nodes.isEmpty {
-                CloudFilesUnavailable(showsDeviceFiles: showsDeviceFiles, retry: load)
+                CloudFilesUnavailable(showsDeviceFiles: browseDevice != nil, browseDevice: browseDevice, retry: load)
             } else {
                 LocalizedText("Couldn’t load files")
                     .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)

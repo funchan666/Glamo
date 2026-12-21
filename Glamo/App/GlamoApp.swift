@@ -652,6 +652,7 @@ private struct GlamoTabDock: View {
 // A network recovery surface, not a second login or consent gate.
 struct ConnectionPanel: View {
     var forCloudDrive = false
+    var browseDevice: (() -> Void)? = nil
     @EnvironmentObject private var api: APIClient
     @State private var error: String?
     @State private var connecting = false
@@ -661,7 +662,10 @@ struct ConnectionPanel: View {
         VStack(spacing: 16) {
             if let error {
                 if forCloudDrive {
-                    CloudFilesUnavailable(showsDeviceFiles: true) { attempt += 1 }
+                    CloudFilesUnavailable(showsDeviceFiles: true, browseDevice: browseDevice) {
+                        guard !connecting else { return }
+                        attempt += 1
+                    }
                 } else {
                     MessagePanel(title: "Couldn’t connect to Ecloud", message: error)
                     ActionButton(title: "Try again", busy: connecting) { attempt += 1 }
