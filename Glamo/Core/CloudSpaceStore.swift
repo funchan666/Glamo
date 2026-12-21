@@ -2,11 +2,11 @@ import Combine
 import Foundation
 
 enum CloudSpaceError: LocalizedError {
-    case insufficientSpace, rewardsExhausted, unavailable
+    case insufficientSpace, unavailable
 
     var errorDescription: String? {
         switch self {
-        case .insufficientSpace, .rewardsExhausted: return L10n.text("Not enough cloud space")
+        case .insufficientSpace: return L10n.text("Not enough cloud space")
         case .unavailable: return L10n.text("Cloud space could not be calculated.")
         }
     }

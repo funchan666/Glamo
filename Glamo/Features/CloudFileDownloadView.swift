@@ -294,7 +294,6 @@ struct CloudUploadPanel: View {
     @State private var error: String?
     @State private var restricted = false
     @State private var insufficient = false
-    @State private var exhausted = false
     @State private var uncertain = false
 
     private var finished: Bool { current == selection.files.count }
@@ -336,7 +335,7 @@ struct CloudUploadPanel: View {
         .driveDialog(isPresented: $restricted) {
             PlusInvitation(title: "Upload to Ecloud", message: "This file exceeds the free upload limit.")
         }
-        .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true, noReward: exhausted) }
+        .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true) }
         .onChange(of: api.session?.userId) { _, owner in
             if owner != selection.owner { operation?.cancel(); dismiss() }
         }
@@ -396,8 +395,7 @@ struct CloudUploadPanel: View {
             }
         } catch is CancellationError { }
         catch TransferRestriction.upload { restricted = true }
-        catch CloudSpaceError.insufficientSpace { exhausted = false; insufficient = true }
-        catch CloudSpaceError.rewardsExhausted { exhausted = true; insufficient = true }
+        catch CloudSpaceError.insufficientSpace { insufficient = true }
         catch CloudVideoUploadError.confirmationUncertain {
             uncertain = true
             error = "Ecloud couldn’t confirm this upload."

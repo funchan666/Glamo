@@ -38,7 +38,6 @@ struct SharedCloudSaveButton: View {
     @State private var failure: String?
     @State private var showFailure = false
     @State private var showSpace = false
-    @State private var noReward = false
 
     private var saved: Bool { space.node(forLink: link, owner: ServiceID(owner)) != nil }
 
@@ -54,7 +53,7 @@ struct SharedCloudSaveButton: View {
         .glamoGlass(in: Capsule(), interactive: true, mediaBackdrop: true)
         .disabled(saved || request != nil || space.isSaving || api.session?.userId.value != owner)
         .accessibilityLabel(LocalizedStringKey(saved ? "Saved to Ecloud" : "Save to Ecloud"))
-        .driveDialog(isPresented: $showSpace) { CloudSpaceNotice(insufficient: true, noReward: noReward) }
+        .driveDialog(isPresented: $showSpace) { CloudSpaceNotice(insufficient: true) }
         .fullScreenCover(isPresented: $showFailure) {
             AccountDecisionDialog(title: "Save to Ecloud", message: failure ?? "", confirmTitle: "OK") { showFailure = false }
         }
@@ -76,8 +75,7 @@ struct SharedCloudSaveButton: View {
             catch {
                 guard request == token, api.session?.userId.value == owner else { return }
                 switch error {
-                case CloudSpaceError.insufficientSpace: noReward = false; showSpace = true
-                case CloudSpaceError.rewardsExhausted: noReward = true; showSpace = true
+                case CloudSpaceError.insufficientSpace: showSpace = true
                 default: failure = error.localizedDescription; showFailure = true
                 }
             }
@@ -748,7 +746,6 @@ private struct SharedDriveList: View {
     @State private var notice: String?
     @State private var previewDenied = false
     @State private var insufficient = false
-    @State private var noReward = false
     @State private var dailySpace = false
     @State private var savedOffer = false
     @State private var waitingSelection: [DriveCollection]?
@@ -793,7 +790,7 @@ private struct SharedDriveList: View {
                 byteCount = plan.bytes
             } catch { /* The save action retries preflight and reports detailed errors. */ }
         }
-        .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true, noReward: noReward) }
+        .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true) }
         .driveDialog(isPresented: $dailySpace, onDismiss: {
             if let files = waitingSelection {
                 waitingSelection = nil
@@ -1052,8 +1049,7 @@ private struct SharedDriveList: View {
 
     private func handle(_ error: Error) {
         switch error {
-        case CloudSpaceError.insufficientSpace: noReward = false; insufficient = true
-        case CloudSpaceError.rewardsExhausted: noReward = true; insufficient = true
+        case CloudSpaceError.insufficientSpace: insufficient = true
         default: notice = error.localizedDescription
         }
     }

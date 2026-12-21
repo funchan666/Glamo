@@ -8,7 +8,6 @@ private struct CloudResponseStatus: Decodable {
     let code: Int
     let msg: String?
     let reason: String?
-    let rewardAvailable: Bool?
 }
 
 private enum CloudRequestScope {
@@ -651,13 +650,6 @@ final class APIClient: ObservableObject {
         if scope != nil {
             if status?.reason == "SHARE_LIMIT" { throw TransferRestriction.sharing }
             if status?.reason == "UPLOAD_LIMIT" { throw TransferRestriction.upload }
-            if response.statusCode == 507 || status?.code == 507 || status?.reason == "INSUFFICIENT_SPACE"
-                || status?.reason == "INSUFFICIENT_SPACE_NO_REWARD" {
-                if status?.rewardAvailable == false || status?.reason == "INSUFFICIENT_SPACE_NO_REWARD" {
-                    throw CloudSpaceError.rewardsExhausted
-                }
-                throw CloudSpaceError.insufficientSpace
-            }
         }
         if case .drive = scope {
             if let status, status.code != 0 { throw CloudDriveServiceError(code: status.code, message: status.msg) }

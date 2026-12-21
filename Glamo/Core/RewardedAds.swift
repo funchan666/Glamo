@@ -260,8 +260,9 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         }
     }
 
-    func hasStorageRewardPlacement(commerce: CommerceStore) -> Bool {
-        GoogleAdPlacement.resolve(for: 5, packagedAppID: packagedAppID, release: commerce.release) != nil
+    func canOfferStorageReward(commerce: CommerceStore) -> Bool {
+        commerce.hasVerifiedRightsForCurrentAccount && !commerce.premium && canRequestAds && !isPreparingAppOpen
+            && GoogleAdPlacement.resolve(for: 5, packagedAppID: packagedAppID, release: commerce.release) != nil
     }
 
     func guideDue(commerce: CommerceStore) -> Bool {

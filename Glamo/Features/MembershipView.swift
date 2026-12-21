@@ -638,7 +638,6 @@ private struct CloudSpaceBalance: View {
 
 struct CloudSpaceNotice: View {
     let insufficient: Bool
-    var noReward = false
     var beforeSave = false
     var cancelSave: (() -> Void)? = nil
     @EnvironmentObject private var capacity: CloudSpaceStore
@@ -654,8 +653,7 @@ struct CloudSpaceNotice: View {
     @State private var paywall = false
 
     private var offersReward: Bool {
-        !noReward && capacity.canClaimReward && commerce.hasVerifiedRightsForCurrentAccount
-            && ads.hasStorageRewardPlacement(commerce: commerce)
+        capacity.canClaimReward && ads.canOfferStorageReward(commerce: commerce)
     }
 
     var body: some View {
@@ -685,11 +683,11 @@ struct CloudSpaceNotice: View {
                         .buttonStyle(DriveDialogButtonStyle()).disabled(working)
                 }
                 if let error { ErrorNote(message: error) }
-                if !commerce.hasVerifiedMembership {
+                if commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership {
                     LocalizedText("Temporary space resets at 04:00 UTC.")
                         .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
-                    if insufficient && !offersReward && commerce.hasVerifiedRightsForCurrentAccount {
-                        LocalizedText(noReward || capacity.rewardsExhausted
+                    if insufficient && !offersReward {
+                        LocalizedText(capacity.rewardsExhausted
                                       ? "No more space rewards today." : "A storage reward is unavailable right now.")
                             .font(.glam(.footnote))
                     }
