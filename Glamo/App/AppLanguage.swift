@@ -148,17 +148,7 @@ struct LanguagePicker: View {
         return Button { languageCode = code } label: {
             Group {
                 if selected {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
-                            name.fixedSize()
-                            Spacer(minLength: 0)
-                            selection.fixedSize()
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            name
-                            selection
-                        }
-                    }
+                    DriveSettingLabel(label: name, value: selection)
                 } else {
                     name
                 }

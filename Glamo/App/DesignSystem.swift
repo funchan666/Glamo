@@ -43,7 +43,6 @@ extension EnvironmentValues {
         get { self[DriveBottomOverlayInsetKey.self] }
         set { self[DriveBottomOverlayInsetKey.self] = newValue }
     }
-
 }
 
 /// A real native presentation owns dismissal and child system sheets. Only its
@@ -113,6 +112,28 @@ struct DriveFloatingDialog<Content: View>: View {
         }
         .presentationBackground(.clear)
         .accessibilityAddTraits(.isModal)
+    }
+}
+
+struct DriveSettingLabel<Label: View, Value: View>: View {
+    let label: Label
+    let value: Value
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                label.fixedSize()
+                Spacer(minLength: 0)
+                value.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                value
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

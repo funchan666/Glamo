@@ -1108,14 +1108,12 @@ struct DriveVideoGlass<Surface: InsettableShape>: ViewModifier {
 
 struct DriveSpeedButton: View {
     @ObservedObject var playback: PlaybackController
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     @AccessibilityFocusState private var speedFocused: Bool
     @State private var showingRates = false
     let compact: Bool
     var showingVideoRates: Binding<Bool>?
     private var overVideo: Bool { showingVideoRates != nil }
-    private var usesSingleColumn: Bool { typeSize >= .xxLarge }
 
     init(playback: PlaybackController, compact: Bool, showingVideoRates: Binding<Bool>? = nil) {
         _playback = ObservedObject(wrappedValue: playback)
@@ -1153,8 +1151,7 @@ struct DriveSpeedButton: View {
                 button.buttonStyle(DriveVideoButtonStyle())
             } else {
                 button.buttonStyle(PressStyle())
-                    .driveDialog(isPresented: $showingRates) { speedPicker }
-
+                    .driveDialog(isPresented: $showingRates, title: "Playback speed") { speedPicker }
             }
         }
         .accessibilityLabel("Playback speed")
@@ -1174,35 +1171,13 @@ struct DriveSpeedButton: View {
     }
 
     private var speedPicker: some View {
-        ViewThatFits(in: .vertical) {
-            speedPickerContent
-            ScrollView { speedPickerContent }
-                .scrollBounceBehavior(.basedOnSize)
-        }
-        .padding(14)
-        .frame(idealWidth: usesSingleColumn ? 312 : 270, maxWidth: 320)
-        .foregroundStyle(GlamoStyle.ink)
-    }
-
-    private var speedPickerContent: some View {
-        let columns = [GridItem(usesSingleColumn ? .flexible() : .adaptive(minimum: 104), spacing: 8)]
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 5) {
-                    LocalizedText("Playback speed")
-                        .font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: driveRateText(playback.speed, locale: locale))
-                        .font(.glam(.title2, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(GlamoStyle.accent)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                IconButton(symbol: .close, label: "Close", tint: GlamoStyle.secondary) { showingRates = false }
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: driveRateText(playback.speed, locale: locale))
+                .font(.glam(.title2, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(DriveStyle.link)
+                .environment(\.layoutDirection, .leftToRight)
             Divider().overlay(GlamoStyle.line).allowsHitTesting(false)
-            DriveSpeedChoices(playback: playback, columns: columns) { showingRates = false }
+            DriveSpeedChoices(playback: playback) { showingRates = false }
         }
     }
 }
@@ -1217,7 +1192,7 @@ struct DriveVideoSpeedOverlay: View {
         ScrollViewReader { scroll in
             DriveVideoBottomOverlay(title: "Playback speed", landscape: landscape,
                                     bottomClearance: bottomClearance, close: close) {
-                DriveSpeedChoices(playback: playback, columns: [GridItem(.flexible())], overVideo: true, close: close)
+                DriveSpeedChoices(playback: playback, overVideo: true, close: close)
                     .onAppear { scroll.scrollTo(playback.speed, anchor: .center) }
             }
         }
@@ -1294,12 +1269,13 @@ struct DriveVideoBottomOverlay<Content: View>: View {
 private struct DriveSpeedChoices: View {
     @ObservedObject var playback: PlaybackController
     @Environment(\.locale) private var locale
-    let columns: [GridItem]
+    @Environment(\.dynamicTypeSize) private var typeSize
     var overVideo = false
     let close: () -> Void
     private let rates = PlaybackPreferences.rates
 
     var body: some View {
+        let columns = [GridItem(overVideo || typeSize >= .xxLarge ? .flexible() : .adaptive(minimum: 104), spacing: 8)]
         LazyVGrid(columns: columns, spacing: overVideo ? 2 : 8) {
             ForEach(rates, id: \.self) { speed in
                 let selected = speed == playback.speed
@@ -1449,15 +1425,8 @@ struct DriveVideoWindow: View {
             .padding(4)
             .glamoGlass(in: RoundedRectangle(cornerRadius: 27), tint: .white, mediaBackdrop: true)
             .frame(maxWidth: 440)
-            .driveDialog(isPresented: $showingRates) {
-                VStack(spacing: 10) {
-                    SheetHeading(title: "Playback speed", inset: false) { showingRates = false }
-                    DriveSpeedChoices(playback: playback, columns: [GridItem(.adaptive(minimum: 82), spacing: 8)]) {
-                        showingRates = false
-                    }
-                }
-                .padding(14)
-                .foregroundStyle(GlamoStyle.ink)
+            .driveDialog(isPresented: $showingRates, title: "Playback speed") {
+                DriveSpeedChoices(playback: playback) { showingRates = false }
             }
             .fullScreenCover(isPresented: $showingQueue) { queuePicker }
     }

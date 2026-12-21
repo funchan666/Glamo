@@ -1422,17 +1422,7 @@ struct PlaybackSettingsSheet: View {
                 let name = LocalizedText(title).font(.glam(.headline))
                 let state = LocalizedText(value.wrappedValue ? "On" : "Off").font(.glam(.subheadline, weight: .semibold))
                     .foregroundStyle(value.wrappedValue ? DriveStyle.link : DriveStyle.secondary)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        name.fixedSize()
-                        Spacer(minLength: 0)
-                        state.fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        name
-                        state
-                    }
-                }
+                DriveSettingLabel(label: name, value: state)
                 LocalizedText(detail).font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
             }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .padding(16).frame(maxWidth: .infinity, minHeight: 60).contentShape(Rectangle())

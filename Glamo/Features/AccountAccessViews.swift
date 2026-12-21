@@ -576,18 +576,7 @@ private struct AccountMenuRow: View {
             if let detail {
                 let value = LocalizedText(detail).driveFont(14, relativeTo: .footnote)
                     .foregroundStyle(DriveStyle.secondary).fixedSize(horizontal: false, vertical: true)
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        rowTitle.fixedSize(horizontal: true, vertical: false)
-                        Spacer(minLength: 0)
-                        value.fixedSize(horizontal: true, vertical: false)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        rowTitle
-                        value
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                DriveSettingLabel(label: rowTitle, value: value)
             } else {
                 rowTitle.frame(maxWidth: .infinity, alignment: .leading)
             }
