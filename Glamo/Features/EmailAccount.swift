@@ -10,6 +10,10 @@ final class EmailAccount: ObservableObject {
 
     private let firstLaunch = !UserDefaults.standard.bool(forKey: "Ecloud.introComplete")
     private var loadID = UUID()
+    private var confirmedAddress: String?
+    private var confirmedAt: Date?
+    private(set) var currentAddress: String?
+    @Published private(set) var nextCodeAt = Date.distantPast
     private var invitedOwners = Set<String>()
     @Published private(set) var owner: ServiceID?
     @Published private(set) var status: Status = .unavailable
@@ -19,6 +23,10 @@ final class EmailAccount: ObservableObject {
         guard self.owner != owner else { return }
         loadID = UUID()
         self.owner = owner
+        confirmedAddress = nil
+        currentAddress = nil
+        confirmedAt = nil
+        nextCodeAt = .distantPast
         saving = false
         status = owner == nil ? .unavailable : .checking
     }
@@ -36,7 +44,12 @@ final class EmailAccount: ObservableObject {
             if status == .checking { status = .unavailable }
             return
         }
-        if let email = profile.email?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank {
+        let latest = profile.email?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank
+        if let confirmedAddress, let confirmedAt, Date().timeIntervalSince(confirmedAt) < 120,
+           latest?.lowercased() != confirmedAddress.lowercased() { return }
+        self.confirmedAddress = nil
+        currentAddress = latest
+        if let email = latest {
             status = .linked(Self.mask(email))
         } else {
             status = .unlinked
@@ -74,7 +87,14 @@ final class EmailAccount: ObservableObject {
             try await api.sendEmailCode(to: address, owner: owner)
         }
         guard loadID == id, api.session?.userId == owner else { throw CancellationError() }
-        if code != nil { status = .linked(Self.mask(address)) }
+        if code != nil {
+            confirmedAddress = address
+            confirmedAt = Date()
+            currentAddress = address
+            status = .linked(Self.mask(address))
+        } else {
+            nextCodeAt = Date().addingTimeInterval(60)
+        }
     }
 }
 
@@ -122,6 +142,7 @@ struct EmailAccountSheet: View {
                 dismiss()
             }.disabled(submitting)
             if let result {
+                Glyph(symbol: .check, size: 34, tint: .green).frame(maxWidth: .infinity)
                 LocalizedText(result)
                     .font(.glam(.headline))
                     .fixedSize(horizontal: false, vertical: true)
@@ -227,7 +248,7 @@ struct EmailAccountSheet: View {
                 .textContentType(.oneTimeCode).keyboardType(.numberPad)
                 .focused($focus, equals: .code).glamoField().privacySensitive()
                 .disabled(submitting)
-                .onChange(of: code) { _, _ in error = nil }
+                .onChange(of: code) { _, value in code = String(value.filter(\.isNumber).prefix(6)); error = nil }
                 .accessibilityIdentifier("email.code")
             LocalizedText("If this email is linked to another account, it will be moved here. Files and subscriptions stay with their accounts.")
                 .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
@@ -236,7 +257,7 @@ struct EmailAccountSheet: View {
             Button { submit(binding: true) } label: {
                 LocalizedText(submitting ? "Loading…" : (linked == nil ? "Link email" : "Change email"))
             }
-            .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || code.isEmpty)
+            .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || !(4...6).contains(code.count))
             .accessibilityIdentifier("email.bind")
             DriveDialogActions {
                 Button {
@@ -246,7 +267,7 @@ struct EmailAccountSheet: View {
                     error = nil
                     focus = .address
                 } label: { LocalizedText("Edit email") }
-                Button { submit(binding: false) } label: { LocalizedText("Resend code") }
+                sendButton("Resend code")
             }
             .buttonStyle(CompactActionStyle(embedded: true)).disabled(blocked)
         } else {
@@ -259,9 +280,19 @@ struct EmailAccountSheet: View {
                 .onChange(of: address) { _, _ in error = nil }
                 .accessibilityIdentifier("email.address")
             if let error { ErrorNote(message: error).privacySensitive() }
-            Button { submit(binding: false) } label: { LocalizedText(submitting ? "Loading…" : "Send code") }
+            sendButton("Send code")
                 .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || normalizedAddress.isEmpty)
                 .accessibilityIdentifier("email.sendCode")
+        }
+    }
+
+    private func sendButton(_ key: String) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { time in
+            let wait = max(0, Int(ceil(account.nextCodeAt.timeIntervalSince(time.date))))
+            Button { submit(binding: false) } label: {
+                if wait > 0 { Text(verbatim: "\(L10n.text(key)) · \(wait)s").monospacedDigit() }
+                else { LocalizedText(submitting ? "Loading…" : key) }
+            }.disabled(wait > 0)
         }
     }
 
@@ -276,7 +307,12 @@ struct EmailAccountSheet: View {
 
     private func submit(binding: Bool) {
         guard ready, !blocked, let owner = api.session?.userId else { return }
+        guard binding || Date() >= account.nextCodeAt else { return }
         let email = sentTo ?? normalizedAddress
+        if account.currentAddress?.lowercased() == email.lowercased() {
+            error = "Enter a different email address."
+            return
+        }
         let parts = email.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2, !parts.contains(where: { $0.isEmpty }),
               !email.contains(where: \.isWhitespace) else {
@@ -325,7 +361,7 @@ struct EmailAccountSheet: View {
                 if let service = error as? CloudDriveServiceError, service.code == 423 {
                     self.error = "This email is being updated. Please try again shortly."
                 } else {
-                    self.error = error.localizedDescription
+                    self.error = UserFacingErrorMapper.message(error)
                 }
             }
         }

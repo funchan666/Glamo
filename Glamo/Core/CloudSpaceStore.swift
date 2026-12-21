@@ -96,7 +96,7 @@ final class CloudSpaceStore: ObservableObject {
         Int(floor((now.timeIntervalSince1970 - 4 * 3600) / 86_400))
     }
 
-    private static func reset(after now: Date) -> Date {
+    static func reset(after now: Date) -> Date {
         Date(timeIntervalSince1970: TimeInterval(period(now) + 1) * 86_400 + 4 * 3600)
     }
 

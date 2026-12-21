@@ -295,7 +295,10 @@ struct AccountSettingsSection: View {
     @State private var agreementsPresented = false
     @State private var cacheBytes: Int64 = 0
     @State private var clearingCache = false
-    @State private var cacheMessage: String?
+    @Binding var cacheMessage: String?
+    @AppStorage(AppLanguage.preferenceKey) private var languageCode = AppLanguage.systemSelection
+    @State private var languagePicker = false
+    @State private var playbackSettings = false
     @State private var cacheError: String?
     @State private var cacheRequestID = UUID()
     @EnvironmentObject private var library: LibraryStore
@@ -321,35 +324,39 @@ struct AccountSettingsSection: View {
                 rowDivider
                 Button { Task { await clearCache() } } label: {
                     AccountMenuRow(title: clearingCache ? "Clearing cache…" : "Clear cache",
-                                   detail: cacheBytes.formatted(.byteCount(style: .file).locale(locale)), symbol: .folder)
+                                   detail: driveBytes(cacheBytes), symbol: .clean)
                 }
                 .disabled(clearingCache || unavailable || library.importingVideo)
                 .accessibilityIdentifier("account.clearCache")
                 rowDivider
+                Button { languagePicker = true } label: {
+                    AccountMenuRow(title: "App language", detail: AppLanguage(rawValue: languageCode)?.nativeName ?? "Follow system",
+                                   symbol: .globe)
+                }.accessibilityIdentifier("account.language")
+                Divider().overlay(DriveStyle.separator).padding(.leading, 60).padding(.trailing, 16)
+                Button { playbackSettings = true } label: {
+                    AccountMenuRow(title: "Playback settings", symbol: .speed)
+                }
+                rowDivider
                 Button { helpPresented = true } label: {
-                    AccountMenuRow(title: "Help & feedback", symbol: .driveList,
+                    AccountMenuRow(title: "Help & feedback", symbol: .help,
                                    tint: Color(red: 0.17, green: 0.78, blue: 0.34))
                 }.accessibilityIdentifier("account.help")
                 rowDivider
                 Button { agreementsPresented = true } label: {
-                    AccountMenuRow(title: "User Agreement", symbol: .driveList,
+                    AccountMenuRow(title: "User Agreement", symbol: .legal,
                                    tint: Color(red: 0.96, green: 0.31, blue: 0.33))
                 }
                 .disabled(!hasAgreements)
                 .accessibilityIdentifier("account.agreements")
             }
             .padding(.vertical, 4)
-            .driveGlassCard()
-
-            if let cacheMessage {
-                LocalizedText(cacheMessage).driveFont(13, relativeTo: .footnote)
-                    .foregroundStyle(GlamoStyle.accent).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
-            }
             if let cacheError { ErrorNote(message: cacheError) }
         }
         .buttonStyle(PressStyle())
         .task { await refreshCache() }
+        .driveDialog(isPresented: $languagePicker, title: "Choose your language") { LanguagePicker() }
+        .driveDialog(isPresented: $playbackSettings, maxWidth: 420, title: "Playback settings") { PlaybackSettingsSheet() }
         .driveDialog(isPresented: $helpPresented, maxWidth: 460, title: "Help & feedback") { AccountHelpView() }
         .driveDialog(isPresented: $agreementsPresented, maxWidth: 460, title: "User Agreement") { AccountAgreementView() }
     }
@@ -399,7 +406,6 @@ private struct AccountAgreementView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 0) { policyRows }
-                .driveGlassCard()
                 .disabled(unavailable)
             if let error = ads.error { ErrorNote(message: error) }
         }
@@ -411,14 +417,14 @@ private struct AccountAgreementView: View {
     @ViewBuilder private var policyRows: some View {
         if let url = api.configuration.privacyURL {
             Button { document = PolicyDocument(title: "Privacy Policy", url: url) } label: {
-                AccountMenuRow(title: "Privacy Policy", symbol: .driveList,
+                AccountMenuRow(title: "Privacy Policy", symbol: .lock,
                                tint: Color(red: 0.18, green: 0.67, blue: 0.40))
             }
         }
         if let url = api.configuration.termsURL {
             if api.configuration.privacyURL != nil { rowDivider }
             Button { document = PolicyDocument(title: "Terms of Use", url: url) } label: {
-                AccountMenuRow(title: "Terms of Use", symbol: .driveList,
+                AccountMenuRow(title: "Terms of Use", symbol: .document,
                                tint: Color(red: 0.90, green: 0.24, blue: 0.29))
             }
         }
@@ -484,15 +490,12 @@ private struct AccountHelpView: View {
     @EnvironmentObject private var api: APIClient
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var layoutDirection
-    @State private var expanded: String? = "Import videos"
+    @State private var expanded: String? = "Add files"
     @State private var websiteError: String?
-    @AppStorage(AppLanguage.preferenceKey) private var languageCode = AppLanguage.systemSelection
-    @State private var languagePicker = false
-    @State private var playbackSettings = false
     private let topics: [(String, String)] = [
-        ("Import videos", "In Files, tap Add files and choose Files or Photos. Videos are copied into the folder you have open."),
+        ("Add files", "In Files, choose Cloud drive to upload files or On this device to import videos. Tap + and select Files or Photos."),
         ("Clear cache", "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept."),
-        ("Ecloud Plus", "Plus removes ads and lets you preview supported shared files before saving them.")
+        ("Ecloud Plus", "Ecloud Plus includes up to 10 TB, ad-free playback, previews and MP4 or M4A export.")
     ]
 
     var body: some View {
@@ -519,24 +522,8 @@ private struct AccountHelpView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glamoGlass(in: RoundedRectangle(cornerRadius: 16), tint: .white)
+                .overlay(alignment: .bottom) { Divider() }
             }
-            LocalizedText("Settings").driveFont(17, relativeTo: .headline, weight: .semibold)
-                .padding(.top, 10).accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                AccountEmailEntry()
-                Divider().overlay(DriveStyle.separator).padding(.leading, 60).padding(.trailing, 16)
-                Button { languagePicker = true } label: {
-                    AccountMenuRow(title: "App language", detail: AppLanguage(rawValue: languageCode)?.nativeName ?? "Follow system",
-                                   symbol: .driveSettings)
-                }.accessibilityIdentifier("account.language")
-                Divider().overlay(DriveStyle.separator).padding(.leading, 60).padding(.trailing, 16)
-                Button { playbackSettings = true } label: {
-                    AccountMenuRow(title: "Playback settings", symbol: .play)
-                }
-            }
-            .buttonStyle(PressStyle())
-            .driveGlassCard()
             if let website = api.configuration.websiteURL {
                 LocalizedText("Need more help?").driveFont(17, relativeTo: .headline, weight: .semibold)
                     .padding(.top, 10).accessibilityAddTraits(.isHeader)
@@ -550,14 +537,14 @@ private struct AccountHelpView: View {
             if let websiteError { ErrorNote(message: websiteError) }
         }
         .foregroundStyle(DriveStyle.ink)
-        .driveDialog(isPresented: $languagePicker, title: "Choose your language") { LanguagePicker() }
-        .driveDialog(isPresented: $playbackSettings, maxWidth: 420, title: "Playback settings") { PlaybackSettingsSheet() }
+
     }
 }
 
 private struct AccountEmailEntry: View {
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var account: EmailAccount
+    @EnvironmentObject private var commerce: CommerceStore
     @State private var presented = false
 
     private var maskedEmail: String? {
@@ -568,7 +555,7 @@ private struct AccountEmailEntry: View {
 
     var body: some View {
         Button { presented = true } label: {
-            AccountMenuRow(title: "Account email", detail: maskedEmail, symbol: .link, tint: DriveStyle.link)
+            AccountMenuRow(title: "Account email", detail: maskedEmail ?? (account.status == .unlinked && commerce.canOfferEmailBonus ? "1 free day of Plus" : nil), symbol: .mail, tint: DriveStyle.link)
                 .privacySensitive(maskedEmail != nil)
         }
         .accessibilityIdentifier("account.email")
@@ -586,10 +573,7 @@ private struct AccountMenuRow: View {
             .foregroundStyle(DriveStyle.ink)
             .fixedSize(horizontal: false, vertical: true)
         return HStack(spacing: 14) {
-            Glyph(symbol: symbol, size: 18, tint: .white)
-                .frame(width: 32, height: 32)
-                .background(tint, in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
+            Glyph(symbol: symbol, size: 24, tint: DriveStyle.link).frame(width: 30, height: 32)
             if let detail {
                 let value = LocalizedText(detail).driveFont(14, relativeTo: .footnote)
                     .foregroundStyle(DriveStyle.secondary).fixedSize(horizontal: false, vertical: true)
@@ -602,7 +586,7 @@ private struct AccountMenuRow: View {
                 .frame(width: 20, height: 24)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
-            .padding(.leading, 18).padding(.trailing, 16).padding(.vertical, 8)
+            .padding(.horizontal, 2).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .contentShape(.interaction, Rectangle())
     }
