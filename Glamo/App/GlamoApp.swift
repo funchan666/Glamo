@@ -4,7 +4,7 @@ import OSLog
 
 @main
 struct GlamoApp: App {
-    @UIApplicationDelegateAdaptor(VifolApplicationDelegate.self) private var applicationDelegate
+    @UIApplicationDelegateAdaptor(EcloudApplicationDelegate.self) private var applicationDelegate
     @AppStorage(AppLanguage.preferenceKey) private var languageCode = AppLanguage.systemSelection
     @Environment(\.scenePhase) private var appPhase
     @State private var systemLanguage = AppLanguage.systemLanguage()
@@ -158,7 +158,7 @@ struct GlamoStartupHost: View {
         }
         .onReceive(ads.$startupFinished) { complete in
             if complete, !finished {
-                Logger(subsystem: "com.glamo.video", category: "Startup")
+                Logger(subsystem: GlamoConfiguration.appNamespace, category: "Startup")
                     .info("Home became interactive after \(startupBegan.duration(to: .now).description, privacy: .public)")
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { finished = true }
             }

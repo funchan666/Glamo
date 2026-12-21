@@ -73,8 +73,7 @@ final class QuotaStore: ObservableObject {
             if let data = try SecureStorage.read(key) {
                 var saved = try JSONDecoder().decode(DailyUsage.self, from: data)
                 if saved.schemaVersion != 3 {
-                    // Match the reference's local 05:00 reset without granting
-                    // a second allowance to an existing installation.
+                    // Preserve today's allowance when switching to the local 05:00 reset.
                     if Date().timeIntervalSince(saved.day) >= 86_400 { saved = freshDay() }
                     saved.day = boundary()
                     saved.schemaVersion = 3

@@ -24,14 +24,15 @@ private enum CloudRequestScope {
 struct GlamoConfiguration {
     let apiBaseURL: URL?
     var uploadBaseURL: URL? = nil
-    let bundleID: String // Installed identity: signing and background transfers.
-    let servicePackageName: String // Backend registration, independent of this test build.
+    let bundleID: String
+    let servicePackageName: String
     let version: String
     let privacyURL: URL?
     let termsURL: URL?
     let websiteURL: URL?
     // getV2 `name`: the registered application name, case preserved.
     static let applicationName = "Ecloud"
+    static let appNamespace = Bundle.main.bundleIdentifier ?? applicationName
     static var current: Self {
         let bundle = Bundle.main
         let host = (bundle.object(forInfoDictionaryKey: "GlamoAPIHost") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -117,7 +118,7 @@ enum InstallationIdentity {
 
 @MainActor
 final class APIClient: ObservableObject {
-    private let diagnostics = Logger(subsystem: "com.glamo.video", category: "API")
+    private let diagnostics = Logger(subsystem: GlamoConfiguration.appNamespace, category: "API")
     @Published private(set) var session: VisitorSession?
     @Published private(set) var cloudDriveRevision: UInt = 0
     let configuration: GlamoConfiguration

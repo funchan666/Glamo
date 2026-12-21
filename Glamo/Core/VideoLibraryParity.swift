@@ -40,22 +40,46 @@ struct RemotePlaybackRecord: Codable, Identifiable, Hashable {
 final class PlaybackPreferences: ObservableObject {
     static let shared = PlaybackPreferences()
     static let rates: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+    private enum Setting: String, CaseIterable {
+        case defaultSpeed, resume, loop
+        var suffix: String { ".playback." + rawValue }
+        var key: String { "Ecloud" + suffix }
+    }
+
     private let defaults = UserDefaults.standard
     @Published var speed: Float {
-        didSet { defaults.set(speed, forKey: "vifol.playback.defaultSpeed") }
+        didSet { defaults.set(speed, forKey: Setting.defaultSpeed.key) }
     }
     @Published var resume: Bool {
-        didSet { defaults.set(resume, forKey: "vifol.playback.resume") }
+        didSet { defaults.set(resume, forKey: Setting.resume.key) }
     }
     @Published var loop: Bool {
-        didSet { defaults.set(loop, forKey: "vifol.playback.loop") }
+        didSet { defaults.set(loop, forKey: Setting.loop.key) }
     }
     private init() {
         let settings = UserDefaults.standard
-        let rate = settings.float(forKey: "vifol.playback.defaultSpeed")
+        Self.importPlaybackSettings(into: settings)
+        let rate = settings.float(forKey: Setting.defaultSpeed.key)
         speed = Self.rates.contains(rate) ? rate : 1
-        resume = settings.object(forKey: "vifol.playback.resume") as? Bool ?? true
-        loop = settings.bool(forKey: "vifol.playback.loop")
+        resume = settings.object(forKey: Setting.resume.key) as? Bool ?? true
+        loop = settings.bool(forKey: Setting.loop.key)
+    }
+
+    // Preserve earlier playback preferences from this app's own defaults domain.
+    private static func importPlaybackSettings(into settings: UserDefaults) {
+        guard let id = Bundle.main.bundleIdentifier, let stored = settings.persistentDomain(forName: id) else { return }
+        for setting in Setting.allCases where stored[setting.key] == nil {
+            let matches = stored.keys.filter { $0.hasSuffix(setting.suffix) && $0.split(separator: ".").count == 3 }
+            guard matches.count == 1, let key = matches.first else { continue }
+            switch setting {
+            case .defaultSpeed:
+                if let value = stored[key] as? NSNumber, rates.contains(value.floatValue) {
+                    settings.set(value.floatValue, forKey: setting.key)
+                }
+            case .resume, .loop:
+                if let value = stored[key] as? Bool { settings.set(value, forKey: setting.key) }
+            }
+        }
     }
 }
 
@@ -184,8 +208,7 @@ extension LibraryStore {
 
     func clearPlaybackHistory() throws {
         try updateLibrary { next in
-            // History visibility and resume positions are independent, as in
-            // the reference. Clearing history never resets saved positions.
+            // Clearing history preserves resume positions.
             next.playbackHistoryClearedAt = Date()
         }
     }

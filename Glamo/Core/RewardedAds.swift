@@ -31,12 +31,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var preparedAppOpenDate: Date?
     private var preparedUnitID: String?
     private var presentedPlacement: GoogleAdPlacement?
-    private let appOpenLog = Logger(subsystem: "com.glamo.video", category: "AppOpen")
+    private let appOpenLog = Logger(subsystem: GlamoConfiguration.appNamespace, category: "AppOpen")
     private var appOpenStage = "idle"
     private var appOpenDeadline: Task<Void, Never>?
     private var appOpenAttempt: UUID?
     private var appOpenHistoryKey: String?
-    private let interstitialLog = Logger(subsystem: "com.glamo.video", category: "Interstitial")
+    private let interstitialLog = Logger(subsystem: GlamoConfiguration.appNamespace, category: "Interstitial")
     private var returnedFromBackground = false
     private var consentInfoUpdated = false
     private var consentSetupFinished = false

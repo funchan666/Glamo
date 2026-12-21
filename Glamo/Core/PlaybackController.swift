@@ -377,7 +377,7 @@ final class PlayerLayerView: UIView {
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     var prefersFill = true { didSet { if prefersFill != oldValue { updateGravity() } } }
     var preferredGravity: AVLayerVideoGravity? { didSet { if preferredGravity != oldValue { updateGravity() } } }
-    // Portrait lessons fill a tall container. On a wide container (iPhone Duo inner
+    // Portrait videos fill a tall container. On a wide container (iPhone Duo inner
     // display, split view) fill would crop the face and hands, so fit instead.
     // Decided from the live bounds, never from device model or orientation.
     override func layoutSubviews() {

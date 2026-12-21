@@ -1,7 +1,6 @@
 import Foundation
 
-// Standalone checks, deliberately not executed in the static-only delivery.
-// Production QuotaStore uses this isolated in-memory persistence double here.
+// Isolate the quota checks from the device keychain.
 @MainActor enum SecureStorage {
     static var values: [String: Data] = [:]
     static var failWrites = false

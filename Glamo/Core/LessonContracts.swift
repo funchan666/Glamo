@@ -115,8 +115,7 @@ struct LessonLibrarySnapshot: Codable {
     var packageCollections: [DriveCollection]? = nil
     var playbackHistoryClearedAt: Date? = nil
 }
-// Separate scroll occurrence from video identity: a new recommendation round may
-// repeat a lesson without sharing AVPlayer state or charging it again.
+// Each queue entry owns its player state. Repeated videos share the same viewing allowance.
 struct PlaybackQueueEntry: Identifiable, Equatable {
     let id: String
     let clip: LessonClip

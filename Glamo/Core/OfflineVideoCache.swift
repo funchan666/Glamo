@@ -84,8 +84,8 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDownloadDelegat
 
 @MainActor
 final class OfflineVideoCache: ObservableObject {
-    static let fileSessionID = "com.vifol.local-library.saved-files"
-    static let assetSessionID = "com.vifol.local-library.saved-hls"
+    static let fileSessionID = GlamoConfiguration.appNamespace + ".offline.files"
+    static let assetSessionID = GlamoConfiguration.appNamespace + ".offline.hls"
     @Published private(set) var progress: [String: Double] = [:]
     var accelerated: () -> Bool = { false }
     var resolveClip: ((LessonClip) async throws -> LessonClip)?
@@ -406,7 +406,7 @@ final class OfflineBackgroundEvents {
     func finish(_ identifier: String) { handlers.removeValue(forKey: identifier)?() }
 }
 
-final class VifolApplicationDelegate: NSObject, UIApplicationDelegate {
+final class EcloudApplicationDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         OfflineBackgroundEvents.shared.handle(identifier, completion: completionHandler)
