@@ -1459,7 +1459,7 @@ struct DriveVideoWindow: View {
                 .padding(14)
                 .foregroundStyle(GlamoStyle.ink)
             }
-            .driveDialog(isPresented: $showingQueue, height: 440) { queuePicker }
+            .fullScreenCover(isPresented: $showingQueue) { queuePicker }
     }
 
     private var titleBar: some View {
@@ -1558,34 +1558,29 @@ struct DriveVideoWindow: View {
     }
 
     private var queuePicker: some View {
-        VStack(spacing: 8) {
-            SheetHeading(title: "Play queue", inset: false) { showingQueue = false }
-            ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
+            DriveFloatingDialog(title: "Play queue") {
                 let status = playback.isPlaying ? "Now playing" : "Current file"
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(files) { file in
-                            let active = file.id == movie.id
-                            Button {
-                                showingQueue = false
-                                select(file)
-                            } label: {
-                                DriveQueueRow(file: file, currentStatus: active ? status : nil)
-                            }
-                            .buttonStyle(PressStyle())
-                            .accessibilityAddTraits(active ? .isSelected : [])
-                            .id(file.id)
+                LazyVStack(spacing: 4) {
+                    ForEach(files) { file in
+                        let active = file.id == movie.id
+                        Button {
+                            showingQueue = false
+                            select(file)
+                        } label: {
+                            DriveQueueRow(file: file, currentStatus: active ? status : nil)
                         }
+                        .buttonStyle(PressStyle())
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                        .id(file.id)
                     }
                 }
-                .task(id: movie.id) {
-                    await Task.yield()
-                    proxy.scrollTo(movie.id, anchor: .center)
-                }
-                .scrollBounceBehavior(.basedOnSize)
+            }
+            .task(id: movie.id) {
+                await Task.yield()
+                proxy.scrollTo(movie.id, anchor: .center)
             }
         }
-        .padding(14)
         .foregroundStyle(GlamoStyle.ink)
     }
 }
