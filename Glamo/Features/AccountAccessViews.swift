@@ -575,7 +575,7 @@ private struct AccountEmailEntry: View {
 
     var body: some View {
         Button { presented = true } label: {
-            AccountMenuRow(title: "Email & recovery", detail: maskedEmail, symbol: .link, tint: DriveStyle.link)
+            AccountMenuRow(title: "Account email", detail: maskedEmail, symbol: .link, tint: DriveStyle.link)
                 .privacySensitive(maskedEmail != nil)
         }
         .accessibilityIdentifier("account.email")

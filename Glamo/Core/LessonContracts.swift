@@ -356,6 +356,7 @@ extension ReleaseConfiguration {
 struct UserRights: Decodable {
     let userId: ServiceID?
     let id: ServiceID?
+    let email: String?
     let rightExpireTime: ServiceID?
     var expiration: Date? {
         guard let raw = rightExpireTime?.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank else { return nil }

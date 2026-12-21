@@ -15,7 +15,6 @@ struct GlamoApp: App {
     @StateObject private var commerce: CommerceStore
     @StateObject private var ads: RewardedAds
     @StateObject private var accountAccess = AccountAccessFlow()
-    @StateObject private var emailAccount = EmailAccount()
     @StateObject private var capacity = CloudSpaceStore()
     init() {
         let api = APIClient()
@@ -32,7 +31,7 @@ struct GlamoApp: App {
             GlamoStartupHost().environmentObject(api).environmentObject(library)
                 .modifier(CloudSpaceLifecycle(api: api, commerce: commerce, capacity: capacity))
                 .environmentObject(quota).environmentObject(commerce).environmentObject(ads)
-                .environmentObject(accountAccess).environmentObject(capacity).environmentObject(emailAccount)
+                .environmentObject(accountAccess).environmentObject(capacity).environmentObject(api.emailAccount)
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))
@@ -188,9 +187,6 @@ struct GlamoStartupHost: View {
         }
         .onChange(of: api.session?.initialShareLink) { _, link in
             if link != nil { intro = false; returningOffer = false; emailInvite = nil }
-        }
-        .task(id: api.session?.userId) {
-            await emailAccount.refresh(api: api)
         }
         .onChange(of: commerce.hasVerifiedMembership, initial: true) { _, _ in
             ads.discardIneligibleGuide(commerce: commerce)
@@ -394,7 +390,7 @@ struct GlamoRootView: View {
         }
         .task(id: api.session?.userId.value) {
             guard api.session != nil else { return }
-            if !commerce.rightsVerified || commerce.release == nil { await commerce.refresh() }
+            if !commerce.hasVerifiedRightsForCurrentAccount || commerce.release == nil { await commerce.refresh() }
         }
         .task(id: packageConfigurationID) {
             guard let release = commerce.release, api.session != nil else { return }

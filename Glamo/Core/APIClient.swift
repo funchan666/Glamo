@@ -119,7 +119,10 @@ enum InstallationIdentity {
 @MainActor
 final class APIClient: ObservableObject {
     private let diagnostics = Logger(subsystem: GlamoConfiguration.appNamespace, category: "API")
-    @Published private(set) var session: VisitorSession?
+    let emailAccount = EmailAccount()
+    @Published private(set) var session: VisitorSession? {
+        didSet { emailAccount.configure(owner: session?.userId) }
+    }
     @Published private(set) var cloudDriveRevision: UInt = 0
     let configuration: GlamoConfiguration
     private let transport: URLSession
@@ -441,9 +444,31 @@ final class APIClient: ObservableObject {
 
     func rights() async throws -> UserRights {
         guard let owner = session?.userId else { throw GlamoError.unauthorized }
-        let profile: UserRights = try await perform("/app-api/ecloud/user/get", query: ["userId": owner.value], scope: .drive(owner))
-        if let returned = profile.userId ?? profile.id, returned != owner { throw GlamoError.unauthorized }
-        return profile
+        // One account-scoped profile read supplies both rights and the email badge.
+        let lookup = emailAccount.beginLookup(owner: owner)
+        do {
+            let profile: UserRights = try await perform("/app-api/ecloud/user/get", query: ["userId": owner.value], scope: .drive(owner))
+            if let returned = profile.userId ?? profile.id, returned != owner { throw GlamoError.unauthorized }
+            emailAccount.finishLookup(lookup, profile: profile)
+            return profile
+        } catch {
+            emailAccount.finishLookup(lookup, profile: nil)
+            throw error
+        }
+    }
+
+    func sendEmailCode(to address: String, owner: ServiceID) async throws {
+        let body = try JSONEncoder().encode(["email": address])
+        let sent: Bool = try await perform("/app-api/ecloud/auth/send-email-code", method: "POST",
+                                           body: body, retry: false, scope: .drive(owner))
+        guard sent else { throw GlamoError.invalidResponse }
+    }
+
+    func bindEmail(_ address: String, code: String, owner: ServiceID) async throws {
+        let body = try JSONEncoder().encode(["email": address, "code": code])
+        let bound: Bool = try await perform("/app-api/ecloud/auth/bind-email", method: "POST",
+                                            body: body, retry: false, scope: .drive(owner))
+        guard bound else { throw GlamoError.invalidResponse }
     }
 
     private static let cloudResourcePath = "/app-api/ecloud/resource"
