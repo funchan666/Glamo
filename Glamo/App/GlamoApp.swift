@@ -381,6 +381,11 @@ struct GlamoRootView: View {
         .driveScreenBackground()
         .environment(\.pauseLocalPlayback, player.pause)
         .fullScreenCover(isPresented: $player.expanded) { DrivePlayerView(session: player) }
+        .onChange(of: tab) { _, _ in ads.cancelForegroundOpportunity() }
+        .onChange(of: destinations) { _, _ in ads.cancelForegroundOpportunity() }
+        .onChange(of: ads.isPresenting) { _, presenting in
+            if presenting { player.pause() }
+        }
         .onReceive(player.playback.$isPlaying.removeDuplicates()) { playing in
             if playing { player.markStarted() }
         }

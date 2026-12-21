@@ -129,6 +129,8 @@ struct SharedCloudSaveButton: View {
     let owner: String
     let onPresentationChange: (Bool) -> Void
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var ads: RewardedAds
+    @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var space: CloudSpaceStore
     @EnvironmentObject private var email: EmailAccount
     @State private var emailInvite: EmailInvite?
@@ -173,6 +175,8 @@ struct SharedCloudSaveButton: View {
 
     private func save() {
         guard !saved, !space.isSaving, request == nil, api.session?.userId.value == owner else { return }
+        ads.cancelForegroundOpportunity()
+        ads.preloadInterstitial(commerce: commerce)
         let token = UUID()
         request = token
         Task {
@@ -1201,6 +1205,7 @@ private struct SharedDriveList: View {
 
     private func prepare() {
         guard !working, canSave, !space.isSaving else { return }
+        ads.cancelForegroundOpportunity()
         let retries = retryFiles
         if !retries.isEmpty { submit(retries); return }
         let request = UUID()

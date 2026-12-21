@@ -396,14 +396,19 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 
     private func finishInterstitial() {
-        let proceed = afterInterstitial
-        afterInterstitial = nil
         presentingInterstitial = nil
         pendingInterstitialImpression = nil
         isPresenting = false
         let refill = refillInterstitial
         refillInterstitial = nil
         refill?()
+        // A click-through can dismiss the ad while the app is in the background.
+        if UIApplication.shared.applicationState == .active { resumeAfterInterstitial() }
+    }
+
+    private func resumeAfterInterstitial() {
+        let proceed = afterInterstitial
+        afterInterstitial = nil
         proceed?()
     }
 
@@ -567,11 +572,16 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
 
     func didEnterBackground() {
         // An ad or SDK consent browser returning to the app must not recursively trigger an ad.
-        returnedFromBackground = !isPresenting && !busy && !isPresentingPrivacyForm
+        returnedFromBackground = !isPresenting && afterInterstitial == nil && !busy && !isPresentingPrivacyForm
         if isPreparingAppOpen { finishAppOpen(reason: "background") }
     }
 
     func didBecomeActive(commerce: CommerceStore, accountAccess: AccountAccessFlow) {
+        if presentingInterstitial == nil, afterInterstitial != nil {
+            returnedFromBackground = false
+            resumeAfterInterstitial()
+            return
+        }
         resumeConsent(commerce: commerce, accountAccess: accountAccess)
         guard returnedFromBackground else { return }
         returnedFromBackground = false
