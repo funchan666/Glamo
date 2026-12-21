@@ -340,7 +340,13 @@ private struct DriveRemoteVideoRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
 
-            if sharedOwner == nil { DriveRemoteMoreButton(clip: clip) }
+            if sharedOwner == nil {
+                if library.savedVideo(clip.id)?.state == .failed {
+                    Button { library.offline.enqueue(clip.id) } label: { LocalizedText("Retry") }
+                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                }
+                DriveRemoteMoreButton(clip: clip)
+            }
         }
         .task(id: sharedOwner == nil ? source : nil) {
             if sharedOwner == nil { await readDuration() }
@@ -366,7 +372,7 @@ private struct DriveRemoteVideoRow: View {
     }
 
     private var thumbnail: some View {
-        DriveRemotePreview(coverURL: clip.coverURL, size: 32)
+        DriveRemotePreview(coverURL: clip.coverURL, size: 44, progress: viewingHistory ? position?.fraction : nil)
     }
 
     private var metadata: some View {
@@ -375,18 +381,16 @@ private struct DriveRemoteVideoRow: View {
                 HStack(spacing: 10) { metadataItems }
                 VStack(alignment: .leading, spacing: 3) { metadataItems }
             }
-            if viewingHistory, let position, position.duration > 0 {
-                DriveMeter(value: position.seconds / position.duration, tint: DriveStyle.accent)
-            }
         }
     }
 
     @ViewBuilder private var metadataItems: some View {
         if viewingHistory, let position {
-            Text(verbatim: DriveRemoteVideoRows.time(position.seconds) + " / " + DriveRemoteVideoRows.time(position.duration))
+            Text(verbatim: position.resumeLabel)
                 .monospacedDigit().environment(\.layoutDirection, .leftToRight)
         } else if let duration = suppliedDuration ?? measuredDuration {
-            LocalizedText("Duration · %@", DriveRemoteVideoRows.time(duration)).monospacedDigit()
+            let format = source.pathExtension.uppercased()
+            Text(verbatim: [format, DriveRemoteVideoRows.time(duration)].filter { !$0.isEmpty }.joined(separator: " · ")).monospacedDigit()
         } else {
             LocalizedText(measuringDuration ? "Loading…" : "Duration unavailable")
         }
@@ -441,8 +445,7 @@ struct DriveRemoteVideoRows: View {
 
     var body: some View {
         Group {
-            if hasCard { rowStack.driveGlassCard() }
-            else { rowStack }
+            rowStack
         }
         .foregroundStyle(DriveStyle.ink)
         .interstitialGuide(isPresented: $adGuide, ads: ads)
@@ -550,15 +553,7 @@ private struct DriveRemotePreview: View {
     var progress: Double? = nil
 
     var body: some View {
-        AsyncImage(url: coverURL) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else {
-                Glyph(symbol: .feed, size: size > 32 ? 23 : 16, tint: DriveStyle.accent)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(GlamoStyle.paper)
-            }
-        }
+        FileThumbnailOrIconView(name: "", url: coverURL, hint: .film)
         .frame(width: size, height: size)
         .overlay(alignment: .bottom) {
             if let progress { DriveMeter(value: progress, tint: DriveStyle.accent) }
@@ -597,37 +592,53 @@ struct DriveRemoteVideoActions: View {
     @State private var collectionPrompt = false
     @State private var collectionMembership = false
     @State private var moveAfterSaving = false
+    @State private var downloadAfterSaving = false
     @State private var resumeSavingAfterPrompt = false
     @State private var error: String?
     private var saved: Bool { library.isSaved(clip) }
     private var title: String { library.favorites.first { $0.id == clip.id }?.title ?? clip.title }
 
     var body: some View {
-        VStack(spacing: 8) {
-            fileSummary(compact: false)
-            menuDivider
-            menuActions
+        Group {
+            if renaming {
+                DriveNameForm(startingName: title, file: true, cancel: { renaming = false }) {
+                    try library.renameSavedVideo(clip.id, to: $0)
+                    renaming = false
+                }.padding(20)
+            } else if moving {
+                VStack(alignment: .leading, spacing: 12) {
+                    LocalizedText("Move to folder").font(.glam(.headline))
+                    SavedVideoMoveSheet(clip: clip)
+                    Button { moving = false } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                }.padding(20)
+            } else if deleting {
+                VStack(alignment: .leading, spacing: 14) {
+                    LocalizedText("Remove offline copy?").font(.glam(.headline))
+                    Text(verbatim: title).lineLimit(2).truncationMode(.middle)
+                    if let error { ErrorNote(message: error) }
+                    DriveDialogActions {
+                        Button { deleting = false } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                        Button {
+                            do { try library.removeOfflineCopy(clip.id); dismiss() }
+                            catch { self.error = UserFacingErrorMapper.message(error) }
+                        } label: { LocalizedText("Remove") }.buttonStyle(DriveDialogButtonStyle(destructive: true))
+                    }
+                }.padding(20)
+            } else {
+                VStack(spacing: 8) {
+                    SheetHeading(title: title, inset: false) { dismiss() }
+                    menuActions
+                }.padding(20)
+            }
         }
-        .padding(16)
         .foregroundStyle(DriveStyle.ink)
         .preferredColorScheme(.light)
         .accessibilityAction(.escape) { dismiss() }
-        .driveDialog(isPresented: $renaming) {
-            DriveNameSheet(title: "Rename", startingName: title) { try library.renameSavedVideo(clip.id, to: $0) }
-        }
-        .driveDialog(isPresented: $moving, maxWidth: 420, title: "Move to folder") { SavedVideoMoveSheet(clip: clip) }
         .fullScreenCover(isPresented: $exporting) { RemoteVideoExportView(clip: clip) }
-        .fullScreenCover(isPresented: $deleting) {
-            AccountDecisionDialog(title: "Remove saved video", message: "The offline copy will be removed. Your playback history and original video stay available.",
-                                  confirmTitle: "Remove saved video", destructive: true, cancel: { deleting = false }) {
-                do { try library.removeSavedVideo(clip.id); deleting = false; dismiss() }
-                catch { self.error = error.localizedDescription; deleting = false }
-            }
-        }
         .fullScreenCover(isPresented: $collectionPrompt, onDismiss: {
             guard resumeSavingAfterPrompt else { return }
             resumeSavingAfterPrompt = false
-            if !saved, quota.mayCollect(premium: commerce.premium) { save(moveAfter: moveAfterSaving) }
+            if !saved, quota.mayCollect(premium: commerce.premium) { save(moveAfter: moveAfterSaving, download: downloadAfterSaving) }
         }) {
             WatchLimitPrompt(showingMembership: $collectionMembership, kind: .collect, finish: finishSaving)
                 .fullScreenCover(isPresented: $collectionMembership, onDismiss: {
@@ -636,65 +647,33 @@ struct DriveRemoteVideoActions: View {
         }
     }
 
-    private func fileSummary(compact: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            if !compact, !typeSize.isAccessibilitySize {
-                AsyncImage(url: clip.coverURL) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() }
-                    else {
-                        Glyph(symbol: .feed, size: 24, tint: GlamoStyle.accent)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(GlamoStyle.paper)
-                    }
-                }
-                .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: title).font(.glam(.subheadline, weight: .semibold))
-                    .lineLimit(2).truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityLabel(Text(verbatim: title))
-                LocalizedText(saved ? "Video saved" : "Not saved")
-                    .font(.glam(.caption, weight: .medium))
-                    .foregroundStyle(saved ? GlamoStyle.accent : GlamoStyle.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
-            IconButton(symbol: .close, label: "Close", glyphSize: 13) { dismiss() }
-                .frame(width: 44, height: 44).fixedSize()
-                .keyboardShortcut(.cancelAction)
-        }
-        .padding(.leading, 8).padding(.top, 6).padding(.bottom, 4)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
     private var menuActions: some View {
         VStack(spacing: 2) {
-            DriveRemoteMenuOption(title: saved ? "Video saved" : "Save video",
-                                  hint: saved ? nil : "Saves a copy for offline playback.",
-                                  image: saved ? "PlayerSaved" : "PlayerSave", selected: saved,
-                                  action: saved ? nil : { save(moveAfter: false) })
+            DriveRemoteMenuOption(title: library.isBookmarked(clip) ? "Remove bookmark" : "Bookmark", glyph: .bookmark) {
+                if saved {
+                    do { try library.toggleBookmark(clip); if !library.isSaved(clip) { dismiss() } }
+                    catch { self.error = UserFacingErrorMapper.message(error) }
+                } else { save(moveAfter: false) }
+            }
             DriveRemoteDownloadOption(clipID: clip.id, record: library.savedVideo(clip.id),
-                                      saved: saved, cache: library.offline) { save(moveAfter: false) }
+                                      saved: saved, cache: library.offline) { save(moveAfter: false, download: true) }
             if let record = library.savedVideo(clip.id), record.state == .failed {
                 ErrorNote(message: record.failure ?? "Download failed").padding(.horizontal, 8)
             }
-            DriveRemoteMenuOption(title: "Export video", hint: "MP4 and M4A export", glyph: .driveShare,
+            DriveRemoteMenuOption(title: "Export video", hint: "MP4 and M4A export", glyph: .exportFile,
                                   tint: Color(red: 0.16, green: 0.72, blue: 0.90)) { exporting = true }
             DriveRemoteMenuOption(title: "Rename", hint: saved ? nil : "Save this video first.", glyph: .edit) {
                 renaming = true
             }.disabled(!saved)
             DriveRemoteMenuOption(title: "Move to folder", hint: saved ? nil : "Saves the video before moving it.",
-                                  glyph: .driveFolder, tint: Color(red: 0.22, green: 0.68, blue: 0.37)) {
+                                  glyph: .move, tint: Color(red: 0.22, green: 0.68, blue: 0.37)) {
                 if saved { moving = true } else { save(moveAfter: true) }
             }
-            menuDivider.padding(.vertical, 5)
-            DriveRemoteMenuOption(title: "Delete", detail: saved ? "Removes the saved copy only." : nil,
-                                  hint: saved ? nil : "No saved copy to remove.",
-                                  glyph: .close, tint: GlamoStyle.danger, role: .destructive) { deleting = true }
-                .disabled(!saved)
+            if let record = library.savedVideo(clip.id), record.state != .bookmarked {
+                menuDivider.padding(.vertical, 5)
+                DriveRemoteMenuOption(title: "Remove offline copy", glyph: .trash, tint: GlamoStyle.danger,
+                                      role: .destructive) { deleting = true }
+            }
             if let error { ErrorNote(message: error).padding(.horizontal, 10) }
         }
     }
@@ -704,7 +683,8 @@ struct DriveRemoteVideoActions: View {
             .accessibilityHidden(true)
     }
 
-    private func save(moveAfter: Bool) {
+    private func save(moveAfter: Bool, download: Bool = false) {
+        downloadAfterSaving = download
         moveAfterSaving = moveAfter
         guard quota.mayCollect(premium: commerce.premium) else { collectionPrompt = true; return }
         var charged = false
@@ -712,7 +692,7 @@ struct DriveRemoteVideoActions: View {
             if !library.isSaved(clip) {
                 try quota.recordCollection(premium: commerce.premium)
                 charged = !commerce.premium
-                try library.saveVideo(clip)
+                try library.saveVideo(clip, download: download)
             }
             if moveAfter { moving = true }
         } catch {
@@ -751,15 +731,8 @@ private struct DriveRemoteMenuOption: View {
 
     private var label: some View {
         HStack(spacing: 8) {
-            Group {
-                if let image { Image(image).resizable().scaledToFit() }
-                else {
-                    Glyph(symbol: glyph, size: 17, tint: .white)
-                        .frame(width: 32, height: 32)
-                        .background(tint, in: RoundedRectangle(cornerRadius: 9))
-                }
-            }
-            .frame(width: 32, height: 32).accessibilityHidden(true)
+            Glyph(symbol: glyph, size: 24, tint: role == .destructive ? GlamoStyle.danger : DriveStyle.link)
+                .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 4) {
                 LocalizedText(title).driveFont(16, relativeTo: .subheadline, weight: .medium)
                     .foregroundStyle(role == .destructive || selected ? tint : DriveStyle.ink)
@@ -780,8 +753,6 @@ private struct DriveRemoteMenuOption: View {
         .multilineTextAlignment(.leading)
         .padding(.horizontal, 8).padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .background(selected ? GlamoStyle.accent.opacity(0.09) : role == .destructive ? GlamoStyle.danger.opacity(0.05) : .clear,
-                    in: RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -829,7 +800,7 @@ private struct DriveRemoteDownloadOption: View {
     var body: some View {
         DriveRemoteMenuOption(title: title, detail: detail,
                               hint: record?.state == .failed ? record?.failure : saved ? nil : "Saves the video before downloading.",
-                              glyph: .driveActivity,
+                              glyph: record?.state == .failed ? .retry : .download,
                               tint: Color(red: 0.98, green: 0.58, blue: 0.15), progress: progress,
                               action: record?.state == .ready || record?.state == .downloading ? nil : {
             if saved { cache.enqueue(clipID) } else { save() }
@@ -1694,7 +1665,7 @@ struct PlaybackSettingsSheet: View {
                             VStack(spacing: 4) {
                                 Text(verbatim: driveRateText(rate, locale: locale))
                                     .environment(\.layoutDirection, .leftToRight)
-                                if selected { LocalizedText("Selected").font(.glam(.caption)) }
+                                if selected { Glyph(symbol: .check, size: 15, tint: .white) }
                             }
                             .font(.glam(.subheadline, weight: .semibold))
                             .multilineTextAlignment(.center)
@@ -1717,17 +1688,12 @@ struct PlaybackSettingsSheet: View {
         .foregroundStyle(DriveStyle.ink)
     }
     private func setting(_ title: String, detail: String, value: Binding<Bool>) -> some View {
-        Button { value.wrappedValue.toggle() } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                let name = LocalizedText(title).font(.glam(.headline))
-                let state = LocalizedText(value.wrappedValue ? "On" : "Off").font(.glam(.subheadline, weight: .semibold))
-                    .foregroundStyle(value.wrappedValue ? DriveStyle.link : DriveStyle.secondary)
-                DriveSettingLabel(label: name, value: state)
-                LocalizedText(detail).font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-            }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                .padding(16).frame(maxWidth: .infinity, minHeight: 60).contentShape(Rectangle())
-        }.buttonStyle(PressStyle()).glamoGlass(in: RoundedRectangle(cornerRadius: 16), tint: .white)
-            .accessibilityValue(LocalizedStringKey(value.wrappedValue ? "On" : "Off"))
+        Toggle(isOn: value) {
+            VStack(alignment: .leading, spacing: 4) {
+                LocalizedText(title).font(.glam(.headline))
+                LocalizedText(detail).font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            }
+        }.toggleStyle(.switch).tint(DriveStyle.accent).frame(minHeight: 48)
     }
 }
 

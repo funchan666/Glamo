@@ -1234,7 +1234,7 @@ private struct HomeHistory: View {
                 } else { savedFilesPrompt }
             } else { ConnectionPanel(forCloudDrive: true) }
             heading("View History").padding(.top, 8)
-            if let owner, !cloud.isEmpty { CloudDriveListing(owner: owner, parentID: nil, history: cloud).id(owner) }
+            if let owner, !cloud.isEmpty { CloudDriveListing(owner: owner, parentID: nil, history: cloud, viewingHistory: true).id(owner) }
             if let owner, !shared.isEmpty {
                 DriveRemoteVideoRows(clips: shared, viewingHistory: true)
                     .environment(\.sharedPreviewOwner, owner.value)
@@ -1371,6 +1371,9 @@ struct DriveFileCell: View {
                 Button(action: play) {
                     HStack(spacing: 11) {
                         DriveThumbnail(movie: movie).frame(width: 70, height: 48)
+                            .overlay(alignment: .bottom) {
+                                if detail == nil, let position = movie.viewing { DriveMeter(value: position.fraction, thickness: 4) }
+                            }
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                         fileName
                         Glyph(symbol: .play, size: 14, tint: GlamoStyle.accent)
@@ -1387,7 +1390,9 @@ struct DriveFileCell: View {
             Text(verbatim: movie.displayName)
                 .font(.glam(.subheadline, weight: .semibold))
                 .multilineTextAlignment(.leading).lineLimit(2)
-            DriveFileMetadata(movie: movie, detail: detail)
+            if detail == nil, let position = movie.viewing {
+                Text(verbatim: position.resumeLabel).font(.glam(.caption)).monospacedDigit().foregroundStyle(DriveStyle.secondary)
+            } else { DriveFileMetadata(movie: movie, detail: detail) }
         }
         .foregroundStyle(GlamoStyle.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2214,7 +2219,7 @@ struct DriveItemSheet: View {
 
     private var currentName: String {
         switch current {
-        case .file(let file): file.title
+        case .file(let file): file.displayName
         case .folder(let folder): folder.name
         }
     }
@@ -2661,7 +2666,7 @@ struct DriveNameSheet: View {
     }
 }
 
-private struct DriveNameForm: View {
+struct DriveNameForm: View {
     let creatingFolder: Bool
     let cancel: () -> Void
     let save: (String) throws -> Void
@@ -2722,5 +2727,12 @@ private struct DriveNameForm: View {
         guard !unchanged else { return }
         do { try save(proposed) }
         catch { self.error = DeviceSpaceFailure.description(for: error) }
+    }
+}
+
+extension FileViewingPosition {
+    var fraction: Double { duration > 0 ? min(1, max(0, seconds / duration)) : 0 }
+    var resumeLabel: String {
+        L10n.format("Resume at %@ · %@", [DriveRemoteVideoRows.time(seconds), DriveRemoteVideoRows.time(duration)])
     }
 }

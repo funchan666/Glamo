@@ -109,6 +109,8 @@ struct CloudDriveListing: View {
     @Environment(\.pauseLocalPlayback) private var pauseLocalPlayback
     @Environment(\.locale) private var locale
     @StateObject private var pages = CloudDirectoryPages(loadsDetails: true)
+    @EnvironmentObject private var library: LibraryStore
+    var viewingHistory = false
     @State private var historyDetails: [String: DriveCollection] = [:]
     private var displayNodes: [CloudDriveNode] {
         guard let history else { return pages.displayNodes }
@@ -281,14 +283,19 @@ struct CloudDriveListing: View {
     }
 
     private func nodeLabel(_ node: CloudDriveNode, withCover: Bool) -> some View {
+        let position = viewingHistory ? library.viewingPosition("cloud-\(node.id)", owner: owner.value, owned: true) : nil
         let duration = (node.flowDetail?.clip?.duration).map(DriveRemoteVideoRows.time)
         let language = AppLanguage.from(locale)
         let locked = capacity.isLocked(node) == true
         let kind = node.isFolder ? L10n.text("Folder", language: language) : nil
         let detail = locked ? L10n.text("Locked", language: language)
-            : [kind, duration, node.displayFileSize.map(driveBytes)].compactMap { $0 }.joined(separator: " · ")
+            : position?.resumeLabel ?? [kind, duration, node.displayFileSize.map(driveBytes)].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: withCover ? 11 : 4) {
-            if withCover { CloudNodeCover(node: node) }
+            if withCover {
+                CloudNodeCover(node: node).overlay(alignment: .bottom) {
+                    if let position { DriveMeter(value: position.fraction, thickness: 4) }
+                }
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline)
                     .lineLimit(typeSize.isAccessibilitySize ? 4 : 2, reservesSpace: true)
