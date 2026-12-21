@@ -692,7 +692,7 @@ struct CloudSpaceNotice: View {
             if !ads.isPresenting { pendingTask?.cancel() }
         }
         .fullScreenCover(isPresented: $paywall) {
-            MembershipView().environment(\.driveFloatingPresentation, false)
+            MembershipView()
         }
         .onChange(of: api.session?.userId) { previous, current in
             if previous != nil, previous != current { dismiss() }
@@ -887,7 +887,7 @@ struct PlusInvitation: View {
         }
         .padding(20).foregroundStyle(DriveStyle.ink)
         .fullScreenCover(isPresented: $plans, onDismiss: { dismiss() }) {
-            MembershipView().environment(\.driveFloatingPresentation, false)
+            MembershipView()
         }
         .onChange(of: commerce.hasVerifiedMembership) { _, active in if active && !plans { dismiss() } }
     }

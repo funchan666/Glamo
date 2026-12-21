@@ -34,10 +34,6 @@ enum DriveStyle {
     static let dialogInset: CGFloat = 20
 }
 
-private struct DriveFloatingPresentationKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 private struct DriveBottomOverlayInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -48,10 +44,6 @@ extension EnvironmentValues {
         set { self[DriveBottomOverlayInsetKey.self] = newValue }
     }
 
-    var driveFloatingPresentation: Bool {
-        get { self[DriveFloatingPresentationKey.self] }
-        set { self[DriveFloatingPresentationKey.self] = newValue }
-    }
 }
 
 /// A real native presentation owns dismissal and child system sheets. Only its
@@ -63,7 +55,7 @@ struct DriveFloatingDialog<Content: View>: View {
     var close: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var headingHeight: CGFloat = 0
     @State private var contentHeight: CGFloat?
 
     // The host handles the screen margins. Titled pages need their own inset inside the glass.
@@ -73,6 +65,7 @@ struct DriveFloatingDialog<Content: View>: View {
             .padding(.horizontal, DriveStyle.dialogInset)
             .padding(.top, 16).padding(.bottom, 8)
             .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headingHeight = $0 }
     }
 
     var body: some View {
@@ -80,7 +73,9 @@ struct DriveFloatingDialog<Content: View>: View {
             let margins = drivePaneMargins(in: container, includesHorizontalFold: true)
             let width = max(0, min(maxWidth, container.size.width - margins.leading - margins.trailing - 48))
             let capacity = max(0, container.size.height - margins.top - margins.bottom - 32)
-            let scrollHeading = typeSize.isAccessibilitySize && capacity < 340
+            // In a short pane a large localized heading can otherwise crowd out the entire list.
+            let scrollHeading = headingHeight > capacity / 2
+            let bodyLimit = max(0, capacity - (scrollHeading ? 0 : headingHeight))
             let inset = title == nil ? 0 : DriveStyle.dialogInset
             let shape = RoundedRectangle(cornerRadius: DriveStyle.dialogRadius)
             ZStack {
@@ -90,7 +85,7 @@ struct DriveFloatingDialog<Content: View>: View {
                     .onTapGesture { close?() }
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
-                    if title != nil && !scrollHeading { heading.layoutPriority(1) }
+                    if title != nil && !scrollHeading { heading }
                     ScrollView {
                         VStack(spacing: 0) {
                             if title != nil && scrollHeading { heading }
@@ -106,13 +101,12 @@ struct DriveFloatingDialog<Content: View>: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollDismissesKeyboard(.interactively)
-                    .frame(maxHeight: contentHeight)
+                    .frame(height: min(contentHeight ?? bodyLimit, bodyLimit))
                 }
                 .frame(width: width)
-                .frame(maxHeight: capacity)
-                .environment(\.driveFloatingPresentation, true)
                 .clipShape(shape)
-                .glamoGlass(in: shape)
+                .glamoGlass(in: shape, tint: title == nil ? nil : DriveStyle.background, mediaBackdrop: title != nil)
+                .opacity(contentHeight == nil ? 0 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(margins)
             }
@@ -149,20 +143,6 @@ struct DriveDialogActions<Content: View>: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
                                                   : AnyLayout(HStackLayout(spacing: 16))
         layout { content() }
-    }
-}
-
-private struct GlamoScreenSurface: ViewModifier {
-    let color: Color
-    @Environment(\.driveFloatingPresentation) private var floating
-    func body(content: Content) -> some View {
-        if floating {
-            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        } else {
-            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background { color.ignoresSafeArea(.container, edges: .all).allowsHitTesting(false).accessibilityHidden(true) }
-                .presentationBackground(color)
-        }
     }
 }
 
@@ -547,7 +527,9 @@ extension View {
             .preferredColorScheme(.light)
     }
     func glamoScreenBackground(_ color: Color) -> some View {
-        modifier(GlamoScreenSurface(color: color))
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background { color.ignoresSafeArea(.container, edges: .all).allowsHitTesting(false).accessibilityHidden(true) }
+            .presentationBackground(color)
     }
     // A readable column that follows the available container width.
     func glamoPage() -> some View {

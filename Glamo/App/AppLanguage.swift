@@ -123,48 +123,58 @@ struct LocalizedText: View {
 
 struct LanguagePicker: View {
     @AppStorage(AppLanguage.preferenceKey) private var languageCode = AppLanguage.systemSelection
+
     var body: some View {
         VStack(spacing: 0) {
-            Button { languageCode = AppLanguage.systemSelection } label: {
-                HStack(spacing: 16) {
-                    LocalizedText("Follow system").font(.glam(.body, weight: .medium))
-                    Spacer(minLength: 8)
-                    if languageCode == AppLanguage.systemSelection {
-                        LocalizedText("Selected").font(.glam(.caption, weight: .semibold)).foregroundStyle(DriveStyle.link)
-                    }
-                }.padding(20).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                    .background(languageCode == AppLanguage.systemSelection
-                                ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
-                    .contentShape(Rectangle())
-            }.buttonStyle(PressStyle())
-                .accessibilityAddTraits(languageCode == AppLanguage.systemSelection ? .isSelected : [])
-                .accessibilityIdentifier("language.system")
+            option(AppLanguage.systemSelection) { LocalizedText("Follow system") }
             ForEach(AppLanguage.allCases) { language in
-                Button {
-                    languageCode = language.rawValue
-                } label: {
-                    HStack(spacing: 16) {
-                        Text(verbatim: language.nativeName).font(.glam(.body, weight: .medium))
-                            .environment(\.layoutDirection, language.direction)
-                        Spacer(minLength: 8)
-                        if languageCode == language.rawValue {
-                            LocalizedText("Selected").font(.glam(.caption, weight: .semibold))
-                                .foregroundStyle(DriveStyle.link)
-                        }
-                    }.padding(20).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                        .background(languageCode == language.rawValue
-                                    ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
-                        .contentShape(Rectangle())
-                }.buttonStyle(PressStyle())
-                    .accessibilityAddTraits(languageCode == language.rawValue ? .isSelected : [])
-                    .accessibilityIdentifier("language.\(language.rawValue)")
-                if language != AppLanguage.allCases.last { Divider().overlay(GlamoStyle.line) }
+                Divider().overlay(GlamoStyle.line)
+                option(language.rawValue) {
+                    Text(verbatim: language.nativeName)
+                        .environment(\.layoutDirection, language.direction)
+                }
             }
-        }.clipShape(RoundedRectangle(cornerRadius: 22)).glamoCard()
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .glamoCard()
         .foregroundStyle(GlamoStyle.ink)
     }
-}
 
+    private func option<Label: View>(_ code: String, @ViewBuilder label: () -> Label) -> some View {
+        let selected = languageCode == code
+        let name = label().font(.glam(.body, weight: .medium))
+        let selection = LocalizedText("Selected").font(.glam(.caption, weight: .semibold))
+            .foregroundStyle(DriveStyle.link)
+        return Button { languageCode = code } label: {
+            Group {
+                if selected {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            name.fixedSize()
+                            Spacer(minLength: 0)
+                            selection.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            name
+                            selection
+                        }
+                    }
+                } else {
+                    name
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(selected ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("language.\(code)")
+    }
+}
 
 struct LocalizedDateText: View {
     let date: Date
