@@ -18,6 +18,7 @@
 		327A09A6877BA42DD80120D2 /* Glamo/Core/PlaybackController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2CDBB4A80FB9A168C05E16E /* Glamo/Core/PlaybackController.swift */; };
 		4059FBA1D75B10A9F68ABDC0 /* Glamo/App/GlamoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B58A99F1A929AA77A8B9E3 /* Glamo/App/GlamoApp.swift */; };
 		445B4DAFB0E123A139308F4D /* Glamo/Resources/Commerce.json in Resources */ = {isa = PBXBuildFile; fileRef = 1E86FD4AD3FF9F970DB0B719 /* Glamo/Resources/Commerce.json */; };
+		4E2B4AAF20784E6BB9400081 /* Glamo/Features/EmailAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2B4AAF20784E6BB9400082 /* Glamo/Features/EmailAccount.swift */; };
 		50ADE255338BE02989CA8513 /* GoogleUserMessagingPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 0329FE2EF997A30C91906438 /* GoogleUserMessagingPlatform */; };
 		6AF10A27CB2DD141266F1710 /* Glamo/Core/QuotaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E822DCE2A437F4FCB346A9 /* Glamo/Core/QuotaStore.swift */; };
 		79CDD73938BF2D09D9492954 /* Glamo/Core/APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B808EADBFC1086054EA47A /* Glamo/Core/APIClient.swift */; };
@@ -30,7 +31,6 @@
 		A09B10000000000000000001 /* Glamo/Resources/LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = A09B10000000000000000002 /* Glamo/Resources/LaunchScreen.storyboard */; };
 		A44A83298DFF881F87AA0F94 /* Glamo/Core/VideoEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A756C8C59952EE6C3FB7A7E /* Glamo/Core/VideoEditor.swift */; };
 		ACCE55100000000000000001 /* Glamo/Features/AccountAccessViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACCE55100000000000000002 /* Glamo/Features/AccountAccessViews.swift */; };
-		4E2B4AAF20784E6BB9400081 /* Glamo/Features/EmailAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2B4AAF20784E6BB9400082 /* Glamo/Features/EmailAccount.swift */; };
 		C4B12C6070147384E1CF7737 /* Glamo/Features/SavedLibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C547C971F4D1137C2614471 /* Glamo/Features/SavedLibraryViews.swift */; };
 		C68F5643B660D6177C54038C /* Glamo/Core/LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1983D2A3DA5E7E885A18C42A /* Glamo/Core/LibraryStore.swift */; };
 		C71000000000000000000001 /* Glamo/App/GlamTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71000000000000000000002 /* Glamo/App/GlamTypography.swift */; };
@@ -72,6 +72,7 @@
 		29492C6D58CC63AE5CCF1383 /* Config/Glamo.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Glamo.xcconfig; sourceTree = SOURCE_ROOT; };
 		47A27C0CD55779B5085CB27B /* Glamo/Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Glamo/Resources/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		4C547C971F4D1137C2614471 /* Glamo/Features/SavedLibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/SavedLibraryViews.swift; sourceTree = SOURCE_ROOT; };
+		4E2B4AAF20784E6BB9400082 /* Glamo/Features/EmailAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/EmailAccount.swift; sourceTree = SOURCE_ROOT; };
 		4F5C66D3BCB0711DB84F1A3B /* Glamo/Core/LessonContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/LessonContracts.swift; sourceTree = SOURCE_ROOT; };
 		5FCDD22FB8F1FD0DDEF208A9 /* Glamo/Core/VideoLibraryParity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/VideoLibraryParity.swift; sourceTree = SOURCE_ROOT; };
 		62B7ED2C47711EEDC253A7BD /* Glamo/Features/LinkedVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/LinkedVideoView.swift; sourceTree = SOURCE_ROOT; };
@@ -80,7 +81,6 @@
 		A09B10000000000000000002 /* Glamo/Resources/LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = Glamo/Resources/LaunchScreen.storyboard; sourceTree = SOURCE_ROOT; };
 		A8792157CB4F27FB949C035F /* Glamo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Glamo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ACCE55100000000000000002 /* Glamo/Features/AccountAccessViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/AccountAccessViews.swift; sourceTree = SOURCE_ROOT; };
-		4E2B4AAF20784E6BB9400082 /* Glamo/Features/EmailAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/EmailAccount.swift; sourceTree = SOURCE_ROOT; };
 		B01A9BEACE5275588553E5AD /* Glamo/Resources/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Glamo/Resources/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
 		B2E822DCE2A437F4FCB346A9 /* Glamo/Core/QuotaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/QuotaStore.swift; sourceTree = SOURCE_ROOT; };
 		C71000000000000000000002 /* Glamo/App/GlamTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/App/GlamTypography.swift; sourceTree = SOURCE_ROOT; };
@@ -414,9 +414,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = JPTS6M4T5B;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Glamo/Resources/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
@@ -424,7 +424,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = website.ecloudapp.drivefiles;
+				PRODUCT_BUNDLE_IDENTIFIER = im.seex.lobo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -442,19 +442,17 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = JPTS6M4T5B;
 				GENERATE_INFOPLIST_FILE = NO;
-				GLAMO_ADS_TEST_MODE = YES;
-				GLAMO_GOOGLE_ADS_APP_ID = "ca-app-pub-3940256099942544~1458002511";
 				INFOPLIST_FILE = Glamo/Resources/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = website.ecloudapp.drivefiles;
+				PRODUCT_BUNDLE_IDENTIFIER = im.seex.lobo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

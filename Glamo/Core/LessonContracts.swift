@@ -207,14 +207,17 @@ struct AdConfiguration: Decodable {
     let adType: Int
     let advertiser: String?
     let config: AdUnitConfiguration
-    let displayInterval: Double?
+    // getV2 supplies the minimum time between ads in seconds.
+    let displayInterval: TimeInterval?
+    let maxHourlyImps: Int?
 
-    private enum CodingKeys: String, CodingKey { case adType, advertiser, config, displayInterval }
+    private enum CodingKeys: String, CodingKey { case adType, advertiser, config, displayInterval, maxHourlyImps }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         adType = try values.decode(Int.self, forKey: .adType)
         advertiser = try values.decodeIfPresent(String.self, forKey: .advertiser)
         config = try values.decode(AdUnitConfiguration.self, forKey: .config)
+        maxHourlyImps = try? values.decodeQuotaCount(forKey: .maxHourlyImps)
         if adType == 3 {
             // An invalid interstitial interval must not discard the rest of getV2.
             displayInterval = try? values.decodeMediaNumber(forKey: .displayInterval)
@@ -246,15 +249,44 @@ private extension KeyedDecodingContainer {
     }
 }
 
-enum AppOpenTiming {
-    // Server interval is in minutes. Missing/negative configuration is not permission to show.
-    static func isDue(intervalMinutes: Double?, lastShown: Date?, now: Date = Date()) -> Bool {
-        guard let minutes = intervalMinutes, minutes.isFinite, minutes >= 0,
-              (minutes * 60).isFinite else { return false }
-        guard let lastShown else { return true }
-        return now.timeIntervalSince(lastShown) >= minutes * 60
+enum AdDisplayTiming {
+    static func isDue(intervalSeconds: TimeInterval?, lastShown: Date?, now: Date = Date()) -> Bool {
+        guard let seconds = intervalSeconds, seconds.isFinite, seconds >= 0 else { return false }
+        guard seconds > 0, let lastShown else { return true }
+        return now.timeIntervalSince(lastShown) >= seconds
     }
 }
+
+struct AdImpressionHistory {
+    private let key: String
+    private let defaults: UserDefaults
+
+    init(key: String, defaults: UserDefaults = .standard) {
+        self.key = key
+        self.defaults = defaults
+    }
+
+    private var lastShown: Date? { defaults.object(forKey: key) as? Date }
+    private var hourlyKey: String { key + ".hourly" }
+
+    private func recentImpressions(at now: Date) -> [Date] {
+        // Older builds only saved the last impression. Count it once on upgrade.
+        let dates = defaults.array(forKey: hourlyKey) as? [Date] ?? lastShown.map { [$0] } ?? []
+        return dates.filter { now.timeIntervalSince($0) < 3_600 }
+    }
+
+    func isDue(intervalSeconds: TimeInterval?, maxHourlyImps: Int?, now: Date = Date()) -> Bool {
+        guard AdDisplayTiming.isDue(intervalSeconds: intervalSeconds, lastShown: lastShown, now: now) else { return false }
+        guard let limit = maxHourlyImps, limit > 0 else { return true }
+        return recentImpressions(at: now).count < limit
+    }
+
+    func record(at now: Date = Date()) {
+        defaults.set(recentImpressions(at: now) + [now], forKey: hourlyKey)
+        defaults.set(now, forKey: key)
+    }
+}
+
 struct AdUnitConfiguration: Decodable { let appId: String?; let adUnitId: String? }
 
 struct GoogleAdPlacement {
@@ -311,15 +343,13 @@ private extension ReleaseConfiguration {
     }
 }
 extension ReleaseConfiguration {
-    var appOpenInterval: Double? {
-        adList?.first { $0.adType == 1 && $0.advertiser?.lowercased() == "google" }?.displayInterval
+    var appOpenConfiguration: AdConfiguration? {
+        adList?.first { $0.adType == 1 && $0.advertiser?.lowercased() == "google" }
     }
 
-    var interstitialInterval: Double? {
+    var interstitialConfiguration: AdConfiguration? {
         let matches = (adList ?? []).filter { $0.adType == 3 && $0.advertiser?.lowercased() == "google" }
-        guard matches.count == 1, let interval = matches.first?.displayInterval,
-              interval >= 0, (interval * 60).isFinite else { return nil }
-        return interval
+        return matches.count == 1 ? matches.first : nil
     }
 }
 

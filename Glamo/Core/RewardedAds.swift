@@ -35,7 +35,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var appOpenStage = "idle"
     private var appOpenDeadline: Task<Void, Never>?
     private var appOpenAttempt: UUID?
-    private var appOpenHistoryKey: String?
+    private var pendingAppOpenImpression: AdImpressionHistory?
     private let interstitialLog = Logger(subsystem: GlamoConfiguration.appNamespace, category: "Interstitial")
     private var returnedFromBackground = false
     private var consentInfoUpdated = false
@@ -48,7 +48,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var preparedInterstitial: (ad: InterstitialAd, owner: String, unitID: String, expires: ContinuousClock.Instant)?
     private var interstitialPreload: Task<Void, Never>?
     private var presentingInterstitial: InterstitialAd?
-    private var interstitialPresentationHistoryKey: String?
+    private var pendingInterstitialImpression: AdImpressionHistory?
     private var refillInterstitial: (() -> Void)?
     private var unavailableReward: (() -> Void)?
     private var rewardGranted = false
@@ -222,19 +222,35 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         return InterstitialPreloadKey(owner: configuration.owner, unitID: configuration.placement.unitID)
     }
 
-    private func interstitialConfiguration(commerce: CommerceStore)
-        -> (placement: GoogleAdPlacement, interval: Double, owner: String)? {
+    private struct InterstitialConfiguration {
+        let placement: GoogleAdPlacement
+        let owner: String
+        let interval: TimeInterval
+        let maxHourlyImps: Int?
+        let history: AdImpressionHistory
+
+        var isDue: Bool {
+            history.isDue(intervalSeconds: interval, maxHourlyImps: maxHourlyImps)
+        }
+    }
+
+    private func interstitialConfiguration(commerce: CommerceStore) -> InterstitialConfiguration? {
         guard let owner = commerce.api.session?.userId.value, commerce.hasVerifiedRightsForCurrentAccount,
               !commerce.premium, canRequestAds,
-              let placement = GoogleAdPlacement.resolve(for: 3, packagedAppID: packagedAppID, release: commerce.release),
-              let interval = commerce.release?.interstitialInterval ?? (placement.isOfficialDemo ? 2 : nil) else { return nil }
-        return (placement, interval, owner)
+              let placement = GoogleAdPlacement.resolve(for: 3, packagedAppID: packagedAppID, release: commerce.release) else { return nil }
+        let config = commerce.release?.interstitialConfiguration
+        let seconds = config?.displayInterval.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        guard let interval = seconds ?? (placement.isOfficialDemo ? 2 : nil) else { return nil }
+        let key = "glamo.interstitial.last-presentation.\(placement.isOfficialDemo ? "demo" : "production")"
+        return InterstitialConfiguration(placement: placement, owner: owner, interval: interval,
+                                         maxHourlyImps: config?.maxHourlyImps, history: AdImpressionHistory(key: key))
     }
 
     func preloadInterstitial(commerce: CommerceStore) {
         guard !isPresenting, interstitialPreload == nil,
               let configuration = interstitialConfiguration(commerce: commerce) else { return }
-        let (placement, interval, owner) = configuration
+        let placement = configuration.placement
+        let owner = configuration.owner
         if let preparedInterstitial, preparedInterstitial.owner == owner,
            preparedInterstitial.unitID == placement.unitID,
            preparedInterstitial.expires > .now { return }
@@ -244,7 +260,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             guard let self else { return }
             defer { if !Task.isCancelled { self.interstitialPreload = nil } }
             let source = placement.isOfficialDemo ? "google-demo" : "getV2"
-            self.interstitialLog.info("Interstitial preload started, source=\(source, privacy: .public), intervalMinutes=\(interval)")
+            self.interstitialLog.info("Interstitial preload started, source=\(source, privacy: .public), intervalSeconds=\(configuration.interval), maxHourlyImps=\(configuration.maxHourlyImps ?? 0)")
             do {
                 let ad = try await InterstitialAd.load(with: placement.unitID, request: Request())
                 guard !Task.isCancelled, let current = self.interstitialConfiguration(commerce: commerce),
@@ -265,18 +281,27 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             && GoogleAdPlacement.resolve(for: 5, packagedAppID: packagedAppID, release: commerce.release) != nil
     }
 
-    func guideDue(commerce: CommerceStore) -> Bool {
+    private func eligibleInterstitial(commerce: CommerceStore) -> InterstitialConfiguration? {
         guard canPresentGuide, !commerce.busy, !commerce.preparingPurchase,
-              let (placement, interval, owner) = interstitialConfiguration(commerce: commerce),
-              let ad = preparedInterstitial, ad.owner == owner, ad.unitID == placement.unitID, ad.expires > .now else { return false }
-        let key = "glamo.interstitial.last-presentation.\(placement.isOfficialDemo ? "demo" : "production")"
-        let previous = UserDefaults.standard.object(forKey: key) as? Date
-        return AppOpenTiming.isDue(intervalMinutes: interval, lastShown: previous)
+              let configuration = interstitialConfiguration(commerce: commerce), configuration.isDue else { return nil }
+        return configuration
+    }
+
+    func guideDue(commerce: CommerceStore) -> Bool {
+        guard let configuration = eligibleInterstitial(commerce: commerce) else { return false }
+        guard let ad = preparedInterstitial, ad.owner == configuration.owner,
+              ad.unitID == configuration.placement.unitID, ad.expires > .now else {
+            preloadInterstitial(commerce: commerce)
+            return false
+        }
+        return true
     }
 
     func markGuideIfDue(commerce: CommerceStore) {
-        guard guideDue(commerce: commerce), let owner = commerce.api.session?.userId.value else { return }
-        UserDefaults.standard.set(owner, forKey: Self.pendingGuideKey)
+        guard let configuration = eligibleInterstitial(commerce: commerce) else { return }
+        // A manually opened plan screen can give a missing ad time to load before dismissal.
+        preloadInterstitial(commerce: commerce)
+        UserDefaults.standard.set(configuration.owner, forKey: Self.pendingGuideKey)
     }
 
     func finishGuide(after trigger: InterstitialTrigger, commerce: CommerceStore, owner: String) {
@@ -316,15 +341,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             interstitialLog.info("Interstitial skipped, event=\(event, privacy: .public), rightsVerified=\(commerce.hasVerifiedRightsForCurrentAccount), plus=\(commerce.premium), consentAllowsAds=\(self.canRequestAds)")
             return
         }
-        let (placement, interval, owner) = configuration
-        let historyKey = "glamo.interstitial.last-presentation.\(placement.isOfficialDemo ? "demo" : "production")"
-        guard AppOpenTiming.isDue(intervalMinutes: interval,
-                                  lastShown: UserDefaults.standard.object(forKey: historyKey) as? Date) else {
-            interstitialLog.info("Interstitial skipped, event=\(event, privacy: .public), reason=interval, minutes=\(interval)")
+        guard configuration.isDue else {
+            interstitialLog.info("Interstitial skipped, event=\(event, privacy: .public), reason=frequency-limit, intervalSeconds=\(configuration.interval), maxHourlyImps=\(configuration.maxHourlyImps ?? 0)")
             return
         }
-        guard let inventory = preparedInterstitial, inventory.owner == owner,
-              inventory.unitID == placement.unitID, inventory.expires > .now else {
+        guard let inventory = preparedInterstitial, inventory.owner == configuration.owner,
+              inventory.unitID == configuration.placement.unitID, inventory.expires > .now else {
             interstitialLog.info("Interstitial skipped, event=\(event, privacy: .public), reason=inventory-not-ready")
             preloadInterstitial(commerce: commerce)
             return
@@ -338,7 +360,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             return
         }
         presentingInterstitial = inventory.ad
-        interstitialPresentationHistoryKey = historyKey
+        pendingInterstitialImpression = configuration.history
         refillInterstitial = { [weak self] in self?.preloadInterstitial(commerce: commerce) }
         inventory.ad.fullScreenContentDelegate = self
         isPresenting = true
@@ -354,7 +376,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
 
     private func finishInterstitial() {
         presentingInterstitial = nil
-        interstitialPresentationHistoryKey = nil
+        pendingInterstitialImpression = nil
         isPresenting = false
         let refill = refillInterstitial
         refillInterstitial = nil
@@ -561,18 +583,23 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                     self.appOpenLog.error("App-open configuration missing, invalid or inconsistent with the packaged App ID")
                     self.finishAppOpen(attempt: attempt, reason: "ad-configuration-unavailable"); return
                 }
-                let interval = commerce.release?.appOpenInterval ?? (placement.isOfficialDemo ? 0 : nil)
                 let key = "glamo.app-open.last-impression.\(commerce.api.configuration.servicePackageName).\(commerce.api.configuration.apiBaseURL?.host ?? "none").\(placement.isOfficialDemo ? "demo" : "production")"
-                self.appOpenLog.info("App-open rights/configuration ready; intervalMinutes=\(interval ?? -1)")
+                let history = AdImpressionHistory(key: key)
+                let isDue = {
+                    let config = commerce.release?.appOpenConfiguration
+                    let interval = config?.displayInterval ?? (placement.isOfficialDemo ? 0 : nil)
+                    return history.isDue(intervalSeconds: interval, maxHourlyImps: config?.maxHourlyImps)
+                }
                 if self.appOpenAttempt == attempt { self.appOpenStage = "ad-preparation" }
                 // Consent can finish independently of this app-open presentation opportunity.
                 await self.consentTask?.value
                 try Task.checkCancellation()
                 try self.prepareSDK()
-                guard AppOpenTiming.isDue(intervalMinutes: interval,
-                    lastShown: UserDefaults.standard.object(forKey: key) as? Date) else {
+                guard isDue() else {
+                    let config = commerce.release?.appOpenConfiguration
+                    self.appOpenLog.info("App-open skipped; intervalSeconds=\(config?.displayInterval ?? -1), maxHourlyImps=\(config?.maxHourlyImps ?? 0)")
                     Task { _ = try? await self.preloadAppOpen(for: placement) }
-                    self.finishAppOpen(attempt: attempt, reason: "interval-not-due")
+                    self.finishAppOpen(attempt: attempt, reason: "frequency-limit")
                     return
                 }
                 try await self.preloadAppOpen(for: placement)
@@ -582,9 +609,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                       commerce.api.session?.userId.value == owner,
                       !commerce.premium, UIApplication.shared.applicationState == .active,
                       !self.busy, !self.isPresenting, !commerce.busy, !commerce.preparingPurchase,
-                      !accountAccess.isBusy, self.canRequestAds,
-                      AppOpenTiming.isDue(intervalMinutes: interval,
-                        lastShown: UserDefaults.standard.object(forKey: key) as? Date) else {
+                      !accountAccess.isBusy, self.canRequestAds, isDue() else {
                     self.finishAppOpen(attempt: attempt); return
                 }
                 do { try ad.canPresent(from: nil) }
@@ -594,7 +619,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                 self.appOpenStage = "presenting"
                 self.appOpenLog.info("App-open ad ready; presenting")
                 self.appOpenAd = ad
-                self.appOpenHistoryKey = key
+                self.pendingAppOpenImpression = history
                 ad.fullScreenContentDelegate = self
                 self.appOpenDeadline?.cancel()
                 self.isPreparingAppOpen = false
@@ -630,23 +655,22 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         appOpenTask = nil
         appOpenAd = nil
         presentedPlacement = nil
-        appOpenHistoryKey = nil
+        pendingAppOpenImpression = nil
         isPreparingAppOpen = false
         isPresenting = false
         startupFinished = true
     }
 
     func adDidRecordImpression(_ ad: FullScreenPresentingAd) {
-        guard let current = appOpenAd, ad === current, let key = appOpenHistoryKey else { return }
-        UserDefaults.standard.set(Date(), forKey: key)
-        appOpenLog.info("App-open impression recorded")
-    }
-
-    func adWillPresentFullScreenContent(_ ad: FullScreenPresentingAd) {
-        guard let current = presentingInterstitial, ad === current,
-              let historyKey = interstitialPresentationHistoryKey else { return }
-        UserDefaults.standard.set(Date(), forKey: historyKey)
-        interstitialLog.info("Interstitial full-screen presentation started")
+        if let current = appOpenAd, ad === current, let history = pendingAppOpenImpression {
+            pendingAppOpenImpression = nil
+            history.record()
+            appOpenLog.info("App-open impression recorded")
+        } else if let current = presentingInterstitial, ad === current, let history = pendingInterstitialImpression {
+            pendingInterstitialImpression = nil
+            history.record()
+            interstitialLog.info("Interstitial impression recorded")
+        }
     }
 
     func privacyOptions() async {

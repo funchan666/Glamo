@@ -1,6 +1,6 @@
 import Foundation
 
-// Standalone contract regression checks; compile alongside Glamo/Core/LessonContracts.swift.
+// Contract regression checks for LessonContracts.swift and its model dependencies.
 // Fixtures contain no account, token or real media URL.
 @main
 enum ModelContractChecks {
@@ -15,18 +15,27 @@ enum ModelContractChecks {
         precondition(seconds.expiration == millis.expiration && seconds.expiration == iso.expiration)
         let ad = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":1,"advertiser":"google","config":{"appId":"demo","adUnitId":"demo"},"displayInterval":5,"adOrder":"15","showIntervalRows":null,"maxHourlyImps":"0"}"#.utf8))
         precondition(ad.displayInterval == 5)
-        let stringInterval = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":1,"config":{},"displayInterval":"2.5"}"#.utf8))
-        precondition(stringInterval.displayInterval == 2.5)
+        let interstitial = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":3,"advertiser":"google","config":{},"displayInterval":"2.5","maxHourlyImps":"3"}"#.utf8))
+        let release = ReleaseConfiguration(adList: [ad, interstitial])
+        let appOpenInterval = release.appOpenConfiguration?.displayInterval
+        let interstitialInterval = release.interstitialConfiguration?.displayInterval
+        precondition(appOpenInterval == 5 && interstitialInterval == 2.5)
+        precondition(release.interstitialConfiguration?.maxHourlyImps == 3)
+        precondition(release.appOpenConfiguration?.maxHourlyImps == 0)
+        try checkAdFrequencyLimits(decoder: decoder)
         let missingInterval = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":1,"config":{}}"#.utf8))
+        precondition(missingInterval.maxHourlyImps == nil)
         let now = Date(timeIntervalSince1970: 1000)
-        precondition(!AppOpenTiming.isDue(intervalMinutes: missingInterval.displayInterval, lastShown: nil, now: now))
-        precondition(AppOpenTiming.isDue(intervalMinutes: 5, lastShown: nil, now: now))
-        precondition(!AppOpenTiming.isDue(intervalMinutes: 5, lastShown: now.addingTimeInterval(-299), now: now))
-        precondition(AppOpenTiming.isDue(intervalMinutes: 5, lastShown: now.addingTimeInterval(-300), now: now))
-        precondition(AppOpenTiming.isDue(intervalMinutes: 0, lastShown: now, now: now))
-        precondition(!AppOpenTiming.isDue(intervalMinutes: -1, lastShown: nil, now: now))
-        precondition(!AppOpenTiming.isDue(intervalMinutes: .infinity, lastShown: nil, now: now))
-        precondition(!AppOpenTiming.isDue(intervalMinutes: 1, lastShown: now.addingTimeInterval(60), now: now))
+        precondition(!AdDisplayTiming.isDue(intervalSeconds: missingInterval.displayInterval, lastShown: nil, now: now))
+        precondition(AdDisplayTiming.isDue(intervalSeconds: appOpenInterval, lastShown: nil, now: now))
+        precondition(!AdDisplayTiming.isDue(intervalSeconds: appOpenInterval, lastShown: now.addingTimeInterval(-4), now: now))
+        precondition(AdDisplayTiming.isDue(intervalSeconds: appOpenInterval, lastShown: now.addingTimeInterval(-5), now: now))
+        precondition(!AdDisplayTiming.isDue(intervalSeconds: interstitialInterval, lastShown: now.addingTimeInterval(-2), now: now))
+        precondition(AdDisplayTiming.isDue(intervalSeconds: interstitialInterval, lastShown: now.addingTimeInterval(-2.5), now: now))
+        precondition(AdDisplayTiming.isDue(intervalSeconds: 0, lastShown: now, now: now))
+        precondition(!AdDisplayTiming.isDue(intervalSeconds: -1, lastShown: nil, now: now))
+        precondition(!AdDisplayTiming.isDue(intervalSeconds: .infinity, lastShown: nil, now: now))
+        precondition(!AdDisplayTiming.isDue(intervalSeconds: 1, lastShown: now.addingTimeInterval(1), now: now))
         // Optional billing configuration must not send an empty verification key.
         for json in [#"{}"#, #"{"iosVerifyShareKey":null}"#, #"{"iosVerifyShareKey":"  "}"#] {
             let billing = try decoder.decode(IOSBillingConfiguration.self, from: Data(json.utf8))
@@ -42,6 +51,61 @@ enum ModelContractChecks {
         let restoredBilling = try decoder.decode(IOSBillingConfiguration.self, from: JSONEncoder().encode(originalBilling))
         precondition(restoredBilling.verificationFields["iosVerifyShareKey"] as? String == "test-verification-key")
         precondition(restoredBilling.verificationFields["sandBoxTest"] as? Bool == true)
-        print("PASS: URL schemes, entitlement timestamps, app-open interval boundaries and optional billing configuration")
+        print("PASS: URL schemes, entitlement timestamps, ad intervals, rolling ad limits, optional billing configuration")
+    }
+
+    private static func checkAdFrequencyLimits(decoder: JSONDecoder) throws {
+        for value in ["2", #""2""#] {
+            let json = #"{"adType":1,"config":{},"maxHourlyImps":\#(value)}"#
+            let ad = try decoder.decode(AdConfiguration.self, from: Data(json.utf8))
+            precondition(ad.maxHourlyImps == 2)
+        }
+        for value in ["null", "-1", "1.5", #""invalid""#] {
+            let json = #"{"adType":1,"config":{},"displayInterval":5,"maxHourlyImps":\#(value)}"#
+            let ad = try decoder.decode(AdConfiguration.self, from: Data(json.utf8))
+            precondition(ad.maxHourlyImps == nil && ad.displayInterval == 5)
+        }
+
+        let suite = "AdFrequencyChecks.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "last-impression"
+        let first = Date(timeIntervalSince1970: 3_550)
+        defaults.set(first, forKey: key)
+        let history = AdImpressionHistory(key: key, defaults: defaults)
+        let second = first.addingTimeInterval(60)
+        // A legacy impression just before the hour still counts just after it.
+        precondition(!history.isDue(intervalSeconds: 5, maxHourlyImps: 1, now: second))
+        precondition(history.isDue(intervalSeconds: 5, maxHourlyImps: 2, now: second))
+        history.record(at: second)
+
+        let restored = AdImpressionHistory(key: key, defaults: defaults)
+        precondition(!restored.isDue(intervalSeconds: 5, maxHourlyImps: 0, now: second))
+        precondition(restored.isDue(intervalSeconds: 5, maxHourlyImps: 0, now: second.addingTimeInterval(5)))
+        precondition(!restored.isDue(intervalSeconds: 0, maxHourlyImps: 2, now: second))
+        precondition(restored.isDue(intervalSeconds: 0, maxHourlyImps: 0, now: second))
+        precondition(!restored.isDue(intervalSeconds: 5, maxHourlyImps: 2, now: first.addingTimeInterval(3_599)))
+        let boundary = first.addingTimeInterval(3_600)
+        precondition(restored.isDue(intervalSeconds: 5, maxHourlyImps: 2, now: boundary))
+        precondition(!restored.isDue(intervalSeconds: 3_600, maxHourlyImps: 2, now: boundary))
+        restored.record(at: boundary)
+        precondition(!restored.isDue(intervalSeconds: 0, maxHourlyImps: 2, now: second.addingTimeInterval(3_599)))
+        precondition(restored.isDue(intervalSeconds: 0, maxHourlyImps: 2, now: second.addingTimeInterval(3_600)))
+
+        // Both interstitial triggers share one budget, independent from app-open ads.
+        let save = AdImpressionHistory(key: "interstitial", defaults: defaults)
+        let playback = AdImpressionHistory(key: "interstitial", defaults: defaults)
+        precondition(save.isDue(intervalSeconds: 0, maxHourlyImps: 1, now: boundary))
+        save.record(at: boundary)
+        precondition(!playback.isDue(intervalSeconds: 0, maxHourlyImps: 1, now: boundary))
+        precondition(!playback.isDue(intervalSeconds: 10, maxHourlyImps: 0, now: boundary))
+        precondition(playback.isDue(intervalSeconds: 0, maxHourlyImps: 0, now: boundary))
+        precondition(playback.isDue(intervalSeconds: 10, maxHourlyImps: 2, now: boundary.addingTimeInterval(10)))
+        let json = #"{"adList":[{"adType":1,"advertiser":"google","config":{},"displayInterval":0,"maxHourlyImps":"0"},{"adType":3,"advertiser":"google","config":{},"displayInterval":"0","maxHourlyImps":0}]}"#
+        let zero = try decoder.decode(ReleaseConfiguration.self, from: Data(json.utf8))
+        for config in [zero.appOpenConfiguration, zero.interstitialConfiguration] {
+            precondition(config?.displayInterval == 0 && config?.maxHourlyImps == 0)
+            precondition(playback.isDue(intervalSeconds: config?.displayInterval, maxHourlyImps: config?.maxHourlyImps, now: boundary))
+        }
     }
 }
