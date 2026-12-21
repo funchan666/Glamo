@@ -528,6 +528,7 @@ struct CloudFolderPage: View {
     let owner: ServiceID
     var parentPath: [String] = []
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var capacity: CloudSpaceStore
     @Environment(\.dismiss) private var dismiss
     @State private var creating = false
@@ -562,7 +563,10 @@ struct CloudFolderPage: View {
                                       emptyAction: locked ? nil : { creating = true })
                         .padding(.vertical, 12)
                 }
-                .refreshable { refresh &+= 1 }
+                .refreshable {
+                    refresh &+= 1
+                    try? await capacity.refreshPlanAndUsage(commerce: commerce, owner: owner)
+                }
             }
             .padding(.horizontal, DriveStyle.pageInset).padding(.top, 8)
             .frame(maxWidth: 680).frame(maxWidth: .infinity)
@@ -594,6 +598,7 @@ struct CloudDriveEditor: View {
     let node: CloudDriveNode?
     let parentNode: CloudDriveNode?
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var capacity: CloudSpaceStore
     @Environment(\.dismiss) private var dismiss
     @State private var mode: Mode
@@ -749,7 +754,7 @@ struct CloudDriveEditor: View {
             ProgressView().accessibilityLabel("Calculating…")
         } else {
             ErrorNote(message: "Cloud space could not be calculated.")
-            Button { Task { try? await capacity.refresh(api: api, owner: owner, force: true) } } label: {
+            Button { Task { try? await capacity.refreshPlanAndUsage(commerce: commerce, owner: owner) } } label: {
                 LocalizedText("Retry")
             }.buttonStyle(DriveEmptyActionStyle())
         }

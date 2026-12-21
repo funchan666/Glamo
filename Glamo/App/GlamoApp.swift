@@ -58,7 +58,7 @@ private struct CloudSpaceLifecycle: ViewModifier {
     @Environment(\.scenePhase) private var phase
 
     private func configure() {
-        capacity.configure(owner: api.session?.userId, isPlus: commerce.hasVerifiedMembership,
+        capacity.configure(owner: api.session?.userId, isPlus: commerce.storageMembership,
                            policy: commerce.release?.cloudStoragePolicy)
     }
 
@@ -69,7 +69,7 @@ private struct CloudSpaceLifecycle: ViewModifier {
         let deadline = min(expiry ?? capacity.nextReset, capacity.nextReset)
         content
             .onChange(of: owner, initial: true) { _, _ in configure() }
-            .onChange(of: commerce.hasVerifiedMembership) { _, _ in configure() }
+            .onChange(of: commerce.storageMembership) { _, _ in configure() }
             .onChange(of: policy) { _, _ in configure() }
             .onChange(of: phase) { _, newPhase in
                 if newPhase == .active {

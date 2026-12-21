@@ -41,7 +41,7 @@ struct CloudResourcePreview: View {
     private struct PreviewRequest: Equatable {
         let attempt: Int
         let locked: Bool?
-        let capacity: Int64
+        let capacity: Int64?
         let revision: UInt
     }
 
@@ -273,7 +273,7 @@ struct OwnedPreviewPage: View {
                 CloudMediaStatus(title: node.name, loading: "Preparing file…", error: error, retry: { attempt += 1 })
             }
         }
-        .task(id: [String(api.cloudDriveRevision), String(attempt), String(capacity.capacityBytes)]) {
+        .task(id: [String(api.cloudDriveRevision), String(attempt), capacity.capacityBytes.map { String($0) } ?? "unknown"]) {
             verified = nil
             error = nil
             do {

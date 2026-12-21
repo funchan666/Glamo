@@ -28,6 +28,7 @@ final class CommerceStore: NSObject, ObservableObject {
     @Published private(set) var release: ReleaseConfiguration?
     @Published private(set) var rightsVerified = false
     @Published private var serverExpiration: Date?
+    @Published private var storageProfileOwner: String?
     @Published private var emailBonus: EmailBonus?
     @Published private(set) var canOfferEmailBonus = false
 
@@ -126,6 +127,14 @@ final class CommerceStore: NSObject, ObservableObject {
             || accountBonus?.isActive == true
     }
     var hasVerifiedMembership: Bool { hasVerifiedRightsForCurrentAccount && premium }
+
+    // Keep this owner's known plan while a refresh is in flight. An unresolved
+    // profile must not silently turn a Plus drive into a free one.
+    var storageMembership: Bool? {
+        guard let owner = api.session?.userId.value,
+              hasVerifiedRightsForCurrentAccount || storageProfileOwner == owner else { return nil }
+        return premium
+    }
     var canExportMedia: Bool { hasVerifiedMembership }
     func requireMediaExport() throws {
         guard hasVerifiedRightsForCurrentAccount else {
@@ -183,7 +192,13 @@ final class CommerceStore: NSObject, ObservableObject {
         guard refreshID == id, !Task.isCancelled else { return }
         rightsVerified = false
         let userID = api.session?.userId.value
-        if ownerID != userID { serverExpiration = nil; release = nil; releaseConfigurationError = nil; ownerID = userID }
+        if ownerID != userID {
+            storageProfileOwner = nil
+            serverExpiration = nil
+            release = nil
+            releaseConfigurationError = nil
+            ownerID = userID
+        }
         quota.configure(userID: userID, policy: policy, remote: nil)
         guard userID != nil else { return }
         error = nil
@@ -191,9 +206,8 @@ final class CommerceStore: NSObject, ObservableObject {
         async let configurationRequest = api.releaseConfiguration()
         async let rightsRequest = api.rights()
         do {
-            var configuration = try await configurationRequest
+            let configuration = try await configurationRequest
             guard refreshID == id, api.session?.userId.value == userID else { return }
-            if configuration.cloudStoragePolicy == nil { configuration.cloudStoragePolicy = release?.cloudStoragePolicy }
             release = configuration
             releaseConfigurationError = nil
         } catch {
@@ -208,8 +222,13 @@ final class CommerceStore: NSObject, ObservableObject {
             let rights = try await rightsRequest
             guard refreshID == id, api.session?.userId.value == userID else { return }
             serverExpiration = rights.expiration
+            storageProfileOwner = ownerID
             rightsVerified = true
-        } catch { if refreshID == id, self.error == nil { self.error = error.localizedDescription } }
+        } catch {
+            guard refreshID == id, api.session?.userId.value == userID else { return }
+            storageProfileOwner = nil
+            if self.error == nil { self.error = error.localizedDescription }
+        }
         retryPending()
     }
     func purchase(planID: String) async {
@@ -492,6 +511,7 @@ final class CommerceStore: NSObject, ObservableObject {
             let rights = try await api.rights()
             guard api.session?.userId == owner, ownerID == owner.value else { return }
             serverExpiration = rights.expiration
+            storageProfileOwner = ownerID
             rightsVerified = true
             error = nil
             message = hasPaidAccess ? "Purchase confirmed." : "Purchase confirmed. Plus access has not updated yet."

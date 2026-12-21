@@ -580,7 +580,7 @@ struct LinkedVideoView: View {
         let retry: Int
         let visible: Bool
         let locked: Bool
-        let capacity: Int64
+        let capacity: Int64?
         let revision: UInt
     }
 

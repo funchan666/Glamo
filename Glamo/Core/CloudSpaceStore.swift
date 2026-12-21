@@ -43,6 +43,7 @@ final class CloudSpaceStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
+    var baseGB: Int? { policy.baseGB }
     var rewardGB: Int { policy.rewardGB }
     var capacityBytes: Int64? { policy.capacityBytes(isPlus: plus, rewardCount: dailyRewards.count) }
     var hasCurrentInventory: Bool { currentInventory != nil }
@@ -138,7 +139,8 @@ final class CloudSpaceStore: ObservableObject {
         var rewards = dailyRewards
         guard rewards.ids.insert(id.uuidString).inserted else { return nil }
         rewards.count += 1
-        defaults.set(["day": day, "count": rewards.count, "ids": Array(rewards.ids)], forKey: claimKey(owner))
+        let stored: [String: Any] = ["day": day, "count": rewards.count, "ids": Array(rewards.ids)]
+        defaults.set(stored, forKey: claimKey(owner))
         dailyRewards = rewards
         recalculateLocks()
         return rewardGB
@@ -195,6 +197,17 @@ final class CloudSpaceStore: ObservableObject {
         try await refresh(api: api, owner: owner, resolving: link)
         guard currentInventory != nil else { throw CloudSpaceError.unavailable }
         return node(forLink: link, owner: owner)
+    }
+
+    // An explicit refresh reloads both the plan and the directory that uses it.
+    func refreshPlanAndUsage(commerce: CommerceStore, owner: ServiceID) async throws {
+        let api = commerce.api
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+        await commerce.refresh()
+        try Task.checkCancellation()
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+        configure(owner: owner, isPlus: commerce.storageMembership, policy: commerce.release?.cloudStoragePolicy)
+        try await refresh(api: api, owner: owner, force: true)
     }
 
     func refresh(api: APIClient, owner: ServiceID, force: Bool = false, resolving link: String? = nil) async throws {

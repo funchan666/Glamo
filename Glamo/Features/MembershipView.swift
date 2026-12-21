@@ -578,14 +578,18 @@ private struct CloudSpaceUsageSummary: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let total = capacity.capacityBytes.formatted(.byteCount(style: .file).locale(locale))
         VStack(alignment: .leading, spacing: 6) {
-            if let used = capacity.usedBytes {
-                let amount = used.formatted(.byteCount(style: .file).locale(locale))
-                Text(verbatim: "\(amount) / \(total)")
-                DriveMeter(value: Double(used) / Double(max(1, capacity.capacityBytes)), thickness: 6)
+            if let bytes = capacity.capacityBytes {
+                let total = bytes.formatted(.byteCount(style: .file).locale(locale))
+                if let used = capacity.usedBytes {
+                    let amount = used.formatted(.byteCount(style: .file).locale(locale))
+                    Text(verbatim: "\(amount) / \(total)")
+                    if bytes > 0 { DriveMeter(value: Double(used) / Double(bytes), thickness: 6) }
+                } else {
+                    LocalizedText("Total cloud space: %@", total)
+                }
             } else {
-                LocalizedText("Total cloud space: %@", total)
+                LocalizedText(capacity.isRefreshing ? "Calculating…" : "Cloud space could not be calculated.")
             }
         }
         .driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
@@ -602,15 +606,16 @@ private struct CloudSpaceBalance: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let total = capacity.capacityBytes.formatted(.byteCount(style: .file).locale(locale))
         Group {
-            if let available = capacity.remainingBytes {
+            if let total = capacity.capacityBytes, let available = capacity.remainingBytes {
                 LocalizedText("%@ available of %@",
                               available.formatted(.byteCount(style: .file).locale(locale)),
-                              total)
+                              total.formatted(.byteCount(style: .file).locale(locale)))
             } else {
                 VStack(alignment: .leading, spacing: 3) {
-                    LocalizedText("Total cloud space: %@", total)
+                    if let total = capacity.capacityBytes {
+                        LocalizedText("Total cloud space: %@", total.formatted(.byteCount(style: .file).locale(locale)))
+                    }
                     LocalizedText(capacity.isRefreshing ? "Calculating…" : "Cloud space could not be calculated.")
                 }
             }
@@ -668,6 +673,10 @@ struct CloudSpaceNotice: View {
                 }
                 if let error { ErrorNote(message: error) }
                 if commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership {
+                    if let base = capacity.baseGB {
+                        LocalizedText("Free plan · %@ GB", base.formatted(.number.locale(locale)))
+                            .driveFont(14, relativeTo: .footnote, weight: .medium)
+                    }
                     if capacity.rewardGB > 0 {
                         LocalizedText("Rewards left today: %@ · %@ GB each",
                                       capacity.remainingRewards.formatted(.number.locale(locale)),
@@ -727,9 +736,7 @@ struct CloudSpaceNotice: View {
         do {
             try await api.prepareVisitor()
             guard let owner = api.session?.userId else { throw GlamoError.unauthorized }
-            if !commerce.hasVerifiedRightsForCurrentAccount { await commerce.refresh() }
-            try Task.checkCancellation()
-            try await capacity.refresh(api: api, owner: owner, force: true)
+            try await capacity.refreshPlanAndUsage(commerce: commerce, owner: owner)
         } catch { self.error = error.localizedDescription }
     }
 

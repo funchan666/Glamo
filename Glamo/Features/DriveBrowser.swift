@@ -337,8 +337,12 @@ struct DriveBrowser: View {
             .scrollBounceBehavior(.basedOnSize)
             .refreshable {
                 cloudRefresh &+= 1
-                if api.session != nil {
-                    await commerce.refresh()
+                if let owner = api.session?.userId {
+                    if folder == nil && showsCloudFiles {
+                        try? await inventory.refreshPlanAndUsage(commerce: commerce, owner: owner)
+                    } else {
+                        await commerce.refresh()
+                    }
                     if let release = commerce.release { await library.refreshPackageCollections(release.lcList?.us ?? [], api: api) }
                 }
             }

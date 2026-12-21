@@ -73,7 +73,32 @@ enum ModelContractChecks {
         let zero = try decoder.decode(ReleaseConfiguration.self, from: Data(encoded.utf8))
         precondition(zero.cloudStoragePolicy?.baseGB == 0)
         precondition(zero.cloudStoragePolicy?.dailyRewardLimit == 0)
-        precondition(zero.cloudStoragePolicy?.rewardGB == nil)
+        precondition(zero.cloudStoragePolicy?.rewardGB == 0)
+        precondition(zero.cloudStoragePolicy?.capacityBytes(isPlus: false, rewardCount: 1) == 0)
+
+        let empty = try decoder.decode(ReleaseConfiguration.self, from: Data("{}".utf8))
+        precondition(empty.cloudStoragePolicy?.baseGB == 5)
+        precondition(empty.cloudStoragePolicy?.dailyRewardLimit == 3)
+        precondition(empty.cloudStoragePolicy?.rewardGB == 2)
+
+        func policy(_ fields: String) throws -> CloudStoragePolicy {
+            try decoder.decode(CloudStoragePolicy.self, from: Data(fields.utf8))
+        }
+        let sample = try policy(#"{"favoriteBaseLimit":5,"dailyWatchLimit":5,"firstAdRewardWatchCount":3}"#)
+        precondition(sample.capacityBytes(isPlus: false, rewardCount: 5) == 20_000_000_000)
+        precondition(sample.capacityBytes(isPlus: true, rewardCount: 5) == 10_000_000_000_000)
+        precondition(sample.capacityBytes(isPlus: nil, rewardCount: 0) == nil)
+        let legacy = try policy(#"{"favoriteBaseLimit":null,"unlimitedAfterAdCount":"8","dailyWatchLimit":null}"#)
+        precondition(legacy.baseGB == 8 && legacy.dailyRewardLimit == 3)
+        let changed = try policy(#"{"favoriteBaseLimit":0,"unlimitedAfterAdCount":8,"firstAdRewardWatchCount":4}"#)
+        precondition(changed.baseGB == 0)
+        // The same completed rewards reflect the current configuration.
+        precondition(sample.capacityBytes(isPlus: false, rewardCount: 2) == 11_000_000_000)
+        precondition(changed.capacityBytes(isPlus: false, rewardCount: 2) == 8_000_000_000)
+        let invalid = try policy(#"{"favoriteBaseLimit":-1,"unlimitedAfterAdCount":9,"dailyWatchLimit":true,"firstAdRewardWatchCount":1.5}"#)
+        precondition(invalid.baseGB == nil && invalid.dailyRewardLimit == 0 && invalid.rewardGB == 0)
+        precondition(invalid.capacityBytes(isPlus: false, rewardCount: 0) == nil)
+        precondition(sample.capacityBytes(isPlus: false, rewardCount: Int.max) == nil)
     }
 
     private static func checkAdFrequencyLimits(decoder: JSONDecoder) throws {
