@@ -95,6 +95,7 @@ struct EmailAccountSheet: View {
     @State private var address = ""
     @State private var sentTo: String?
     @State private var code = ""
+    @State private var resent = false
     @State private var error: String?
     @State private var result: String?
     @State private var submitting = false
@@ -182,6 +183,10 @@ struct EmailAccountSheet: View {
     @ViewBuilder private var form: some View {
         if let sentTo {
             VStack(alignment: .leading, spacing: 4) {
+                if resent {
+                    LocalizedText("A new code was sent.")
+                        .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(DriveStyle.link)
+                }
                 LocalizedText("Enter the 4–6 digit code sent to")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                 Text(verbatim: sentTo).font(.glam(.body, weight: .semibold)).privacySensitive()
@@ -205,6 +210,7 @@ struct EmailAccountSheet: View {
             DriveDialogActions {
                 Button {
                     self.sentTo = nil
+                    resent = false
                     code = ""
                     error = nil
                     focus = .address
@@ -233,6 +239,7 @@ struct EmailAccountSheet: View {
         address = ""
         code = ""
         sentTo = nil
+        resent = false
         error = nil
     }
 
@@ -250,7 +257,7 @@ struct EmailAccountSheet: View {
         if binding {
             let input = code.trimmingCharacters(in: .whitespacesAndNewlines)
             guard sentTo == email, (4...6).contains(input.count),
-                  input.allSatisfy({ $0.isNumber && $0.wholeNumberValue.map { (0...9).contains($0) } == true }) else {
+                  input.unicodeScalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) else {
                 error = "Enter a 4–6 digit verification code."
                 focus = .code
                 return
@@ -259,6 +266,8 @@ struct EmailAccountSheet: View {
             verification = input.compactMap(\.wholeNumberValue).map(String.init).joined()
         }
         let changing = linked != nil
+        let resending = !binding && sentTo != nil
+        resent = false
         focus = nil
         error = nil
         submitting = true
@@ -272,9 +281,11 @@ struct EmailAccountSheet: View {
                 if binding {
                     result = changing ? "Email changed." : "Email linked."
                     clearFields()
+                    submitting = false
                     await commerce.refresh(afterEntitlementChange: true)
                 } else {
                     sentTo = email
+                    resent = resending
                     code = ""
                     focus = .code
                 }
