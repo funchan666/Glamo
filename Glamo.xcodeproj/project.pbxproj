@@ -45,6 +45,9 @@
 		EC1210000000000000000031 /* Glamo/Features/SharedFileRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000032 /* Glamo/Features/SharedFileRow.swift */; };
 		EC1210000000000000000041 /* Glamo/Features/CloudFileDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000042 /* Glamo/Features/CloudFileDownloadView.swift */; };
 		EC1210000000000000000051 /* Glamo/Core/CloudSpaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1210000000000000000052 /* Glamo/Core/CloudSpaceStore.swift */; };
+		ECAD00000000000000000013 /* LiftoffMonetizeAdapterTarget in Frameworks */ = {isa = PBXBuildFile; productRef = ECAD00000000000000000012 /* LiftoffMonetizeAdapterTarget */; };
+		ECAD00000000000000000023 /* PangleAdapterTarget in Frameworks */ = {isa = PBXBuildFile; productRef = ECAD00000000000000000022 /* PangleAdapterTarget */; };
+		ECAD00000000000000000033 /* UnityAdapterTarget in Frameworks */ = {isa = PBXBuildFile; productRef = ECAD00000000000000000032 /* UnityAdapterTarget */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -106,6 +109,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ECAD00000000000000000013 /* LiftoffMonetizeAdapterTarget in Frameworks */,
+				ECAD00000000000000000023 /* PangleAdapterTarget in Frameworks */,
+				ECAD00000000000000000033 /* UnityAdapterTarget in Frameworks */,
 				8B7AC1860EA6FD5B4C472DA6 /* GoogleMobileAds in Frameworks */,
 				50ADE255338BE02989CA8513 /* GoogleUserMessagingPlatform in Frameworks */,
 			);
@@ -184,6 +190,9 @@
 			);
 			name = Glamo;
 			packageProductDependencies = (
+				ECAD00000000000000000012 /* LiftoffMonetizeAdapterTarget */,
+				ECAD00000000000000000022 /* PangleAdapterTarget */,
+				ECAD00000000000000000032 /* UnityAdapterTarget */,
 				1E2EBF992EE4434C89FA31D5 /* GoogleMobileAds */,
 				0329FE2EF997A30C91906438 /* GoogleUserMessagingPlatform */,
 			);
@@ -221,6 +230,9 @@
 			);
 			mainGroup = 0D6E4079E36703EBD37C0072;
 			packageReferences = (
+				ECAD00000000000000000011 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-liftoffmonetize" */,
+				ECAD00000000000000000021 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-pangle" */,
+				ECAD00000000000000000031 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-unity" */,
 				8D9B57A96758071C65350C25 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
 				A5A54C007ADCB895B9E4300F /* XCRemoteSwiftPackageReference "swift-package-manager-google-user-messaging-platform" */,
 			);
@@ -488,6 +500,30 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		ECAD00000000000000000011 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-liftoffmonetize" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/googleads-mobile-ios-mediation-liftoffmonetize.git";
+			requirement = {
+				kind = revision;
+				revision = c99e66c76f0ea2cd087c4aea822cfee21a71ca03;
+			};
+		};
+		ECAD00000000000000000021 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-pangle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/googleads-mobile-ios-mediation-pangle.git";
+			requirement = {
+				kind = revision;
+				revision = 2afa4a6af166de09ee9ef2feb89716ded41e3072;
+			};
+		};
+		ECAD00000000000000000031 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-unity" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/googleads-mobile-ios-mediation-unity.git";
+			requirement = {
+				kind = revision;
+				revision = 85ed786e866d6de9cdb30c9059c36d77bcb76af4;
+			};
+		};
 		8D9B57A96758071C65350C25 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
@@ -516,6 +552,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 8D9B57A96758071C65350C25 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
 			productName = GoogleMobileAds;
+		};
+		ECAD00000000000000000012 /* LiftoffMonetizeAdapterTarget */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ECAD00000000000000000011 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-liftoffmonetize" */;
+			productName = LiftoffMonetizeAdapterTarget;
+		};
+		ECAD00000000000000000022 /* PangleAdapterTarget */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ECAD00000000000000000021 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-pangle" */;
+			productName = PangleAdapterTarget;
+		};
+		ECAD00000000000000000032 /* UnityAdapterTarget */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = ECAD00000000000000000031 /* XCRemoteSwiftPackageReference "googleads-mobile-ios-mediation-unity" */;
+			productName = UnityAdapterTarget;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
