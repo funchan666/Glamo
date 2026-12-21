@@ -15,6 +15,7 @@ struct GlamoApp: App {
     @StateObject private var commerce: CommerceStore
     @StateObject private var ads: RewardedAds
     @StateObject private var accountAccess = AccountAccessFlow()
+    @StateObject private var emailAccount = EmailAccount()
     @StateObject private var capacity = CloudSpaceStore()
     init() {
         let api = APIClient()
@@ -31,7 +32,7 @@ struct GlamoApp: App {
             GlamoStartupHost().environmentObject(api).environmentObject(library)
                 .modifier(CloudSpaceLifecycle(api: api, commerce: commerce, capacity: capacity))
                 .environmentObject(quota).environmentObject(commerce).environmentObject(ads)
-                .environmentObject(accountAccess).environmentObject(capacity)
+                .environmentObject(accountAccess).environmentObject(capacity).environmentObject(emailAccount)
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))
@@ -116,6 +117,7 @@ extension EnvironmentValues {
 // Keeps the original splash visible during the bounded cold-start ad opportunity.
 // Guest authentication prepares configuration and opens the app directly.
 struct GlamoStartupHost: View {
+    @EnvironmentObject private var emailAccount: EmailAccount
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var ads: RewardedAds
     @EnvironmentObject private var commerce: CommerceStore
@@ -125,6 +127,7 @@ struct GlamoStartupHost: View {
     @AppStorage("Ecloud.introComplete") private var introComplete = false
     @State private var intro = false
     @State private var returningOffer = false
+    @State private var emailInvite: EmailInvite?
     @State private var handledLaunch = false
     @State private var incoming: IncomingShareRequest?
     @State private var finished = false
@@ -176,24 +179,34 @@ struct GlamoStartupHost: View {
             incoming = IncomingShareRequest(links: links)
             intro = false
             returningOffer = false
+            emailInvite = nil
         }
         .onChange(of: api.session?.initialShareLink) { _, link in
-            if link != nil { intro = false; returningOffer = false }
+            if link != nil { intro = false; returningOffer = false; emailInvite = nil }
+        }
+        .task(id: api.session?.userId) {
+            await emailAccount.refresh(api: api)
         }
         .onChange(of: commerce.hasVerifiedMembership, initial: true) { _, _ in
             ads.discardIneligibleGuide(commerce: commerce)
         }
         .onChange(of: finished && scenePhase == .active && ads.canPresentGuide && !consentPresentationBlocked
-                  && (!introComplete || commerce.hasVerifiedRightsForCurrentAccount), initial: true) { _, ready in
+                  && (!introComplete || (commerce.hasVerifiedRightsForCurrentAccount
+                      && emailAccount.owner == api.session?.userId && emailAccount.status != .checking)), initial: true) { _, ready in
             guard ready, !handledLaunch else { return }
             handledLaunch = true
             ads.discardIneligibleGuide(commerce: commerce)
             guard incoming == nil, api.session?.initialShareLink == nil else { return }
             if !introComplete { intro = true }
-            else if let owner = commerce.api.session?.userId.value, !commerce.hasVerifiedMembership {
-                returningOffer = DailyOffer.claim("launch", owner: owner)
+            else if let owner = api.session?.userId.value {
+                if emailAccount.canInvite(.launch, ownerID: owner) {
+                    emailInvite = EmailInvite(ownerID: owner)
+                } else if !commerce.hasVerifiedMembership {
+                    returningOffer = DailyOffer.claim("launch", owner: owner)
+                }
             }
         }
+        .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
         .fullScreenCover(isPresented: $intro) {
             DriveIntroduction { introComplete = true; intro = false }
         }

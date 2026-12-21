@@ -191,8 +191,28 @@ final class APIClient: ObservableObject {
             return result
         }
         loginTask = task
-        defer { loginTask = nil }
+        defer { if generation == sessionGeneration { loginTask = nil } }
         return try await task.value
+    }
+
+    // Only a server-confirmed recovery may replace a visitor. Preserve the old
+    // session until the replacement credential is safely stored.
+    func restoreVisitor(_ recovered: VisitorSession, replacing owner: ServiceID) throws {
+        guard session?.userId == owner, recovered.userId.value.nilIfBlank != nil,
+              recovered.accessToken.nilIfBlank != nil else { throw GlamoError.unauthorized }
+        try SecureStorage.write(JSONEncoder().encode(recovered), key: "visitor")
+        sessionGeneration = UUID()
+        loginTask?.cancel()
+        loginTask = nil
+        cloudDetailRequests.values.forEach { $0.cancel() }
+        cloudSizeRequests.values.forEach { $0.cancel() }
+        cloudDetailRequests.removeAll()
+        cloudSizeRequests.removeAll()
+        cloudDetails.removeAll()
+        cloudBatchDetails.removeAll()
+        cloudSizes.removeAll()
+        session = recovered
+        cloudDriveRevision &+= 1
     }
 
     private func loginPublicIPv4() async throws -> String {
