@@ -29,6 +29,8 @@ struct DriveBrowser: View {
     @State private var showingMatches = false
     @Environment(\.incomingShareID) private var incomingShareID
     @State private var searchRequest: VideoSearchRequest?
+    @State private var refocusAfterResults = false
+    @State private var confirmingClearSearches = false
     @State private var searchError: String?
     @State private var needsSearchConnection = false
     @State private var showingSearchGuide = false
@@ -125,11 +127,16 @@ struct DriveBrowser: View {
             searchFocused = false
             showingMatches = false
             showingSearchGuide = false
+            confirmingClearSearches = false
+            refocusAfterResults = false
             searchRequest = nil
         }
         .onChange(of: query) { _, value in
             if case .search = surface { linkDraft = value }
-            searchError = nil
+            if searchFocused || searchTerm.isEmpty {
+                searchError = nil
+                needsSearchConnection = false
+            }
         }
         .onChange(of: api.session == nil) { _, missing in
             if !missing { needsSearchConnection = false; searchError = nil }
@@ -149,12 +156,28 @@ struct DriveBrowser: View {
         .driveDialog(item: $options) { item in
             DriveItemSheet(item: item, pausePlayback: pausePlayback)
         }
-        .fullScreenCover(item: $searchRequest) { request in
-            VideoSearchResultsView(search: request.query, clearSearch: {
-                query = ""
-                searchFocused = true
+        .fullScreenCover(item: $searchRequest, onDismiss: {
+            defer { refocusAfterResults = false }
+            if refocusAfterResults, isActive { searchFocused = true }
+        }) { request in
+            VideoSearchResultsView(search: request.query, returnToSearch: { clear in
+                if clear { query = "" }
+                refocusAfterResults = true
             }) { query, clip in
                 library.record(link: query, title: clip.title)
+            }
+        }
+        .driveDialog(isPresented: $confirmingClearSearches, title: "Clear recent searches", onDismiss: {
+            if isActive, incomingShareID == nil { searchFocused = true }
+        }) {
+            DriveDialogActions {
+                Button { confirmingClearSearches = false } label: { LocalizedText("Cancel") }
+                    .buttonStyle(DriveDialogButtonStyle())
+                Button {
+                    recentSearchData = Data()
+                    confirmingClearSearches = false
+                } label: { LocalizedText("Clear") }
+                .buttonStyle(DriveDialogButtonStyle(destructive: true))
             }
         }
         .driveDialog(isPresented: $showingSearchGuide, maxWidth: 460) { VideoSearchGuideSheet() }
@@ -182,6 +205,7 @@ struct DriveBrowser: View {
                         importStatus
                         if searchFocused && hasHistory && searchTerm.isEmpty {
                             recentSearchHistory
+                                .keyboardInputRegion("drive-search-input")
                         }
                         // Keep the match that presents a folder or player mounted when the keyboard resigns.
                         if !searchFocused && folder == nil && (!showingMatches || searchTerm.isEmpty) {
@@ -239,7 +263,7 @@ struct DriveBrowser: View {
             searchFocused = true
         }
         .dismissKeyboardOnOutsideTap($searchFocused, scope: "drive-search-input")
-        .accessibilityAction(.escape) { searchFocused = false }
+        .accessibilityAction(.escape, leaveSearch)
     }
 
     private func fileWorkspace(folders: [VideoFolder], movies: [PracticeRecording], canUseGrid: Bool,
@@ -621,6 +645,10 @@ struct DriveBrowser: View {
     private func searchBar(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
+                if searchFocused || (showingMatches && !searchTerm.isEmpty) {
+                    IconButton(symbol: .back, label: "Back", glass: true, glyphSize: 13, action: leaveSearch)
+                        .rotationEffect(.degrees(layoutDirection == .rightToLeft ? 180 : 0))
+                }
                 searchField(compact: compact)
                 if !compact, !searchTerm.isEmpty {
                     IconButton(symbol: .search, label: "Search files", tint: .white, glyphSize: 17,
@@ -705,6 +733,13 @@ struct DriveBrowser: View {
 
     private var canSubmitSearch: Bool { !searchTerm.isEmpty && searchRequest == nil && !library.importingVideo }
 
+    private func leaveSearch() {
+        searchFocused = false
+        showingMatches = false
+        searchError = nil
+        needsSearchConnection = false
+    }
+
     private func pasteSearch() {
         guard let text = UIPasteboard.general.string, text.nilIfBlank != nil else {
             searchError = "Copy a link, then try pasting again."
@@ -725,6 +760,7 @@ struct DriveBrowser: View {
             return
         }
         searchError = nil
+        needsSearchConnection = false
         // The existing results flow owns link/code resolution and pagination.
         pausePlayback()
         searchRequest = VideoSearchRequest(query: text)
@@ -736,7 +772,8 @@ struct DriveBrowser: View {
             .foregroundStyle(DriveStyle.ink).accessibilityAddTraits(.isHeader)
             .fixedSize(horizontal: false, vertical: true)
         let clear = Button {
-            recentSearchData = Data()
+            searchFocused = false
+            confirmingClearSearches = true
         } label: {
             LocalizedText("Clear")
                 .driveFont(14, relativeTo: .footnote, weight: .medium)
@@ -1732,21 +1769,21 @@ struct DriveActivityView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(DriveActivityFilter.allCases, id: \.self) { choice in
-                        let selected = filter == choice
-                        Button { filter = choice } label: {
-                            LocalizedText(choice.rawValue)
-                                .driveFont(15, relativeTo: .subheadline, weight: .medium)
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(selected ? .white : DriveStyle.ink)
-                                .glamoGlass(in: Capsule(), tint: selected ? DriveStyle.ink : GlamoStyle.surface,
-                                            interactive: true, prominent: selected)
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(PressStyle())
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .id(choice)
+                            let selected = filter == choice
+                            Button { filter = choice } label: {
+                                LocalizedText(choice.rawValue)
+                                    .driveFont(15, relativeTo: .subheadline, weight: .medium)
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(selected ? .white : DriveStyle.ink)
+                                    .glamoGlass(in: Capsule(), tint: selected ? DriveStyle.ink : GlamoStyle.surface,
+                                                interactive: true, prominent: selected)
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(PressStyle())
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .id(choice)
                         }
                     }
                 }
