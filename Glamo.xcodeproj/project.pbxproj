@@ -446,6 +446,8 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
+				GLAMO_ADS_TEST_MODE = YES;
+				GLAMO_GOOGLE_ADS_APP_ID = "ca-app-pub-3940256099942544~1458002511";
 				INFOPLIST_FILE = Glamo/Resources/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LD_RUNPATH_SEARCH_PATHS = (
