@@ -7,17 +7,14 @@ struct CloudResourceFileRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                AsyncImage(url: item.coverURL ?? item.previewImageURL) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() }
-                    else { Glyph(symbol: .link, size: 22, tint: DriveStyle.secondary) }
-                }
-                .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
+                FileThumbnailOrIconView(name: item.title, url: item.coverURL ?? item.previewImageURL,
+                                        folder: item.isFolder, hint: item.isSharedVideo ? .film : nil)
+                    .frame(width: 40, height: 40)
                 Text(verbatim: item.title).driveFont(15, relativeTo: .subheadline)
                     .lineLimit(2).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.leading, 16).padding(.vertical, 5)
+            .padding(.vertical, 8)
             .frame(minHeight: 53).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle()).foregroundStyle(DriveStyle.ink)

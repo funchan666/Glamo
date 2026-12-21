@@ -1115,7 +1115,7 @@ private struct DriveUploadPresenter: ViewModifier {
                 }
             }
             .photosPicker(isPresented: $picker.showingUploadPhotos, selection: $uploadVideos,
-                          maxSelectionCount: nil, selectionBehavior: .ordered, matching: .videos,
+                          maxSelectionCount: nil, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]),
                           preferredItemEncoding: .current, photoLibrary: .shared())
             .onChange(of: picker.showingUploadPhotos ? [] : uploadVideos) { _, videos in
                 guard !videos.isEmpty else { return }
@@ -1326,8 +1326,7 @@ struct DriveGroupedRows<Item: Identifiable, Row: View>: View {
     @ViewBuilder let row: (Item) -> Row
 
     @ViewBuilder var body: some View {
-        if hasCard { rows.driveGlassCard() }
-        else { rows }
+        rows
     }
 
     private var rows: some View {
@@ -1575,7 +1574,7 @@ struct DriveThumbnail: View {
             GeometryReader { size in
                 Group {
                     if let frame { Image(uiImage: frame).resizable().scaledToFill() }
-                    else { Glyph(symbol: movie.isAudio ? .sound : .feed, size: 23, tint: GlamoStyle.secondary) }
+                    else { Glyph(symbol: movie.isAudio ? .music : .film, size: 24, tint: movie.isAudio ? .purple : DriveStyle.accent) }
                 }
                 .frame(width: size.size.width, height: size.size.height)
             }
@@ -2728,17 +2727,21 @@ private struct DriveNameForm: View {
     @State private var name: String
     @State private var error: String?
     @State private var editedName = false
-    @FocusState private var nameFocused: Bool
+    private let suffix: String
 
-    init(startingName: String, creatingFolder: Bool = false, cancel: @escaping () -> Void,
+    init(startingName: String, creatingFolder: Bool = false, file: Bool = false, cancel: @escaping () -> Void,
          save: @escaping (String) throws -> Void) {
         self.startingName = startingName
         self.creatingFolder = creatingFolder
         self.cancel = cancel
         self.save = save
-        _name = State(initialValue: startingName)
+        let ext = file ? (startingName as NSString).pathExtension : ""
+        suffix = ext.isEmpty ? "" : "." + ext
+        _name = State(initialValue: String(startingName.dropLast(suffix.count)))
     }
 
+    private var proposed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) + suffix }
+    private var unchanged: Bool { !creatingFolder && proposed == startingName }
     private var nameIsEmpty: Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var fieldTitle: String { creatingFolder ? "Folder name" : "New name" }
     private var validationMessage: String? {
@@ -2758,24 +2761,14 @@ private struct DriveNameForm: View {
             VStack(alignment: .leading, spacing: 6) {
                 LocalizedText(fieldTitle).driveFont(12, relativeTo: .caption, weight: .medium)
                     .accessibilityHidden(true)
-                TextField(LocalizedStringKey(fieldTitle), text: $name)
-                    .driveFont(14, relativeTo: .body)
-                    .foregroundStyle(DriveStyle.ink).tint(DriveStyle.accent)
-                    .padding(.horizontal, 12).padding(.vertical, 11).frame(minHeight: 44)
-                    .glamoGlass(in: RoundedRectangle(cornerRadius: 10), tint: GlamoStyle.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10).strokeBorder(validationMessage != nil ? GlamoStyle.danger
-                            : nameFocused ? DriveStyle.accent : GlamoStyle.line).allowsHitTesting(false)
-                    }
-                    .autocorrectionDisabled().submitLabel(.done).focused($nameFocused).onSubmit(commit)
-                    .accessibilityLabel(LocalizedStringKey(fieldTitle))
+                FileNameField(title: fieldTitle, value: $name, suffix: suffix, submit: commit)
                 if let validationMessage { ErrorNote(message: validationMessage).fixedSize(horizontal: false, vertical: true) }
             }
             .padding(.horizontal, 16)
             DriveDialogActions {
                 Button(action: cancel) { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
                 Button(action: commit) { LocalizedText(creatingFolder ? "Create folder" : "Save name") }
-                    .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(nameIsEmpty)
+                    .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(nameIsEmpty || unchanged)
             }
         }
         .onChange(of: name) { _, _ in editedName = true; error = nil }
@@ -2784,7 +2777,8 @@ private struct DriveNameForm: View {
     private func commit() {
         guard !nameIsEmpty else { editedName = true; return }
         error = nil
-        do { try save(name) }
+        guard !unchanged else { return }
+        do { try save(proposed) }
         catch { self.error = DeviceSpaceFailure.description(for: error) }
     }
 }

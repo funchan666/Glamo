@@ -366,8 +366,12 @@ struct ImportedMovie: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(contentType: .movie) { movie in SentTransferredFile(movie.url) }
-        importing: { received in
-            let ext = received.file.pathExtension.nilIfBlank ?? "mov"
+        importing: { try stage($0, fallback: "mov") }
+        FileRepresentation(importedContentType: .image) { try stage($0, fallback: "jpg") }
+    }
+
+    private static func stage(_ received: ReceivedTransferredFile, fallback: String) throws -> ImportedMovie {
+            let ext = received.file.pathExtension.nilIfBlank ?? fallback
             let directory = FileManager.default.temporaryDirectory
                 .appendingPathComponent("GlamoImport-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -379,6 +383,5 @@ struct ImportedMovie: Transferable {
                 throw error
             }
             return ImportedMovie(url: copy)
-        }
     }
 }

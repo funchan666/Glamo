@@ -38,7 +38,7 @@ final class CloudSpaceStore: ObservableObject {
     @Published private var pendingSaves = 0
     private let defaults: UserDefaults
     private var previews: [String: (bytes: Int64, expires: ContinuousClock.Instant)] = [:]
-    @Published private var confirmedCopies: (revision: UInt, foldersByLink: [String: Bool])?
+    @Published private var confirmedCopies: (revision: UInt, parentID: Int64, foldersByLink: [String: Bool])?
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -252,10 +252,10 @@ final class CloudSpaceStore: ObservableObject {
         try Task.checkCancellation()
     }
 
-    private func completeCopySize(link: String, isFolder: Bool, expected: Int64?) -> Int64? {
+    private func completeCopySize(link: String, isFolder: Bool, expected: Int64?, parentID: Int64) -> Int64? {
         guard let currentInventory, let ids = currentInventory.idsByLink[link] else { return nil }
         for id in ids {
-            guard let node = currentInventory.nodes[id], node.parentId == 0, node.isFolder == isFolder,
+            guard let node = currentInventory.nodes[id], node.parentId == parentID, node.isFolder == isFolder,
                   let bytes = currentInventory.subtreeBytes[id] else { continue }
             guard expected.map({ $0 == bytes }) ?? (!isFolder && bytes > 0) else { continue }
             if isFolder, let original = node.displayFileSize, original != bytes { continue }
@@ -264,13 +264,13 @@ final class CloudSpaceStore: ObservableObject {
         return nil
     }
 
-    func hasSavedCopy(_ item: DriveCollection, owner: ServiceID) -> Bool {
+    func hasSavedCopy(_ item: DriveCollection, owner: ServiceID, parentID: Int64 = 0) -> Bool {
         guard self.owner == owner, let source, source.session?.userId == owner,
               let link = item.externalLinks?.nilIfBlank else { return false }
-        if let confirmedCopies, confirmedCopies.revision == source.cloudDriveRevision,
+        if let confirmedCopies, confirmedCopies.parentID == parentID, confirmedCopies.revision == source.cloudDriveRevision,
            confirmedCopies.foldersByLink[link] == item.isFolder { return true }
         let bytes = previews[link]?.bytes ?? (item.isFolder ? nil : item.byteCount)
-        return completeCopySize(link: link, isFolder: item.isFolder, expected: bytes) != nil
+        return completeCopySize(link: link, isFolder: item.isFolder, expected: bytes, parentID: parentID) != nil
     }
 
     func historyNode(_ id: Int64, owner: ServiceID) -> CloudDriveNode? {
@@ -295,7 +295,7 @@ final class CloudSpaceStore: ObservableObject {
         let revision: UInt
     }
 
-    func measure(_ items: [DriveCollection], api: APIClient, owner: ServiceID) async throws -> Selection {
+    func measure(_ items: [DriveCollection], api: APIClient, owner: ServiceID, parentID: Int64 = 0) async throws -> Selection {
         try await prepareSaveInventory(api: api, owner: owner)
         let revision = api.cloudDriveRevision
         guard self.owner == owner, api.session?.userId == owner, usedBytes != nil,
@@ -314,7 +314,7 @@ final class CloudSpaceStore: ObservableObject {
         for (link, file) in zip(links, files) {
             if let preview = previews[link], preview.expires > now {
                 sizes[link] = preview.bytes
-            } else if !file.isFolder, let bytes = completeCopySize(link: link, isFolder: false, expected: file.byteCount) {
+            } else if !file.isFolder, let bytes = completeCopySize(link: link, isFolder: false, expected: file.byteCount, parentID: parentID) {
                 sizes[link] = bytes
             }
         }
@@ -346,7 +346,7 @@ final class CloudSpaceStore: ObservableObject {
         var additions: [DriveCollection] = []
         for (link, file) in zip(links, files) {
             guard let bytes = sizes[link], bytes >= 0 else { throw CloudSpaceError.unavailable }
-            if completeCopySize(link: link, isFolder: file.isFolder, expected: bytes) != nil { continue }
+            if completeCopySize(link: link, isFolder: file.isFolder, expected: bytes, parentID: parentID) != nil { continue }
             guard bytes <= Int64.max - sum else { throw CloudSpaceError.unavailable }
             sum += bytes
             additions.append(file)
@@ -361,12 +361,12 @@ final class CloudSpaceStore: ObservableObject {
         var savedVideo = false
     }
 
-    func saveSelection(_ items: [DriveCollection], api: APIClient, owner: ServiceID) async throws -> BatchResult {
+    func saveSelection(_ items: [DriveCollection], api: APIClient, owner: ServiceID, parentID: Int64 = 0) async throws -> BatchResult {
         guard !isSaving else { throw CloudSpaceError.unavailable }
         pendingSaves += 1
         defer { pendingSaves -= 1 }
         try await refresh(api: api, owner: owner, force: true)
-        let plan = try await measure(items, api: api, owner: owner)
+        let plan = try await measure(items, api: api, owner: owner, parentID: parentID)
         var result = BatchResult()
         let links = plan.files.compactMap(\.externalLinks)
         result.confirmed = Set(plan.sizes.keys).subtracting(links)
@@ -390,13 +390,13 @@ final class CloudSpaceStore: ObservableObject {
             var failure: Error?
             do {
                 let before = currentInventory
-                let nodes = try await api.bindCloudLinks(batch, parentID: 0, owner: owner)
+                let nodes = try await api.bindCloudLinks(batch, parentID: parentID, owner: owner)
                 var ids = Set<Int64>()
                 var valid = Set<String>()
                 var added = Set<String>()
                 for node in nodes {
                     guard let link = node.externalLinks, let bytes = plan.sizes[link],
-                          expected[link] == node.isFolder, node.parentId == 0, node.fileSize == bytes,
+                          expected[link] == node.isFolder, node.parentId == parentID, node.fileSize == bytes,
                           ids.insert(node.id).inserted, valid.insert(link).inserted else { throw GlamoError.invalidResponse }
                     if before?.nodes[node.id] == nil { added.insert(link) }
                 }
@@ -414,7 +414,7 @@ final class CloudSpaceStore: ObservableObject {
             }
             for link in batch {
                 guard let bytes = plan.sizes[link], let folder = expected[link] else { continue }
-                if completeCopySize(link: link, isFolder: folder, expected: bytes) != nil { result.confirmed.insert(link) }
+                if completeCopySize(link: link, isFolder: folder, expected: bytes, parentID: parentID) != nil { result.confirmed.insert(link) }
                 outstanding -= bytes
             }
             if !batch.allSatisfy({ result.confirmed.contains($0) }) {
@@ -429,7 +429,7 @@ final class CloudSpaceStore: ObservableObject {
             for item in items {
                 if let link = item.externalLinks, result.confirmed.contains(link) { kinds[link] = item.isFolder }
             }
-            confirmedCopies = (revision, kinds)
+            confirmedCopies = (revision, parentID, kinds)
         }
         result.savedVideo = plan.files.contains { item in
             item.isSharedVideo && result.newlySaved.contains(item.externalLinks ?? "")

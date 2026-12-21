@@ -509,14 +509,8 @@ private struct CloudNodeCover: View {
     }
 
     private var content: some View {
-        AsyncImage(url: node.coverURL) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else {
-                Glyph(symbol: node.isFolder ? .folder : .feed, size: 24,
-                      tint: node.isFolder ? DriveStyle.folder : DriveStyle.accent)
-            }
-        }
+        FileThumbnailOrIconView(name: node.name, url: node.coverURL, folder: node.isFolder,
+                                hint: node.isAudio ? .music : node.playbackURL != nil ? .film : nil)
     }
 }
 
@@ -808,7 +802,7 @@ struct CloudDriveEditor: View {
     }
 }
 
-private struct CloudDestinationLevel: View {
+struct CloudDestinationLevel: View {
     let owner: ServiceID
     let parentID: Int64
     let excluded: Int64

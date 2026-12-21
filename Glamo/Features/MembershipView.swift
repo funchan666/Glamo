@@ -940,8 +940,8 @@ struct DriveIntroduction: View {
                         Text(verbatim: benefits ? "2 / 2" : "1 / 2").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
                     }
                     Spacer(minLength: 0)
-                    Image(benefits ? "DrivePlusArtwork" : "DriveShelf").resizable().scaledToFit()
-                        .frame(maxHeight: min(226, height * 0.28)).accessibilityHidden(true)
+                    Image(benefits ? "DriveCloudArtwork" : "DriveFolderArtwork").resizable().scaledToFit()
+                        .frame(height: min(220, height * 0.28)).accessibilityHidden(true)
                     LocalizedText(benefits ? "Ecloud Plus" : "Ecloud")
                         .driveFont(32, relativeTo: .largeTitle, weight: .bold).accessibilityAddTraits(.isHeader)
                     VStack(alignment: .leading, spacing: 16) {
@@ -949,10 +949,10 @@ struct DriveIntroduction: View {
                             line(.driveFolder, "Up to 10 TB of cloud storage")
                             line(.driveActivity, "Faster transfers with Plus")
                             line(.play, "Preview supported shared files before saving")
-                            line(.close, "Ad-free")
+                            line(.adFree, "Ad-free")
                         } else {
                             line(.link, "Save files here from a shared link.")
-                            line(.driveFolder, "Search your files")
+                            line(.search, "Search your files")
                             line(.driveRecent, "Continue from where you stopped.")
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(20).driveGlassCard()
@@ -963,7 +963,10 @@ struct DriveIntroduction: View {
                                 if benefits { plans = true } else { benefits = true }
                             }
                         }
-                        ActionButton(title: commerce.hasVerifiedMembership ? "Got it" : "Use for free", primary: false, action: finish)
+                        Button(action: finish) {
+                            LocalizedText(commerce.hasVerifiedMembership ? "Got it" : benefits ? "Use for free" : "Skip")
+                                .foregroundStyle(DriveStyle.secondary).frame(minHeight: 44)
+                        }.buttonStyle(PressStyle())
                     }
                 }.padding(22).frame(maxWidth: 480, minHeight: height).frame(maxWidth: .infinity)
             }.scrollBounceBehavior(.basedOnSize).padding(pane)

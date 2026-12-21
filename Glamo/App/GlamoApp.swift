@@ -233,15 +233,12 @@ struct GlamoStartupHost: View {
 }
 
 struct GlamoStartupView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-
     var body: some View {
         GeometryReader { container in
             let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
             let width = max(0, container.size.width - pane.leading - pane.trailing)
             let height = max(0, container.size.height - pane.top - pane.bottom)
-            let loadingSize: CGFloat = 32
+            let loadingSize: CGFloat = 68
             let spacing: CGFloat = 18
             let margin: CGFloat = 8
             let iconSize = max(0, min(108, width - 2 * margin, height - 2 * margin - spacing - loadingSize))
@@ -253,8 +250,8 @@ struct GlamoStartupView: View {
                     .resizable().scaledToFit()
                     .frame(width: iconSize, height: iconSize)
                     .clipShape(RoundedRectangle(cornerRadius: 24))
-                loadingMark
-                    .frame(width: loadingSize, height: loadingSize)
+                Text(verbatim: "Ecloud").font(.glam(.title, weight: .bold))
+                ProgressView().tint(DriveStyle.accent)
             }
             .position(x: width / 2, y: centerY)
             .frame(width: width, height: height)
@@ -265,24 +262,6 @@ struct GlamoStartupView: View {
         .accessibilityLabel("Opening Ecloud…")
     }
 
-    private var loadingMark: some View {
-        let artwork = Image("GlamoLaunchLoading").renderingMode(.template).resizable().scaledToFit()
-
-        return artwork.foregroundStyle(Color("LaunchLoadingTint"))
-            .overlay {
-                if !reduceMotion && scenePhase == .active {
-                    Color.clear.phaseAnimator([false, true]) { content, passed in
-                        content.overlay {
-                            LinearGradient(colors: [.clear, GlamoStyle.accent, .clear],
-                                           startPoint: .top, endPoint: .bottom)
-                                .frame(height: 14)
-                                .offset(y: passed ? 24 : -24)
-                        }
-                    } animation: { _ in .easeInOut(duration: 0.72) }
-                    .mask { artwork }
-                }
-            }
-    }
 }
 
 enum GlamoTab: Int, CaseIterable, Hashable {
@@ -369,7 +348,7 @@ struct GlamoRootView: View {
                         }
                         .toolbar(.hidden, for: .navigationBar)
                 }
-                .environment(\.driveBottomOverlayInset, showsDock ? dockOverlayHeight : 0)
+                .environment(\.driveBottomOverlayInset, showsDock ? dockOverlayHeight + 24 : 0)
                 if !isMainPage, dockedMovie != nil {
                     footer
                 }

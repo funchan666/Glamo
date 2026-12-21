@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 enum GlamoStyle {
     static let background = DriveStyle.background
@@ -24,13 +25,13 @@ enum DriveStyle {
     static let folder = Color(red: 238 / 255, green: 170 / 255, blue: 23 / 255)
     static let ink = Color(red: 23 / 255, green: 23 / 255, blue: 23 / 255)
     static let secondary = Color(red: 113 / 255, green: 112 / 255, blue: 120 / 255)
-    static let separator = Color(red: 244 / 255, green: 244 / 255, blue: 246 / 255)
+    static let separator = Color.black.opacity(0.09)
     static let selectedTab = Color(red: 229 / 255, green: 229 / 255, blue: 233 / 255)
-    static let pageInset: CGFloat = 24
+    static let pageInset: CGFloat = 18
     static let cardRadius: CGFloat = 24
     static let tabWidth: CGFloat = 344
     static let dialogWidth: CGFloat = 376
-    static let dialogRadius: CGFloat = 32
+    static let dialogRadius: CGFloat = 28
     static let dialogInset: CGFloat = 20
 }
 
@@ -56,7 +57,7 @@ struct DriveFloatingDialog<Content: View>: View {
     @State private var contentHeight: CGFloat?
 
     private var heading: some View {
-        SheetHeading(title: title, inset: false) { dismiss() }
+        SheetHeading(title: title, inset: false) { if let close { close() } else { dismiss() } }
             .foregroundStyle(DriveStyle.ink)
             .padding(.horizontal, DriveStyle.dialogInset)
             .padding(.top, 16).padding(.bottom, 8)
@@ -74,7 +75,7 @@ struct DriveFloatingDialog<Content: View>: View {
             let inset = title == nil ? 0 : DriveStyle.dialogInset
             let shape = RoundedRectangle(cornerRadius: DriveStyle.dialogRadius)
             ZStack {
-                Color.black.opacity(overVideo ? 0.12 : 0.18)
+                Color.black.opacity(0.42)
                     .ignoresSafeArea(.container, edges: .all)
                     .contentShape(Rectangle())
                     .onTapGesture { close?() }
@@ -100,7 +101,9 @@ struct DriveFloatingDialog<Content: View>: View {
                 }
                 .frame(width: width)
                 .clipShape(shape)
-                .glamoGlass(in: shape, tint: title == nil ? nil : DriveStyle.background, mediaBackdrop: title != nil)
+                .background(.thickMaterial, in: shape)
+                .background(Color.white.opacity(0.94), in: shape)
+                .shadow(color: .black.opacity(0.09), radius: 18, y: 6)
                 .opacity(contentHeight == nil ? 0 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(margins)
@@ -141,7 +144,7 @@ struct DriveDialogButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let isPrimary = primary && !destructive
         return configuration.label
-            .driveFont(20, relativeTo: .body, weight: .semibold)
+            .driveFont(17, relativeTo: .body, weight: .semibold)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).padding(.vertical, 9)
             .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
@@ -217,6 +220,8 @@ struct AssetMask: View {
 }
 
 enum GlamoGlyph: String, CaseIterable {
+    case film, photo, music, document, check, download, upload, exportFile, trash, bookmark
+    case copy, mail, clean, globe, help, legal, speed, retry, move, crown, adFree, chain, lock, eye, clock
     case feed, edit, link, search
     case tabHome, tabFiles, tabProfile
     case play, pause, close, back, sound, folder
@@ -247,6 +252,7 @@ enum GlamoGlyph: String, CaseIterable {
         case .driveMore: "More"
         case .driveExpand: "Open player"
         case .driveShare: "Share file"
+        default: rawValue
         }
     }
 }
@@ -257,7 +263,14 @@ struct Glyph: View {
     var size: CGFloat = 25
     var tint: Color = GlamoStyle.ink
     var body: some View {
-        AssetMask(name: symbol.assetName, tint: tint, fallback: symbol.fallback)
+        Group {
+            if let icon = symbol.fileAction {
+                Image(uiImage: icon).renderingMode(.template).resizable().interpolation(.high)
+                    .scaledToFit().foregroundStyle(tint).frame(width: size, height: size)
+            } else {
+                AssetMask(name: symbol.assetName, tint: tint, fallback: symbol.fallback)
+            }
+        }
             .frame(minWidth: size, minHeight: size)
             .frame(height: size)
             .scaleEffect(x: symbol == .back && direction == .rightToLeft ? -1 : 1, y: 1)
@@ -443,9 +456,9 @@ struct ErrorNote: View {
     @Environment(\.locale) private var locale
     let message: String
     var body: some View {
-        LocalizedText(message).font(.glam(.subheadline)).foregroundStyle(GlamoStyle.danger)
+        LocalizedText(UserFacingErrorMapper.clean(message)).font(.glam(.subheadline)).foregroundStyle(GlamoStyle.danger)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
-            .accessibilityLabel(Text(verbatim: L10n.display("Error: \(message)", language: AppLanguage.from(locale))))
+            .accessibilityLabel(Text(verbatim: L10n.display("Error: \(UserFacingErrorMapper.clean(message))", language: AppLanguage.from(locale))))
     }
 }
 struct FieldStyle: ViewModifier {
@@ -574,7 +587,11 @@ struct SheetHeading: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
-            IconButton(symbol: .close, label: "Close", glass: true, action: close)
+            Button(action: close) {
+                Glyph(symbol: .close, size: 16, tint: DriveStyle.secondary)
+                    .frame(width: 36, height: 36).background(Color.black.opacity(0.06), in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.buttonStyle(PressStyle()).accessibilityLabel("Close")
         }
     }
 }
@@ -641,4 +658,131 @@ struct ChipFilter: View {
             }
         }
     }
+}
+
+private extension GlamoGlyph {
+    static let actionImages: [GlamoGlyph: UIImage] = {
+        guard let sheet = UIImage(named: "FileActions")?.cgImage else { return [:] }
+        let columns = [0, 255, 510, 750, 998, 1254]
+        let rows = [0, 278, 515, 779, 1010, 1254]
+        var result: [GlamoGlyph: UIImage] = [:]
+        for (index, glyph) in allCases.prefix(25).enumerated() {
+            let x = index % 5, y = index / 5
+            let rect = CGRect(x: columns[x], y: rows[y], width: columns[x + 1] - columns[x], height: rows[y + 1] - rows[y])
+            if let piece = sheet.cropping(to: rect) { result[glyph] = UIImage(cgImage: piece) }
+        }
+        return result
+    }()
+
+    var fileAction: UIImage? { Self.actionImages[self] }
+}
+
+enum FileIconResolver {
+    static func resolve(_ name: String, folder: Bool, hint: GlamoGlyph?) -> (GlamoGlyph, Color) {
+        if folder { return (.folder, DriveStyle.folder) }
+        let ext = (name as NSString).pathExtension.lowercased()
+        let type = UTType(filenameExtension: ext)
+        if ext == "pdf" { return (.document, .red) }
+        if type?.conforms(to: .image) == true || hint == .photo { return (.photo, .green) }
+        if type?.conforms(to: .audio) == true || hint == .music { return (.music, .purple) }
+        if type?.conforms(to: .movie) == true || hint == .film { return (.film, DriveStyle.accent) }
+        return (.document, DriveStyle.secondary)
+    }
+}
+
+struct FileThumbnailOrIconView: View {
+    let name: String
+    var url: URL? = nil
+    var folder = false
+    var hint: GlamoGlyph? = nil
+    var dark = false
+    var body: some View {
+        let icon = FileIconResolver.resolve(name, folder: folder, hint: hint)
+        GeometryReader { box in
+            AsyncImage(url: url) { phase in
+                if let image = phase.image { image.resizable().scaledToFill() }
+                else {
+                    ZStack {
+                        dark ? Color.white.opacity(0.1) : icon.1.opacity(0.08)
+                        Glyph(symbol: icon.0, size: min(48, min(box.size.width, box.size.height) * 0.72), tint: icon.1)
+                    }
+                }
+            }.frame(width: box.size.width, height: box.size.height).clipped()
+        }.clipShape(RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
+    }
+}
+
+enum UserFacingErrorMapper {
+    static func message(_ error: Error) -> String {
+        if error is DecodingError { return "Couldn’t load files" }
+        if error is URLError || (error as NSError).domain == NSURLErrorDomain {
+            return "Check your connection and try again."
+        }
+        return clean(error.localizedDescription)
+    }
+
+    static func clean(_ text: String) -> String {
+        let value = text.lowercased()
+        if ["ssl", "tls", "nsurl", "certificate", "https://", "http://", "secure connection", "network connection"].contains(where: value.contains) {
+            return "Check your connection and try again."
+        }
+        if ["decoding", "cocoa error", "the operation couldn", "error domain", "data couldn", "json", "null"].contains(where: value.contains) {
+            return "Couldn’t load files"
+        }
+        return text
+    }
+}
+
+struct ToastOverlay: ViewModifier {
+    @Binding var message: String?
+    @Environment(\.driveBottomOverlayInset) private var inset
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if let message {
+                LocalizedText(message).font(.glam(.footnote, weight: .medium)).foregroundStyle(.white)
+                    .multilineTextAlignment(.center).padding(.vertical, 12).padding(.horizontal, 20)
+                    .background(Color.black.opacity(0.86), in: Capsule())
+                    .padding(.horizontal, 16).padding(.bottom, max(16, inset - 8))
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id: message) {
+            guard let message else { return }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            UIAccessibility.post(notification: .announcement, argument: L10n.display(message))
+            do { try await Task.sleep(for: .milliseconds(2500)) } catch { return }
+            self.message = nil
+        }
+    }
+}
+
+struct FileNameField: View {
+    let title: String
+    @Binding var value: String
+    var suffix = ""
+    var submit: () -> Void = {}
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TextField(LocalizedStringKey(title), text: $value)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .submitLabel(.done).focused($focused).onSubmit(submit)
+            if !suffix.isEmpty { Text(verbatim: suffix).foregroundStyle(DriveStyle.secondary) }
+            if !value.isEmpty {
+                IconButton(symbol: .close, label: "Clear", tint: DriveStyle.secondary, glyphSize: 12) {
+                    value = ""
+                    focused = true
+                }
+            }
+        }.frame(minHeight: 48).padding(.leading, 12).padding(.trailing, 6)
+        .background(GlamoStyle.paper, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? DriveStyle.accent : GlamoStyle.line) }
+        .task { focused = true }
+    }
+}
+
+func driveBytes(_ size: Int64) -> String {
+    if size == 0 { return "0 MB" }
+    return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
 }
