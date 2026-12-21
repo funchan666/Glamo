@@ -50,7 +50,6 @@
 "Ecloud’s online service is not configured yet. Local editing is available." = "Ecloud 온라인 서비스가 아직 설정되지 않았습니다. 로컬 편집은 이용할 수 있습니다.";
 "Close" = "닫기";
 "Confirming your purchase…" = "구매 확인 중…";
-"Connecting your lesson feed…" = "레슨 피드 연결 중…";
 "Continue with %@" = "%@으로 계속";
 "Copy a video link or short code first, then tap Paste link." = "영상 링크나 짧은 코드를 먼저 복사한 후 링크 붙여넣기를 누르세요.";
 "Couldn’t open this link" = "링크를 열 수 없습니다";
@@ -88,8 +87,6 @@
 "Final duration · %@" = "최종 길이 · %@";
 "Find the frame." = "프레임을 맞추세요.";
 "Finding more clips…" = "영상을 더 찾는 중…";
-"Finding your next lesson…" = "다음 레슨을 찾는 중…";
-"Finish a video or extract its audio in Tools. Your exports will be collected here." = "도구에서 영상을 완성하거나 오디오를 추출하세요. 내보낸 파일은 여기에 모입니다.";
 "Folder" = "폴더";
 "Frame" = "프레임";
 "Frames crop from the center. Use Preview changes to inspect the result." = "중앙을 기준으로 자릅니다. 변경사항 미리보기로 결과를 확인하세요.";
@@ -104,7 +101,6 @@
 "Go further with Plus." = "Plus로 더 성장하세요.";
 "Got it" = "확인";
 "Has a password?" = "비밀번호가 있나요?";
-"Have a lesson link?" = "레슨 링크가 있나요?";
 "Hide password" = "비밀번호 숨기기";
 "Home" = "홈";
 "How to" = "사용 방법";
@@ -122,11 +118,9 @@
 "Keep watching" = "계속 시청하기";
 "Video URL" = "동영상 URL";
 "Paste or enter a video URL" = "동영상 URL을 붙여넣거나 입력하세요";
-"Lesson or collection link" = "레슨 또는 모음 링크";
 "Let it speak. Or don’t." = "소리를 켜거나 끄세요.";
 "Let’s reconnect." = "다시 연결해 볼까요?";
 "Load more" = "더 불러오기";
-"Loading your lesson feed." = "레슨 피드를 불러오는 중입니다.";
 "Loading…" = "불러오는 중…";
 "MP4 · Up to the selected resolution · 30 fps\nSmaller resolutions reduce export size. Source videos are never upscaled." = "MP4 · 선택한 해상도 이하 · 30fps\n해상도를 낮추면 파일 크기가 줄어듭니다. 원본보다 확대하지 않습니다.";
 "Manage membership" = "멤버십 관리";
@@ -146,7 +140,6 @@
 "Open Me and account settings" = "내 정보 및 계정 설정 열기";
 "Open a video URL" = "동영상 URL 열기";
 "Open" = "열기";
-"Open your next lesson" = "다음 레슨 열기";
 "Opening document…" = "문서 여는 중…";
 "Opening link…" = "링크 여는 중…";
 "Or, keep it free" = "무료로 계속 이용하기";
@@ -209,10 +202,8 @@
 "Subscription information is being prepared. Please try again later." = "구독 정보를 준비 중입니다. 나중에 다시 시도하세요.";
 "Subscriptions are temporarily unavailable. Please try again later." = "구독을 일시적으로 이용할 수 없습니다. 나중에 다시 시도하세요.";
 "Supported streams adjust quality to your connection." = "지원되는 스트림은 연결 상태에 맞춰 화질을 조정합니다.";
-"Tap Open link to find matching lessons, then swipe to watch." = "링크 열기를 눌러 일치하는 레슨을 찾고 스와이프하여 시청하세요.";
 "Tap Paste link or enter the code exactly as received. Uppercase and lowercase letters matter." = "링크 붙여넣기를 누르거나 받은 코드를 정확히 입력하세요. 대소문자를 구분합니다.";
 "Terms of Use" = "이용약관";
-"Test ads require Google's sample iOS App ID." = "테스트 광고에는 Google의 샘플 iOS 앱 ID가 필요합니다.";
 "The ad finished, but its reward could not be saved. %@" = "광고는 끝났지만 보상을 저장하지 못했습니다. %@";
 "The copy in Ecloud will be removed. The original in Photos or Files will stay untouched." = "Ecloud의 사본이 삭제됩니다. 사진이나 파일의 원본은 그대로 유지됩니다.";
 "The document was interrupted. Please try again." = "문서가 중단되었습니다. 다시 시도하세요.";
@@ -232,7 +223,6 @@
 "This video cannot be edited. Import a local video file to continue." = "이 영상은 편집할 수 없습니다. 로컬 영상 파일을 가져오세요.";
 "This video is taking too long to load. Check your connection and retry." = "영상 로딩이 지연되고 있습니다. 연결을 확인한 후 다시 시도하세요.";
 "Today" = "오늘";
-"Tools" = "도구";
 "Trim" = "자르기";
 "Trim end" = "자르기 종료";
 "Trim start" = "자르기 시작";
@@ -325,20 +315,12 @@
 "Finish this ad for unlimited views today." = "이 광고를 끝까지 보면 오늘 무제한으로 시청할 수 있습니다.";
 "Connect to refresh your allowance." = "이용 한도를 새로고침하려면 인터넷에 연결하세요.";
 
-// Ecloud lesson link entry.
-"Ecloud link or lesson code" = "Ecloud 링크 또는 레슨 코드";
 "Paste" = "붙여넣기";
-"Use a lesson link or code shared through Ecloud." = "Ecloud를 통해 공유받은 레슨 링크나 코드를 사용하세요.";
-"Copy a Ecloud link or lesson code first, then tap Paste." = "먼저 Ecloud 링크나 레슨 코드를 복사한 뒤 붙여넣기를 누르세요.";
-"1. Copy a Ecloud link" = "1. Ecloud 링크 복사";
-"Tap Paste or enter the lesson code exactly as received. Codes are case-sensitive." = "붙여넣기를 누르거나 받은 레슨 코드를 그대로 입력하세요. 코드는 대소문자를 구분합니다.";
-"Tap Open lesson to find matching lessons, then swipe to watch." = "레슨 열기를 눌러 일치하는 레슨을 찾은 뒤 스와이프하여 시청하세요.";
 
 "Search in browser" = "브라우저에서 검색";
 "The browser could not open. Please try again." = "브라우저를 열 수 없습니다. 다시 시도해 주세요.";
 "Connect to verify your Plus membership before exporting." = "내보내기 전에 인터넷에 연결해 Plus 멤버십을 확인해 주세요.";
 "Export is included with Plus." = "내보내기는 Plus 멤버십에 포함됩니다.";
-"No matching lessons. Search the web with your original input." = "일치하는 레슨이 없습니다. 입력한 내용으로 웹을 검색하세요.";
 
 "Official website" = "공식 웹사이트";
 
@@ -386,7 +368,6 @@
 "Couldn’t play this video" = "이 영상을 재생하지 못했어요";
 "Video quality adjusts to your connection on supported streams." = "지원되는 스트림은 연결 상태에 맞춰 화질이 조정돼요.";
 "Open video editor" = "영상 편집기 열기";
-"Open video tools" = "영상 도구 열기";
 "Couldn’t open the URL" = "URL을 열지 못했어요";
 "How to open a video URL" = "동영상 URL 여는 방법";
 "Clear URL" = "URL 지우기";
@@ -401,8 +382,6 @@
 "This deletes the file from Ecloud. Any original in Photos or Files stays there." = "Ecloud에서 파일을 삭제해요. 사진이나 파일 앱에 있는 원본은 그대로 남아요.";
 "%@ item" = "%@개";
 "%@ items" = "%@개";
-"Export a video or audio file from Tools to save it here." = "도구에서 영상이나 오디오를 내보내면 여기에 저장돼요.";
-"Open Tools to import a video from Photos or Files." = "도구에서 사진이나 파일 앱의 영상을 가져올 수 있어요.";
 "Your original video will stay in your library." = "원본 동영상은 보관함에 그대로 남아요.";
 "Crop & rotate" = "자르기 및 회전";
 "Trim the clip, adjust its speed or change the frame." = "영상 길이, 재생 속도, 화면 비율을 조정할 수 있어요.";
@@ -442,7 +421,6 @@
 "Video files" = "동영상 파일";
 "Files" = "파일";
 "Import from Files" = "파일 앱에서 가져오기";
-"Video tools" = "동영상 도구";
 "Video editor" = "동영상 편집기";
 "Slow down or speed up a video." = "동영상을 느리게 또는 빠르게 재생하세요.";
 "Share file" = "파일 공유";
@@ -752,7 +730,6 @@
 "No download address is available for this file." = "이 파일을 다운로드할 링크가 없어요.";
 "This file is no longer in your cloud drive." = "클라우드 드라이브에 이 파일이 더 이상 없어요.";
 "Free plan · %@ GB" = "무료 요금제 · %@GB";
-"10 TB of cloud storage is coming soon." = "10TB의 클라우드 저장 공간이 곧 제공될 예정이에요.";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Plus에서는 광고 없이 앱을 이용하고 공유된 사진과 동영상을 저장하기 전에 미리 볼 수 있어요.";
 
 // Ecloud service messages.

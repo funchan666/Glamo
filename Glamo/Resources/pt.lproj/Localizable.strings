@@ -50,7 +50,6 @@
 "Ecloud’s online service is not configured yet. Local editing is available." = "O serviço online do Ecloud ainda não está configurado. A edição local está disponível.";
 "Close" = "Fechar";
 "Confirming your purchase…" = "Confirmando sua compra…";
-"Connecting your lesson feed…" = "Conectando seu feed de aulas…";
 "Continue with %@" = "Continuar com %@";
 "Copy a video link or short code first, then tap Paste link." = "Copie um link de vídeo ou código curto e toque em Colar link.";
 "Couldn’t open this link" = "Não foi possível abrir o link";
@@ -88,8 +87,6 @@
 "Final duration · %@" = "Duração final · %@";
 "Find the frame." = "Acerte o enquadramento.";
 "Finding more clips…" = "Buscando mais vídeos…";
-"Finding your next lesson…" = "Buscando sua próxima aula…";
-"Finish a video or extract its audio in Tools. Your exports will be collected here." = "Finalize um vídeo ou extraia o áudio em Ferramentas. Suas exportações aparecerão aqui.";
 "Folder" = "Pasta";
 "Frame" = "Enquadramento";
 "Frames crop from the center. Use Preview changes to inspect the result." = "O corte parte do centro. Use Prévia das alterações para conferir.";
@@ -104,7 +101,6 @@
 "Go further with Plus." = "Vá além com Plus.";
 "Got it" = "Entendi";
 "Has a password?" = "Tem uma senha?";
-"Have a lesson link?" = "Tem um link de aula?";
 "Hide password" = "Ocultar senha";
 "Home" = "Início";
 "How to" = "Como usar";
@@ -122,11 +118,9 @@
 "Keep watching" = "Continuar assistindo";
 "Video URL" = "URL do vídeo";
 "Paste or enter a video URL" = "Cole ou digite a URL do vídeo";
-"Lesson or collection link" = "Link de aula ou coleção";
 "Let it speak. Or don’t." = "Com som. Ou sem.";
 "Let’s reconnect." = "Vamos reconectar.";
 "Load more" = "Carregar mais";
-"Loading your lesson feed." = "Carregando seu feed de aulas.";
 "Loading…" = "Carregando…";
 "MP4 · Up to the selected resolution · 30 fps\nSmaller resolutions reduce export size. Source videos are never upscaled." = "MP4 · Até a resolução selecionada · 30 fps\nResoluções menores reduzem o tamanho. Vídeos nunca são ampliados além da resolução original.";
 "Manage membership" = "Gerenciar assinatura";
@@ -146,7 +140,6 @@
 "Open Me and account settings" = "Abrir Minha conta e configurações";
 "Open a video URL" = "Abrir URL de vídeo";
 "Open" = "Abrir";
-"Open your next lesson" = "Abra sua próxima aula";
 "Opening document…" = "Abrindo documento…";
 "Opening link…" = "Abrindo link…";
 "Or, keep it free" = "Ou continue grátis";
@@ -209,10 +202,8 @@
 "Subscription information is being prepared. Please try again later." = "As informações da subscrição estão a ser preparadas. Tente novamente mais tarde.";
 "Subscriptions are temporarily unavailable. Please try again later." = "Assinaturas temporariamente indisponíveis. Tente mais tarde.";
 "Supported streams adjust quality to your connection." = "Streams compatíveis ajustam a qualidade à sua conexão.";
-"Tap Open link to find matching lessons, then swipe to watch." = "Toque em Abrir link para encontrar aulas correspondentes e deslize para assistir.";
 "Tap Paste link or enter the code exactly as received. Uppercase and lowercase letters matter." = "Toque em Colar link ou digite o código exatamente como recebido. Maiúsculas e minúsculas são diferentes.";
 "Terms of Use" = "Termos de Uso";
-"Test ads require Google's sample iOS App ID." = "Anúncios de teste exigem o ID de app iOS de exemplo do Google.";
 "The ad finished, but its reward could not be saved. %@" = "O anúncio terminou, mas a recompensa não pôde ser salva. %@";
 "The copy in Ecloud will be removed. The original in Photos or Files will stay untouched." = "A cópia no Ecloud será removida. O original em Fotos ou Arquivos será preservado.";
 "The document was interrupted. Please try again." = "O documento foi interrompido. Tente novamente.";
@@ -232,7 +223,6 @@
 "This video cannot be edited. Import a local video file to continue." = "Este vídeo não pode ser editado. Importe um arquivo de vídeo local para continuar.";
 "This video is taking too long to load. Check your connection and retry." = "O vídeo está demorando para carregar. Confira a conexão e tente novamente.";
 "Today" = "Hoje";
-"Tools" = "Ferramentas";
 "Trim" = "Cortar";
 "Trim end" = "Fim do corte";
 "Trim start" = "Início do corte";
@@ -325,20 +315,12 @@
 "Finish this ad for unlimited views today." = "Assista a este anúncio até o fim para ter visualizações ilimitadas hoje.";
 "Connect to refresh your allowance." = "Conecte-se para atualizar sua cota.";
 
-// Ecloud lesson link entry.
-"Ecloud link or lesson code" = "Link do Ecloud ou código da aula";
 "Paste" = "Colar";
-"Use a lesson link or code shared through Ecloud." = "Use um link ou código de aula compartilhado pelo Ecloud.";
-"Copy a Ecloud link or lesson code first, then tap Paste." = "Copie um link do Ecloud ou código de aula e toque em Colar.";
-"1. Copy a Ecloud link" = "1. Copie um link do Ecloud";
-"Tap Paste or enter the lesson code exactly as received. Codes are case-sensitive." = "Toque em Colar ou digite o código da aula exatamente como recebido. Os códigos diferenciam maiúsculas de minúsculas.";
-"Tap Open lesson to find matching lessons, then swipe to watch." = "Toque em Abrir aula para encontrar aulas correspondentes e deslize para assistir.";
 
 "Search in browser" = "Pesquisar no navegador";
 "The browser could not open. Please try again." = "Não foi possível abrir o navegador. Tente novamente.";
 "Connect to verify your Plus membership before exporting." = "Conecte-se à internet para verificar sua assinatura Plus antes de exportar.";
 "Export is included with Plus." = "A exportação está incluída no Plus.";
-"No matching lessons. Search the web with your original input." = "Nenhuma aula encontrada. Pesquise na web com o texto que você inseriu.";
 
 "Official website" = "Site oficial";
 
@@ -386,7 +368,6 @@
 "Couldn’t play this video" = "Não foi possível reproduzir o vídeo";
 "Video quality adjusts to your connection on supported streams." = "A qualidade do vídeo se adapta à conexão nas transmissões compatíveis.";
 "Open video editor" = "Abrir editor de vídeo";
-"Open video tools" = "Abrir ferramentas de vídeo";
 "Couldn’t open the URL" = "Não foi possível abrir a URL";
 "How to open a video URL" = "Como abrir uma URL de vídeo";
 "Clear URL" = "Limpar URL";
@@ -401,8 +382,6 @@
 "This deletes the file from Ecloud. Any original in Photos or Files stays there." = "O ficheiro será apagado do Ecloud. O original em Fotos ou Ficheiros será mantido.";
 "%@ item" = "%@ item";
 "%@ items" = "%@ itens";
-"Export a video or audio file from Tools to save it here." = "Exporte um vídeo ou áudio em Ferramentas para salvá-lo aqui.";
-"Open Tools to import a video from Photos or Files." = "Abra Ferramentas para importar um vídeo do app Fotos ou Arquivos.";
 "Your original video will stay in your library." = "O vídeo original ficará na biblioteca.";
 "Crop & rotate" = "Recortar e girar";
 "Trim the clip, adjust its speed or change the frame." = "Ajuste a duração, a velocidade ou o enquadramento do vídeo.";
@@ -442,7 +421,6 @@
 "Video files" = "Ficheiros de vídeo";
 "Files" = "Ficheiros";
 "Import from Files" = "Importar de Ficheiros";
-"Video tools" = "Ferramentas de vídeo";
 "Video editor" = "Editor de vídeo";
 "Slow down or speed up a video." = "Abrande ou acelere o vídeo.";
 "Share file" = "Partilhar ficheiro";
@@ -752,7 +730,6 @@
 "No download address is available for this file." = "Não há link de download disponível para este arquivo.";
 "This file is no longer in your cloud drive." = "Este arquivo não está mais no seu drive na nuvem.";
 "Free plan · %@ GB" = "Plano gratuito · %@ GB";
-"10 TB of cloud storage is coming soon." = "Em breve, serão disponibilizados 10 TB de armazenamento na nuvem.";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Com o Plus, você usa o app sem anúncios e pode ver fotos e vídeos compartilhados antes de salvá-los.";
 
 // Ecloud service messages.

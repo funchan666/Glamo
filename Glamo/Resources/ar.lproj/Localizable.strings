@@ -50,7 +50,6 @@
 "Ecloud’s online service is not configured yet. Local editing is available." = "لم تُهيَّأ خدمة Ecloud عبر الإنترنت بعد. التحرير المحلي متاح.";
 "Close" = "إغلاق";
 "Confirming your purchase…" = "جارٍ تأكيد الشراء…";
-"Connecting your lesson feed…" = "جارٍ الاتصال بقائمة الدروس…";
 "Continue with %@" = "المتابعة مع %@";
 "Copy a video link or short code first, then tap Paste link." = "انسخ رابط الفيديو أو الرمز المختصر أولًا، ثم اضغط لصق الرابط.";
 "Couldn’t open this link" = "تعذر فتح الرابط";
@@ -88,8 +87,6 @@
 "Final duration · %@" = "المدة النهائية · %@";
 "Find the frame." = "اضبط الإطار.";
 "Finding more clips…" = "جارٍ البحث عن مزيد من الفيديوهات…";
-"Finding your next lesson…" = "جارٍ البحث عن درسك القادم…";
-"Finish a video or extract its audio in Tools. Your exports will be collected here." = "أكمل تحرير فيديو أو استخرج الصوت في الأدوات. ستجد ملفاتك المصدَّرة هنا.";
 "Folder" = "مجلد";
 "Frame" = "الإطار";
 "Frames crop from the center. Use Preview changes to inspect the result." = "يُقص الإطار من المنتصف. استخدم معاينة التغييرات لفحص النتيجة.";
@@ -104,7 +101,6 @@
 "Go further with Plus." = "تقدّم أكثر مع Plus.";
 "Got it" = "فهمت";
 "Has a password?" = "هل توجد كلمة مرور؟";
-"Have a lesson link?" = "هل لديك رابط درس؟";
 "Hide password" = "إخفاء كلمة المرور";
 "Home" = "الرئيسية";
 "How to" = "طريقة الاستخدام";
@@ -122,11 +118,9 @@
 "Keep watching" = "متابعة المشاهدة";
 "Video URL" = "عنوان URL للفيديو";
 "Paste or enter a video URL" = "ألصقي عنوان URL للفيديو أو اكتبيه";
-"Lesson or collection link" = "رابط درس أو مجموعة";
 "Let it speak. Or don’t." = "مع الصوت. أو بدونه.";
 "Let’s reconnect." = "لنُعد الاتصال.";
 "Load more" = "تحميل المزيد";
-"Loading your lesson feed." = "جارٍ تحميل قائمة دروسك.";
 "Loading…" = "جارٍ التحميل…";
 "MP4 · Up to the selected resolution · 30 fps\nSmaller resolutions reduce export size. Source videos are never upscaled." = "MP4 · حتى الدقة المحددة · 30 إطارًا/ث\nالدقة الأقل تصغّر الملف. لا تُرفع الدقة فوق دقة الفيديو الأصلي.";
 "Manage membership" = "إدارة العضوية";
@@ -146,7 +140,6 @@
 "Open Me and account settings" = "فتح حسابي وإعدادات الحساب";
 "Open a video URL" = "فتح عنوان URL لفيديو";
 "Open" = "فتح";
-"Open your next lesson" = "افتح درسك القادم";
 "Opening document…" = "جارٍ فتح المستند…";
 "Opening link…" = "جارٍ فتح الرابط…";
 "Or, keep it free" = "أو استمر مجانًا";
@@ -209,10 +202,8 @@
 "Subscription information is being prepared. Please try again later." = "جارٍ تجهيز معلومات الاشتراك. حاول لاحقًا.";
 "Subscriptions are temporarily unavailable. Please try again later." = "الاشتراكات غير متاحة مؤقتًا. حاول لاحقًا.";
 "Supported streams adjust quality to your connection." = "تضبط التدفقات المدعومة الجودة وفق اتصالك.";
-"Tap Open link to find matching lessons, then swipe to watch." = "اضغط على فتح الرابط للعثور على الدروس المطابقة، ثم اسحب للمشاهدة.";
 "Tap Paste link or enter the code exactly as received. Uppercase and lowercase letters matter." = "اضغط لصق الرابط أو أدخل الرمز كما وصلك تمامًا. الأحرف الكبيرة والصغيرة مختلفة.";
 "Terms of Use" = "شروط الاستخدام";
-"Test ads require Google's sample iOS App ID." = "تتطلب الإعلانات التجريبية معرّف تطبيق iOS التجريبي من Google.";
 "The ad finished, but its reward could not be saved. %@" = "اكتمل الإعلان، لكن تعذر حفظ المكافأة. %@";
 "The copy in Ecloud will be removed. The original in Photos or Files will stay untouched." = "ستُحذف النسخة الموجودة في Ecloud. سيبقى الأصل في الصور أو الملفات دون تغيير.";
 "The document was interrupted. Please try again." = "انقطع تحميل المستند. أعد المحاولة.";
@@ -232,7 +223,6 @@
 "This video cannot be edited. Import a local video file to continue." = "لا يمكن تحرير هذا الفيديو. استورد ملف فيديو محليًا للمتابعة.";
 "This video is taking too long to load. Check your connection and retry." = "يستغرق تحميل الفيديو وقتًا طويلًا. تحقق من الاتصال وأعد المحاولة.";
 "Today" = "اليوم";
-"Tools" = "الأدوات";
 "Trim" = "قص";
 "Trim end" = "نهاية القص";
 "Trim start" = "بداية القص";
@@ -325,20 +315,12 @@
 "Finish this ad for unlimited views today." = "أكمل هذا الإعلان لمشاهدات غير محدودة اليوم.";
 "Connect to refresh your allowance." = "اتصل بالإنترنت لتحديث حصتك.";
 
-// Ecloud lesson link entry.
-"Ecloud link or lesson code" = "رابط Ecloud أو رمز الدرس";
 "Paste" = "لصق";
-"Use a lesson link or code shared through Ecloud." = "استخدم رابط درس أو رمزًا تمت مشاركته عبر Ecloud.";
-"Copy a Ecloud link or lesson code first, then tap Paste." = "انسخ رابط Ecloud أو رمز الدرس أولًا، ثم اضغط على لصق.";
-"1. Copy a Ecloud link" = "1. انسخ رابط Ecloud";
-"Tap Paste or enter the lesson code exactly as received. Codes are case-sensitive." = "اضغط على لصق أو أدخل رمز الدرس كما وصلك تمامًا. الرموز حساسة لحالة الأحرف.";
-"Tap Open lesson to find matching lessons, then swipe to watch." = "اضغط على فتح الدرس للعثور على الدروس المطابقة، ثم اسحب للمشاهدة.";
 
 "Search in browser" = "البحث في المتصفح";
 "The browser could not open. Please try again." = "تعذر فتح المتصفح. يرجى المحاولة مجددًا.";
 "Connect to verify your Plus membership before exporting." = "اتصل بالإنترنت للتحقق من عضوية Plus قبل التصدير.";
 "Export is included with Plus." = "التصدير متاح ضمن عضوية Plus.";
-"No matching lessons. Search the web with your original input." = "لا توجد دروس مطابقة. ابحث في الويب باستخدام النص الذي أدخلته.";
 
 "Official website" = "الموقع الرسمي";
 
@@ -386,7 +368,6 @@
 "Couldn’t play this video" = "تعذّر تشغيل هذا الفيديو";
 "Video quality adjusts to your connection on supported streams." = "تتكيّف جودة الفيديو مع اتصالك في عمليات البث المدعومة.";
 "Open video editor" = "فتح محرّر الفيديو";
-"Open video tools" = "فتح أدوات الفيديو";
 "Couldn’t open the URL" = "تعذّر فتح عنوان URL";
 "How to open a video URL" = "طريقة فتح عنوان URL لفيديو";
 "Clear URL" = "مسح عنوان URL";
@@ -401,8 +382,6 @@
 "This deletes the file from Ecloud. Any original in Photos or Files stays there." = "سيُحذف الملف من Ecloud. وتبقى النسخة الأصلية في «الصور» أو «الملفات».";
 "%@ item" = "%@ عنصر";
 "%@ items" = "العناصر (%@)";
-"Export a video or audio file from Tools to save it here." = "صدّري فيديو أو ملفًا صوتيًا من «الأدوات» لحفظه هنا.";
-"Open Tools to import a video from Photos or Files." = "افتحي «الأدوات» لاستيراد فيديو من «الصور» أو «الملفات».";
 "Your original video will stay in your library." = "سيبقى الفيديو الأصلي في مكتبتك.";
 "Crop & rotate" = "اقتصاص وتدوير";
 "Trim the clip, adjust its speed or change the frame." = "قصّري المقطع أو غيّري سرعته أو إطاره.";
@@ -442,7 +421,6 @@
 "Video files" = "ملفات الفيديو";
 "Files" = "الملفات";
 "Import from Files" = "استيراد من تطبيق الملفات";
-"Video tools" = "أدوات الفيديو";
 "Video editor" = "محرر الفيديو";
 "Slow down or speed up a video." = "أبطئ الفيديو أو سرّعه.";
 "Share file" = "مشاركة الملف";
@@ -752,7 +730,6 @@
 "No download address is available for this file." = "لا يتوفر رابط تنزيل لهذا الملف.";
 "This file is no longer in your cloud drive." = "لم يعد هذا الملف موجودًا في مساحة التخزين السحابي لديك.";
 "Free plan · %@ GB" = "الخطة المجانية · %@ غيغابايت";
-"10 TB of cloud storage is coming soon." = "ستتوفر قريبًا مساحة تخزين سحابي بسعة 10 تيرابايت.";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "يتيح لك Plus استخدام التطبيق بلا إعلانات ومعاينة الصور والفيديوهات المشتركة قبل حفظها.";
 
 // Ecloud service messages.

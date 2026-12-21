@@ -354,26 +354,6 @@ struct MembershipView: View {
     }
 }
 
-struct PlusShortcut: View {
-    let isMember: Bool
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            Text(verbatim: "Plus")
-                .driveFont(14, relativeTo: .footnote, weight: .semibold)
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .frame(minWidth: 44, minHeight: 44)
-                .foregroundStyle(DriveStyle.link)
-                .glamoGlass(in: Capsule(), tint: GlamoStyle.paper,
-                            interactive: true, mediaBackdrop: true)
-                .contentShape(Capsule())
-        }.buttonStyle(PressStyle())
-            .accessibilityLabel("Ecloud Plus")
-            .accessibilityHint(LocalizedStringKey(isMember ? "Manage membership" : "View plans"))
-    }
-}
-
 private var plusArtwork: some View {
     Image("DrivePlusArtwork").resizable().interpolation(.high).scaledToFit()
         .environment(\.layoutDirection, .leftToRight)

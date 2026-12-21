@@ -3,9 +3,8 @@ import PhotosUI
 import UniformTypeIdentifiers
 import AVFoundation
 
-enum VideoTool: String, Identifiable, CaseIterable {
+enum VideoTool {
     case audio, speed, frame, studio
-    var id: String { rawValue }
     var title: String {
         switch self {
         case .audio: return "Extract audio"
@@ -29,42 +28,6 @@ enum VideoTool: String, Identifiable, CaseIterable {
         case .frame: return "Frame"
         case .studio: return "Trim"
         }
-    }
-    var glyph: GlamoGlyph {
-        switch self {
-        case .audio: return .sound
-        case .speed: return .play
-        case .frame: return .feed
-        case .studio: return .edit
-        }
-    }
-}
-
-struct ToolsView: View {
-    @State private var selectedTool: VideoTool?
-    private let tools: [VideoTool] = [.studio, .frame, .speed, .audio]
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(spacing: 0) {
-                    ForEach(tools) { tool in
-                        if tool != tools.first { Divider().overlay(GlamoStyle.line) }
-                        Button { selectedTool = tool } label: {
-                            HStack(spacing: 8) {
-                                FeatureRow(symbol: tool.glyph, title: tool.title, detail: tool.detail)
-                                Glyph(symbol: .back, size: 12, tint: GlamoStyle.secondary).rotationEffect(.degrees(180))
-                            }
-                            .padding(.horizontal, 14).padding(.vertical, 12)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressStyle())
-                        .accessibilityIdentifier("tools.\(tool.rawValue)")
-                    }
-                }.glamoCard(radius: 20)
-            }.glamoPage()
-        }.glamoScreenBackground()
-            .fullScreenCover(item: $selectedTool) { EditorSheet(initialTool: $0, exportOnly: true) }
     }
 }
 

@@ -50,7 +50,6 @@
 "Ecloud’s online service is not configured yet. Local editing is available." = "Ecloudのオンラインサービスは未設定です。端末内の編集は利用できます。";
 "Close" = "閉じる";
 "Confirming your purchase…" = "購入を確認中…";
-"Connecting your lesson feed…" = "レッスンフィードに接続中…";
 "Continue with %@" = "%@で続ける";
 "Copy a video link or short code first, then tap Paste link." = "動画リンクかショートコードをコピーしてから「リンクを貼り付け」を押してください。";
 "Couldn’t open this link" = "リンクを開けませんでした";
@@ -88,8 +87,6 @@
 "Final duration · %@" = "仕上がりの長さ · %@";
 "Find the frame." = "フレームを整えよう。";
 "Finding more clips…" = "さらに動画を検索中…";
-"Finding your next lesson…" = "次のレッスンを検索中…";
-"Finish a video or extract its audio in Tools. Your exports will be collected here." = "ツールで動画を仕上げたり音声を抽出したりすると、書き出したファイルがここに表示されます。";
 "Folder" = "フォルダ";
 "Frame" = "フレーム";
 "Frames crop from the center. Use Preview changes to inspect the result." = "中央を基準に切り抜きます。「変更をプレビュー」で確認してください。";
@@ -104,7 +101,6 @@
 "Go further with Plus." = "Plusでもっと上達。";
 "Got it" = "わかりました";
 "Has a password?" = "パスワードはありますか？";
-"Have a lesson link?" = "レッスンのリンクはありますか？";
 "Hide password" = "パスワードを隠す";
 "Home" = "ホーム";
 "How to" = "使い方";
@@ -122,11 +118,9 @@
 "Keep watching" = "視聴を続ける";
 "Video URL" = "動画のURL";
 "Paste or enter a video URL" = "動画のURLを貼り付けるか入力";
-"Lesson or collection link" = "レッスンまたはコレクションのリンク";
 "Let it speak. Or don’t." = "音声ありでも、なしでも。";
 "Let’s reconnect." = "もう一度接続しましょう。";
 "Load more" = "さらに読み込む";
-"Loading your lesson feed." = "レッスンフィードを読み込んでいます。";
 "Loading…" = "読み込み中…";
 "MP4 · Up to the selected resolution · 30 fps\nSmaller resolutions reduce export size. Source videos are never upscaled." = "MP4 · 選択した解像度以下 · 30fps\n解像度を下げるとファイルが小さくなります。元の動画より高解像度にはしません。";
 "Manage membership" = "メンバーシップを管理";
@@ -146,7 +140,6 @@
 "Open Me and account settings" = "マイページとアカウント設定を開く";
 "Open a video URL" = "動画のURLを開く";
 "Open" = "開く";
-"Open your next lesson" = "次のレッスンを開く";
 "Opening document…" = "ドキュメントを開いています…";
 "Opening link…" = "リンクを開いています…";
 "Or, keep it free" = "無料で続けることもできます";
@@ -209,10 +202,8 @@
 "Subscription information is being prepared. Please try again later." = "購読情報を準備中です。後ほど再試行してください。";
 "Subscriptions are temporarily unavailable. Please try again later." = "現在サブスクリプションを利用できません。後ほど再試行してください。";
 "Supported streams adjust quality to your connection." = "対応するストリームは接続状況に合わせて画質を調整します。";
-"Tap Open link to find matching lessons, then swipe to watch." = "「リンクを開く」で一致するレッスンを検索し、スワイプして視聴できます。";
 "Tap Paste link or enter the code exactly as received. Uppercase and lowercase letters matter." = "「リンクを貼り付け」を押すか、受け取ったコードをそのまま入力してください。大文字と小文字は区別されます。";
 "Terms of Use" = "利用規約";
-"Test ads require Google's sample iOS App ID." = "テスト広告にはGoogleのサンプルiOSアプリIDが必要です。";
 "The ad finished, but its reward could not be saved. %@" = "広告は完了しましたが、報酬を保存できませんでした。%@";
 "The copy in Ecloud will be removed. The original in Photos or Files will stay untouched." = "Ecloud内のコピーを削除します。写真やファイルにある元の動画は変更されません。";
 "The document was interrupted. Please try again." = "ドキュメントの読み込みが中断されました。再試行してください。";
@@ -232,7 +223,6 @@
 "This video cannot be edited. Import a local video file to continue." = "この動画は編集できません。端末内の動画ファイルを読み込んでください。";
 "This video is taking too long to load. Check your connection and retry." = "動画の読み込みに時間がかかっています。接続を確認して再試行してください。";
 "Today" = "今日";
-"Tools" = "ツール";
 "Trim" = "トリミング";
 "Trim end" = "トリミング終了位置";
 "Trim start" = "トリミング開始位置";
@@ -325,20 +315,12 @@
 "Finish this ad for unlimited views today." = "広告を最後まで見ると、今日は無制限で視聴できます。";
 "Connect to refresh your allowance." = "利用回数を更新するには接続してください。";
 
-// Ecloud lesson link entry.
-"Ecloud link or lesson code" = "Ecloudのリンクまたはレッスンコード";
 "Paste" = "ペースト";
-"Use a lesson link or code shared through Ecloud." = "Ecloudで共有されたレッスンのリンクまたはコードを使ってください。";
-"Copy a Ecloud link or lesson code first, then tap Paste." = "先にEcloudのリンクまたはレッスンコードをコピーしてから「ペースト」をタップしてください。";
-"1. Copy a Ecloud link" = "1. Ecloudのリンクをコピー";
-"Tap Paste or enter the lesson code exactly as received. Codes are case-sensitive." = "「ペースト」をタップするか、受け取ったレッスンコードをそのまま入力してください。大文字と小文字は区別されます。";
-"Tap Open lesson to find matching lessons, then swipe to watch." = "「レッスンを開く」をタップして該当するレッスンを探し、スワイプして視聴します。";
 
 "Search in browser" = "ブラウザで検索";
 "The browser could not open. Please try again." = "ブラウザを開けませんでした。もう一度お試しください。";
 "Connect to verify your Plus membership before exporting." = "書き出す前にインターネットに接続してPlus会員資格を確認してください。";
 "Export is included with Plus." = "書き出しはPlusの会員特典です。";
-"No matching lessons. Search the web with your original input." = "一致するレッスンはありません。入力した内容でウェブを検索できます。";
 
 "Official website" = "公式サイト";
 
@@ -386,7 +368,6 @@
 "Couldn’t play this video" = "動画を再生できませんでした";
 "Video quality adjusts to your connection on supported streams." = "対応する配信では、通信状況に合わせて画質が変わります。";
 "Open video editor" = "動画編集を開く";
-"Open video tools" = "動画ツールを開く";
 "Couldn’t open the URL" = "URLを開けませんでした";
 "How to open a video URL" = "動画URLの開き方";
 "Clear URL" = "URLを消去";
@@ -401,8 +382,6 @@
 "This deletes the file from Ecloud. Any original in Photos or Files stays there." = "Ecloud内のファイルを削除します。「写真」や「ファイル」にある元の動画は残ります。";
 "%@ item" = "%@件";
 "%@ items" = "%@件";
-"Export a video or audio file from Tools to save it here." = "「ツール」で動画や音声を書き出すと、ここに保存されます。";
-"Open Tools to import a video from Photos or Files." = "「ツール」から「写真」や「ファイル」の動画を読み込めます。";
 "Your original video will stay in your library." = "元の動画はライブラリに残ります。";
 "Crop & rotate" = "切り抜き・回転";
 "Trim the clip, adjust its speed or change the frame." = "動画の長さ、再生速度、画角を調整できます。";
@@ -442,7 +421,6 @@
 "Video files" = "動画ファイル";
 "Files" = "ファイル";
 "Import from Files" = "「ファイル」から取り込む";
-"Video tools" = "動画ツール";
 "Video editor" = "動画エディタ";
 "Slow down or speed up a video." = "動画の再生速度を調整します。";
 "Share file" = "ファイルを共有";
@@ -752,7 +730,6 @@
 "No download address is available for this file." = "このファイルのダウンロードリンクはありません。";
 "This file is no longer in your cloud drive." = "このファイルはクラウドドライブから削除されています。";
 "Free plan · %@ GB" = "無料プラン · %@ GB";
-"10 TB of cloud storage is coming soon." = "10 TBのクラウドストレージは近日提供予定です。";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Plusでは広告が表示されず、共有された写真や動画を保存前にプレビューできます。";
 
 // Ecloud service messages.

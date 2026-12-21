@@ -50,7 +50,6 @@
 "Ecloud’s online service is not configured yet. Local editing is available." = "Layanan online Ecloud belum dikonfigurasi. Pengeditan lokal tersedia.";
 "Close" = "Tutup";
 "Confirming your purchase…" = "Mengonfirmasi pembelian…";
-"Connecting your lesson feed…" = "Menghubungkan feed pelajaran…";
 "Continue with %@" = "Lanjutkan dengan %@";
 "Copy a video link or short code first, then tap Paste link." = "Salin tautan video atau kode singkat terlebih dahulu, lalu ketuk Tempel tautan.";
 "Couldn’t open this link" = "Tautan tidak dapat dibuka";
@@ -88,8 +87,6 @@
 "Final duration · %@" = "Durasi akhir · %@";
 "Find the frame." = "Atur bingkainya.";
 "Finding more clips…" = "Mencari video lainnya…";
-"Finding your next lesson…" = "Mencari pelajaran berikutnya…";
-"Finish a video or extract its audio in Tools. Your exports will be collected here." = "Selesaikan video atau ekstrak audio di Alat. Hasil ekspormu akan terkumpul di sini.";
 "Folder" = "Folder";
 "Frame" = "Bingkai";
 "Frames crop from the center. Use Preview changes to inspect the result." = "Bingkai dipotong dari tengah. Gunakan Pratinjau perubahan untuk melihat hasilnya.";
@@ -104,7 +101,6 @@
 "Go further with Plus." = "Melangkah lebih jauh dengan Plus.";
 "Got it" = "Mengerti";
 "Has a password?" = "Ada kata sandi?";
-"Have a lesson link?" = "Punya tautan pelajaran?";
 "Hide password" = "Sembunyikan kata sandi";
 "Home" = "Beranda";
 "How to" = "Cara pakai";
@@ -122,11 +118,9 @@
 "Keep watching" = "Terus menonton";
 "Video URL" = "URL video";
 "Paste or enter a video URL" = "Tempel atau ketik URL video";
-"Lesson or collection link" = "Tautan pelajaran atau koleksi";
 "Let it speak. Or don’t." = "Dengan suara. Atau tanpa.";
 "Let’s reconnect." = "Mari sambungkan kembali.";
 "Load more" = "Muat lagi";
-"Loading your lesson feed." = "Memuat feed pelajaranmu.";
 "Loading…" = "Memuat…";
 "MP4 · Up to the selected resolution · 30 fps\nSmaller resolutions reduce export size. Source videos are never upscaled." = "MP4 · Hingga resolusi pilihan · 30 fps\nResolusi lebih kecil mengurangi ukuran ekspor. Video asli tidak diperbesar.";
 "Manage membership" = "Kelola keanggotaan";
@@ -146,7 +140,6 @@
 "Open Me and account settings" = "Buka Saya dan pengaturan akun";
 "Open a video URL" = "Buka URL video";
 "Open" = "Buka";
-"Open your next lesson" = "Buka pelajaran berikutnya";
 "Opening document…" = "Membuka dokumen…";
 "Opening link…" = "Membuka tautan…";
 "Or, keep it free" = "Atau, tetap gratis";
@@ -209,10 +202,8 @@
 "Subscription information is being prepared. Please try again later." = "Informasi langganan sedang disiapkan. Coba lagi nanti.";
 "Subscriptions are temporarily unavailable. Please try again later." = "Langganan sementara tidak tersedia. Coba lagi nanti.";
 "Supported streams adjust quality to your connection." = "Streaming yang mendukung menyesuaikan kualitas dengan koneksi.";
-"Tap Open link to find matching lessons, then swipe to watch." = "Ketuk Buka tautan untuk menemukan pelajaran yang sesuai, lalu geser untuk menonton.";
 "Tap Paste link or enter the code exactly as received. Uppercase and lowercase letters matter." = "Ketuk Tempel tautan atau masukkan kode persis seperti diterima. Huruf besar dan kecil dibedakan.";
 "Terms of Use" = "Ketentuan Penggunaan";
-"Test ads require Google's sample iOS App ID." = "Iklan uji memerlukan ID aplikasi iOS contoh dari Google.";
 "The ad finished, but its reward could not be saved. %@" = "Iklan selesai, tetapi hadiahnya gagal disimpan. %@";
 "The copy in Ecloud will be removed. The original in Photos or Files will stay untouched." = "Salinan di Ecloud akan dihapus. File asli di Foto atau File tetap utuh.";
 "The document was interrupted. Please try again." = "Dokumen terputus. Coba lagi.";
@@ -232,7 +223,6 @@
 "This video cannot be edited. Import a local video file to continue." = "Video ini tidak dapat diedit. Impor file video lokal untuk melanjutkan.";
 "This video is taking too long to load. Check your connection and retry." = "Video terlalu lama dimuat. Periksa koneksi dan coba lagi.";
 "Today" = "Hari ini";
-"Tools" = "Alat";
 "Trim" = "Potong";
 "Trim end" = "Akhir potongan";
 "Trim start" = "Awal potongan";
@@ -325,20 +315,12 @@
 "Finish this ad for unlimited views today." = "Selesaikan iklan ini untuk tontonan tanpa batas hari ini.";
 "Connect to refresh your allowance." = "Hubungkan ke internet untuk memperbarui kuota.";
 
-// Ecloud lesson link entry.
-"Ecloud link or lesson code" = "Tautan Ecloud atau kode pelajaran";
 "Paste" = "Tempel";
-"Use a lesson link or code shared through Ecloud." = "Gunakan tautan atau kode pelajaran yang dibagikan melalui Ecloud.";
-"Copy a Ecloud link or lesson code first, then tap Paste." = "Salin tautan Ecloud atau kode pelajaran terlebih dahulu, lalu ketuk Tempel.";
-"1. Copy a Ecloud link" = "1. Salin tautan Ecloud";
-"Tap Paste or enter the lesson code exactly as received. Codes are case-sensitive." = "Ketuk Tempel atau masukkan kode pelajaran persis seperti yang diterima. Kode membedakan huruf besar dan kecil.";
-"Tap Open lesson to find matching lessons, then swipe to watch." = "Ketuk Buka pelajaran untuk menemukan pelajaran yang cocok, lalu geser untuk menonton.";
 
 "Search in browser" = "Cari di browser";
 "The browser could not open. Please try again." = "Browser tidak dapat dibuka. Silakan coba lagi.";
 "Connect to verify your Plus membership before exporting." = "Hubungkan ke internet untuk memverifikasi keanggotaan Plus sebelum mengekspor.";
 "Export is included with Plus." = "Ekspor termasuk dalam keanggotaan Plus.";
-"No matching lessons. Search the web with your original input." = "Tidak ada pelajaran yang cocok. Cari di web menggunakan masukan Anda.";
 
 "Official website" = "Situs resmi";
 
@@ -386,7 +368,6 @@
 "Couldn’t play this video" = "Video ini tidak dapat diputar";
 "Video quality adjusts to your connection on supported streams." = "Kualitas video mengikuti koneksi pada streaming yang mendukungnya.";
 "Open video editor" = "Buka editor video";
-"Open video tools" = "Buka alat video";
 "Couldn’t open the URL" = "URL tidak dapat dibuka";
 "How to open a video URL" = "Cara membuka URL video";
 "Clear URL" = "Hapus URL";
@@ -401,8 +382,6 @@
 "This deletes the file from Ecloud. Any original in Photos or Files stays there." = "File di Ecloud akan dihapus. File asli di Foto atau File tetap ada.";
 "%@ item" = "%@ item";
 "%@ items" = "%@ item";
-"Export a video or audio file from Tools to save it here." = "Ekspor video atau audio dari Alat untuk menyimpannya di sini.";
-"Open Tools to import a video from Photos or Files." = "Buka Alat untuk mengimpor video dari Foto atau File.";
 "Your original video will stay in your library." = "Video asli akan tetap ada di pustaka Anda.";
 "Crop & rotate" = "Pangkas & putar";
 "Trim the clip, adjust its speed or change the frame." = "Potong durasi, sesuaikan kecepatan, atau ubah bingkai video.";
@@ -442,7 +421,6 @@
 "Video files" = "File video";
 "Files" = "File";
 "Import from Files" = "Impor dari File";
-"Video tools" = "Alat video";
 "Video editor" = "Editor video";
 "Slow down or speed up a video." = "Perlambat atau percepat video.";
 "Share file" = "Bagikan file";
@@ -752,7 +730,6 @@
 "No download address is available for this file." = "Tautan unduhan untuk file ini tidak tersedia.";
 "This file is no longer in your cloud drive." = "File ini sudah tidak ada di drive cloud kamu.";
 "Free plan · %@ GB" = "Paket gratis · %@ GB";
-"10 TB of cloud storage is coming soon." = "Penyimpanan cloud 10 TB akan segera tersedia.";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Dengan Plus, kamu bisa menggunakan aplikasi tanpa iklan dan melihat pratinjau foto serta video yang dibagikan sebelum menyimpannya.";
 
 // Ecloud service messages.

@@ -50,7 +50,6 @@
 "Ecloud’s online service is not configured yet. Local editing is available." = "Ecloud’s online service is not configured yet. Local editing is available.";
 "Close" = "Close";
 "Confirming your purchase…" = "Confirming your purchase…";
-"Connecting your lesson feed…" = "Connecting your lesson feed…";
 "Continue with %@" = "Continue with %@";
 "Copy a video link or short code first, then tap Paste link." = "Copy a video link or short code first, then tap Paste link.";
 "Couldn’t open this link" = "Couldn’t open this link";
@@ -88,8 +87,6 @@
 "Final duration · %@" = "Final duration · %@";
 "Find the frame." = "Find the frame.";
 "Finding more clips…" = "Finding more clips…";
-"Finding your next lesson…" = "Finding your next lesson…";
-"Finish a video or extract its audio in Tools. Your exports will be collected here." = "Finish a video or extract its audio in Tools. Your exports will be collected here.";
 "Folder" = "Folder";
 "Frame" = "Frame";
 "Frames crop from the center. Use Preview changes to inspect the result." = "Frames crop from the center. Use Preview changes to inspect the result.";
@@ -104,7 +101,6 @@
 "Go further with Plus." = "Go further with Plus.";
 "Got it" = "Got it";
 "Has a password?" = "Has a password?";
-"Have a lesson link?" = "Have a lesson link?";
 "Hide password" = "Hide password";
 "Home" = "Home";
 "How to" = "How to";
@@ -122,11 +118,9 @@
 "Keep watching" = "Keep watching";
 "Video URL" = "Video URL";
 "Paste or enter a video URL" = "Paste or enter a video URL";
-"Lesson or collection link" = "Lesson or collection link";
 "Let it speak. Or don’t." = "Let it speak. Or don’t.";
 "Let’s reconnect." = "Let’s reconnect.";
 "Load more" = "Load more";
-"Loading your lesson feed." = "Loading your lesson feed.";
 "Loading…" = "Loading…";
 "MP4 · Up to the selected resolution · 30 fps\nSmaller resolutions reduce export size. Source videos are never upscaled." = "MP4 · Up to the selected resolution · 30 fps\nSmaller resolutions reduce export size. Source videos are never upscaled.";
 "Manage membership" = "Manage membership";
@@ -146,7 +140,6 @@
 "Open Me and account settings" = "Open Me and account settings";
 "Open a video URL" = "Open a video URL";
 "Open" = "Open";
-"Open your next lesson" = "Open your next lesson";
 "Opening document…" = "Opening document…";
 "Opening link…" = "Opening link…";
 "Or, keep it free" = "Or, keep it free";
@@ -209,10 +202,8 @@
 "Subscription information is being prepared. Please try again later." = "Subscription information is being prepared. Please try again later.";
 "Subscriptions are temporarily unavailable. Please try again later." = "Subscriptions are temporarily unavailable. Please try again later.";
 "Supported streams adjust quality to your connection." = "Supported streams adjust quality to your connection.";
-"Tap Open link to find matching lessons, then swipe to watch." = "Tap Open link to find matching lessons, then swipe to watch.";
 "Tap Paste link or enter the code exactly as received. Uppercase and lowercase letters matter." = "Tap Paste link or enter the code exactly as received. Uppercase and lowercase letters matter.";
 "Terms of Use" = "Terms of Use";
-"Test ads require Google's sample iOS App ID." = "Test ads require Google's sample iOS App ID.";
 "The ad finished, but its reward could not be saved. %@" = "The ad finished, but its reward could not be saved. %@";
 "The copy in Ecloud will be removed. The original in Photos or Files will stay untouched." = "The copy in Ecloud will be removed. The original in Photos or Files will stay untouched.";
 "The document was interrupted. Please try again." = "The document was interrupted. Please try again.";
@@ -232,7 +223,6 @@
 "This video cannot be edited. Import a local video file to continue." = "This video cannot be edited. Import a local video file to continue.";
 "This video is taking too long to load. Check your connection and retry." = "This video is taking too long to load. Check your connection and retry.";
 "Today" = "Today";
-"Tools" = "Tools";
 "Trim" = "Trim";
 "Trim end" = "Trim end";
 "Trim start" = "Trim start";
@@ -325,20 +315,12 @@
 "Finish this ad for unlimited views today." = "Finish this ad for unlimited views today.";
 "Connect to refresh your allowance." = "Connect to refresh your allowance.";
 
-// Ecloud lesson link entry.
-"Ecloud link or lesson code" = "Ecloud link or lesson code";
 "Paste" = "Paste";
-"Use a lesson link or code shared through Ecloud." = "Use a lesson link or code shared through Ecloud.";
-"Copy a Ecloud link or lesson code first, then tap Paste." = "Copy a Ecloud link or lesson code first, then tap Paste.";
-"1. Copy a Ecloud link" = "1. Copy a Ecloud link";
-"Tap Paste or enter the lesson code exactly as received. Codes are case-sensitive." = "Tap Paste or enter the lesson code exactly as received. Codes are case-sensitive.";
-"Tap Open lesson to find matching lessons, then swipe to watch." = "Tap Open lesson to find matching lessons, then swipe to watch.";
 
 "Search in browser" = "Search in browser";
 "The browser could not open. Please try again." = "The browser could not open. Please try again.";
 "Connect to verify your Plus membership before exporting." = "Connect to verify your Plus membership before exporting.";
 "Export is included with Plus." = "Export is included with Plus.";
-"No matching lessons. Search the web with your original input." = "No matching lessons. Search the web with your original input.";
 
 "Official website" = "Official website";
 
@@ -386,7 +368,6 @@
 "Couldn’t play this video" = "Couldn’t play this video";
 "Video quality adjusts to your connection on supported streams." = "Video quality adjusts to your connection on supported streams.";
 "Open video editor" = "Open video editor";
-"Open video tools" = "Open video tools";
 "Couldn’t open the URL" = "Couldn’t open the URL";
 "How to open a video URL" = "How to open a video URL";
 "Clear URL" = "Clear URL";
@@ -401,8 +382,6 @@
 "This deletes the file from Ecloud. Any original in Photos or Files stays there." = "This deletes the file from Ecloud. Any original in Photos or Files stays there.";
 "%@ item" = "%@ item";
 "%@ items" = "%@ items";
-"Export a video or audio file from Tools to save it here." = "Export a video or audio file from Tools to save it here.";
-"Open Tools to import a video from Photos or Files." = "Open Tools to import a video from Photos or Files.";
 "Your original video will stay in your library." = "Your original video will stay in your library.";
 "Crop & rotate" = "Crop & rotate";
 "Trim the clip, adjust its speed or change the frame." = "Trim the clip, adjust its speed or change the frame.";
@@ -442,7 +421,6 @@
 "Video files" = "Video files";
 "Files" = "Files";
 "Import from Files" = "Import from Files";
-"Video tools" = "Video tools";
 "Video editor" = "Video editor";
 "Slow down or speed up a video." = "Slow down or speed up a video.";
 "Share file" = "Share file";
@@ -752,7 +730,6 @@
 "No download address is available for this file." = "No download address is available for this file.";
 "This file is no longer in your cloud drive." = "This file is no longer in your cloud drive.";
 "Free plan · %@ GB" = "Free plan · %@ GB";
-"10 TB of cloud storage is coming soon." = "10 TB of cloud storage is coming soon.";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Plus removes ads and lets you preview shared photos and videos before saving them.";
 
 // Ecloud service messages.
