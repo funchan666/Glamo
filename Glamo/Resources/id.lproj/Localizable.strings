@@ -746,6 +746,10 @@
 "Download file" = "Unduh file";
 "Save to Ecloud" = "Simpan ke Ecloud";
 "Saved to Ecloud" = "Tersimpan di Ecloud";
+"Saved Successfully" = "Berhasil disimpan";
+"Already Saved" = "Sudah tersimpan";
+"Saved to “Ecloud”" = "Disimpan di “Ecloud”";
+"Go to the Folder" = "Buka folder";
 "Save again" = "Simpan lagi";
 "Another copy could not be saved to Ecloud." = "Salinan tambahan tidak dapat disimpan ke Ecloud.";
 "Save this file to Ecloud to preview it." = "Simpan file ini ke Ecloud untuk melihat pratinjaunya.";

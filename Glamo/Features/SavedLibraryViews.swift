@@ -824,13 +824,16 @@ private struct SharedDriveList: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selectByDefault = true
     @State private var exceptions = Set<String>()
-    @State private var working = false
+    @State private var activeSave: UUID?
+    private var working: Bool { activeSave != nil }
     @State private var byteCount: Int64?
     @State private var notice: String?
     @State private var previewDenied = false
     @State private var insufficient = false
     @State private var dailySpace = false
+    @State private var confirmation: CloudSaveOutcome?
     @State private var savedOffer = false
+    @State private var savedPlans = false
     @EnvironmentObject private var email: EmailAccount
     @State private var emailInvite: EmailInvite?
     @State private var waitingSelection: [DriveCollection]?
@@ -855,6 +858,9 @@ private struct SharedDriveList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             toolbar
+            if savedOffer, confirmation == nil, commerce.hasVerifiedRightsForCurrentAccount, !commerce.hasVerifiedMembership {
+                savedPlusEntry
+            }
             if let notice { LocalizedText(notice).font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary) }
             if !remainingFiles.isEmpty {
                 LocalizedText("Some files could not be saved.").font(.glam(.footnote))
@@ -884,11 +890,12 @@ private struct SharedDriveList: View {
         }) { CloudSpaceNotice(insufficient: false, beforeSave: true, cancelSave: { waitingSelection = nil }) }
         .driveDialog(isPresented: $previewDenied) { PlusInvitation(title: "Plus preview", message: "Save files to open them in Files, or preview them here with Ecloud Plus.") }
         .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
-        .driveDialog(isPresented: $savedOffer, onDismiss: {
+        .fullScreenCover(item: $confirmation) { CloudSaveConfirmation(outcome: $0, owner: owner) }
+        .fullScreenCover(isPresented: $savedPlans, onDismiss: {
+            savedOffer = false
             ads.finishGuide(after: .cloudSave, commerce: commerce, owner: owner)
         }) {
-            PlusInvitation(title: "Saved to Ecloud", message: "Get up to 10 TB and faster transfers with Ecloud Plus.")
-                .onAppear { ads.markGuideIfDue(commerce: commerce) }
+            MembershipView()
         }
         .task(id: space.owner) {
             let visitor = ServiceID(owner)
@@ -896,6 +903,9 @@ private struct SharedDriveList: View {
             try? await space.refresh(api: api, owner: visitor)
         }
         .onChange(of: incomingShareID) { _, _ in
+            activeSave = nil
+            confirmation = nil
+            savedOffer = false
             opened = nil
             preview = nil
             playing = nil
@@ -930,6 +940,35 @@ private struct SharedDriveList: View {
         let files: [DriveCollection]
         let revision: UInt
         let owner: ServiceID?
+    }
+
+    private var savedPlusEntry: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                ads.markGuideIfDue(commerce: commerce)
+                savedPlans = true
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    LocalizedText("Get up to 10 TB and faster transfers with Ecloud Plus.")
+                        .driveFont(14, relativeTo: .subheadline)
+                        .foregroundStyle(DriveStyle.ink)
+                    LocalizedText("View plans")
+                        .driveFont(14, relativeTo: .subheadline, weight: .semibold)
+                        .foregroundStyle(DriveStyle.link)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityIdentifier("save.viewPlans")
+            IconButton(symbol: .close, label: "Dismiss message", tint: DriveStyle.secondary, glyphSize: 14) {
+                savedOffer = false
+            }
+        }
+        .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 10)
+        .driveGlassCard(radius: 18)
     }
 
     private var selectable: [DriveCollection] { collections.filter { $0.externalLinks?.nilIfBlank != nil } }
@@ -1084,35 +1123,45 @@ private struct SharedDriveList: View {
     private func prepare() {
         guard !working, !selected.isEmpty else { return }
         if !remainingFiles.isEmpty { submit(remainingFiles); return }
-        working = true
+        let request = UUID()
+        activeSave = request
         notice = nil
+        savedOffer = false
         ads.preloadInterstitial(commerce: commerce)
         Task {
             do {
                 let files = try await completeSelection()
+                guard activeSave == request else { return }
                 let plan = try await space.measure(files, api: api, owner: ServiceID(owner))
+                guard activeSave == request else { return }
                 guard let available = space.remainingBytes else { throw CloudSpaceError.unavailable }
                 guard plan.bytes <= available else { throw CloudSpaceError.insufficientSpace }
                 if plan.files.isEmpty {
-                    finishSaving(showOffer: false)
-                    working = false
+                    activeSave = nil
+                    finishSaving(.existing)
                 } else if commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership,
                           DailyOffer.claim("space", owner: owner) {
                     waitingSelection = files
-                    working = false
+                    activeSave = nil
                     dailySpace = true
                 } else { submit(files) }
-            } catch { handle(error); working = false }
+            } catch {
+                guard activeSave == request else { return }
+                activeSave = nil
+                handle(error)
+            }
         }
     }
 
     private func submit(_ files: [DriveCollection]) {
-        working = true
+        let request = UUID()
+        activeSave = request
+        notice = nil
         Task {
-            defer { working = false }
+            defer { if activeSave == request { activeSave = nil } }
             do {
                 let result = try await space.saveSelection(files, api: api, owner: ServiceID(owner))
-                guard api.session?.userId.value == owner else { return }
+                guard activeSave == request, api.session?.userId.value == owner else { return }
                 if let failure = result.failure {
                     remainingFiles = files.filter { !result.confirmed.contains($0.externalLinks ?? "") }
                     for item in collections where result.confirmed.contains(item.externalLinks ?? "") {
@@ -1121,19 +1170,24 @@ private struct SharedDriveList: View {
                     handle(failure)
                     return
                 }
-                let invite = result.savedVideo && email.canInvite(.videoSaved, ownerID: owner)
-                finishSaving(showOffer: result.submitted && !invite)
-                if invite { emailInvite = EmailInvite(ownerID: owner) }
-            } catch { handle(error) }
+                finishSaving(result.submitted ? .saved : .existing, savedVideo: result.savedVideo)
+            } catch {
+                if activeSave == request { handle(error) }
+            }
         }
     }
 
-    private func finishSaving(showOffer: Bool) {
+    private func finishSaving(_ outcome: CloudSaveOutcome, savedVideo: Bool = false) {
         remainingFiles.removeAll()
-        notice = "Saved to Ecloud"
         selectByDefault = false
         exceptions.removeAll()
-        savedOffer = showOffer && commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership
+        if savedVideo, email.canInvite(.videoSaved, ownerID: owner) {
+            notice = "Saved to Ecloud"
+            emailInvite = EmailInvite(ownerID: owner)
+            return
+        }
+        confirmation = outcome
+        savedOffer = outcome == .saved && commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership
     }
 
     private func handle(_ error: Error) {

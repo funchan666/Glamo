@@ -746,6 +746,10 @@
 "Download file" = "파일 다운로드";
 "Save to Ecloud" = "Ecloud에 저장";
 "Saved to Ecloud" = "Ecloud에 저장됨";
+"Saved Successfully" = "저장 완료";
+"Already Saved" = "이미 저장됨";
+"Saved to “Ecloud”" = "‘Ecloud’에 저장되었습니다";
+"Go to the Folder" = "폴더로 이동";
 "Save again" = "다시 저장";
 "Another copy could not be saved to Ecloud." = "복사본을 Ecloud에 추가로 저장하지 못했습니다.";
 "Save this file to Ecloud to preview it." = "이 파일을 미리 보려면 Ecloud에 저장하세요.";

@@ -746,6 +746,10 @@
 "Download file" = "تنزيل الملف";
 "Save to Ecloud" = "حفظ في Ecloud";
 "Saved to Ecloud" = "تم الحفظ في Ecloud";
+"Saved Successfully" = "تم الحفظ بنجاح";
+"Already Saved" = "تم الحفظ مسبقًا";
+"Saved to “Ecloud”" = "تم الحفظ في «Ecloud»";
+"Go to the Folder" = "الانتقال إلى المجلد";
 "Save again" = "حفظ مرة أخرى";
 "Another copy could not be saved to Ecloud." = "تعذر حفظ نسخة أخرى في Ecloud.";
 "Save this file to Ecloud to preview it." = "احفظ هذا الملف في Ecloud لمعاينته.";

@@ -746,6 +746,10 @@
 "Download file" = "ファイルをダウンロード";
 "Save to Ecloud" = "Ecloudに保存";
 "Saved to Ecloud" = "Ecloudに保存済み";
+"Saved Successfully" = "保存しました";
+"Already Saved" = "保存済みです";
+"Saved to “Ecloud”" = "保存先は「Ecloud」です";
+"Go to the Folder" = "フォルダを開く";
 "Save again" = "もう一度保存";
 "Another copy could not be saved to Ecloud." = "別のコピーをEcloudに保存できませんでした。";
 "Save this file to Ecloud to preview it." = "プレビューするには、このファイルをEcloudに保存してください。";
