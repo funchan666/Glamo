@@ -780,7 +780,7 @@
 "Finish the ad to add temporary storage." = "شاهد الإعلان حتى النهاية لإضافة مساحة تخزين مؤقتة.";
 "Some items in this folder can’t be moved." = "يتعذّر نقل بعض العناصر في هذا المجلد.";
 
-// Ecloud 1.0.1
+// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "يمكن لأي شخص لديه هذا الرابط الوصول إلى الملفات المشتركة.";
 "Choose a nonempty file that fits the upload limit." = "اختر ملفًا غير فارغ ضمن حد الرفع.";
 "Choose files" = "اختيار الملفات";

@@ -780,7 +780,7 @@
 "Finish the ad to add temporary storage." = "광고를 끝까지 보면 임시 공간이 추가됩니다.";
 "Some items in this folder can’t be moved." = "이 폴더에 이동할 수 없는 항목이 있습니다.";
 
-// Ecloud 1.0.1
+// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "링크가 있는 누구나 공유 파일에 접근할 수 있습니다.";
 "Choose a nonempty file that fits the upload limit." = "업로드 한도 이내의 비어 있지 않은 파일을 선택하세요.";
 "Choose files" = "파일 선택";

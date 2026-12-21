@@ -6,7 +6,7 @@ Open a file to play it. The player shares its queue and position with the in-app
 
 Home shows recent saves and playback history. Focus the search field for recent searches. Submitting a file name, shared URL or short code sends the original query to search-check. Incoming links open a share list. Free users can select and save files, then open them from Files. Plus includes direct previews of shared photos, audio, videos and supported documents.
 
-Version 1.0.1 adds file uploads and share creation from the cloud drive. See the [1.0.1 integration checklist](docs/Ecloud-1.0.1-对接与验收.md) for the client API mapping and outstanding release checks.
+Version 1.4.0 adds file uploads and share creation from the cloud drive. See the [1.4.0 integration checklist](docs/Ecloud-1.4.0-对接与验收.md) for the client API mapping and outstanding release checks.
 
 Open `Glamo.xcodeproj` and select the shared `Glamo` scheme. The minimum deployment target is iOS 17. The Duo layout paths use the iOS 27.1 SDK. The app supports portrait and landscape.
 

@@ -41,7 +41,7 @@ struct GlamoConfiguration {
         let upload = uploadHost.isEmpty || uploadHost.contains("$(") ? base : URL(string: "https://" + uploadHost)
         return Self(apiBaseURL: base, uploadBaseURL: upload, bundleID: bundle.bundleIdentifier ?? "",
                     servicePackageName: (bundle.object(forInfoDictionaryKey: "GlamoServicePackageName") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                    version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.1",
+                    version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0",
                     privacyURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoPrivacyURL") as? String),
                     termsURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoTermsURL") as? String),
                     websiteURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoWebsiteURL") as? String))

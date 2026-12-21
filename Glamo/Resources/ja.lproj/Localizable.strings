@@ -780,7 +780,7 @@
 "Finish the ad to add temporary storage." = "広告を最後まで見ると一時容量が追加されます。";
 "Some items in this folder can’t be moved." = "このフォルダには移動できない項目があります。";
 
-// Ecloud 1.0.1
+// Ecloud 1.4.0
 "Anyone with this link can access the shared files." = "リンクを知っている人は誰でも共有ファイルにアクセスできます。";
 "Choose a nonempty file that fits the upload limit." = "空でない、アップロード上限内のファイルを選択してください。";
 "Choose files" = "ファイルを選択";
