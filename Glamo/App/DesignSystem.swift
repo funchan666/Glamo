@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 
-// Shared palette from the supplied Ecloud design (APP UI / 412:8146).
 enum GlamoStyle {
     static let background = DriveStyle.background
     static let surface = Color.white
@@ -184,13 +183,7 @@ struct DriveEmptyActionStyle: ButtonStyle {
     }
 }
 
-// MARK: - Original raster artwork
-// Every pictorial element is an original bitmap in Assets.xcassets.
-// Native code supplies layout, text and touch handling.
-// A missing asset shows a neutral placeholder or a text label, never substitute drawing.
-
-/// Tinted single-colour artwork. Falls back to a short localized word while the
-/// original asset is missing, so controls stay identifiable during development.
+/// Uses a localized label if the image is unavailable.
 struct AssetMask: View {
     let name: String
     var tint: Color = GlamoStyle.ink
