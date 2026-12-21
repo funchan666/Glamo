@@ -105,7 +105,10 @@ final class EmailAccount: ObservableObject {
             self.owner = visitor.userId
         }
         status = .linked(masked)
-        await commerce.refresh()
+        if action == .recover || (action == .link && receipt.grantedOneDay) {
+            // An in-flight rights lookup may predate the server's confirmation.
+            await commerce.refresh(afterEntitlementChange: true)
+        }
         guard self.owner == api.session?.userId, id == loadID else { throw CancellationError() }
         switch action {
         case .link: return receipt.grantedOneDay ? "Email linked. You received 1 day of Ecloud Plus." : "Email linked."
@@ -194,7 +197,7 @@ struct EmailAccountSheet: View {
         }
         .onChange(of: api.session?.userId) { _, _ in
             clearFields()
-            if !submitting { dismiss() }
+            if !submitting && result == nil { dismiss() }
         }
         .onDisappear { clearFields() }
     }

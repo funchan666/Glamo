@@ -78,9 +78,9 @@ final class CommerceStore: NSObject, ObservableObject {
         }
         SKPaymentQueue.default().add(self)
     }
-    func refresh() async {
+    func refresh(afterEntitlementChange: Bool = false) async {
         let owner = api.session?.userId.value
-        if let refreshTask, refreshingOwner == owner {
+        if !afterEntitlementChange, let refreshTask, refreshingOwner == owner {
             await refreshTask.value
             return
         }
