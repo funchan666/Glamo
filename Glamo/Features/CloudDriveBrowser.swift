@@ -521,7 +521,8 @@ private struct CloudNodeCover: View {
 }
 
 struct CloudFolderPage: View {
-    let node: CloudDriveNode
+    // The cloud root has no node of its own. Shared saves use parent ID 0.
+    let node: CloudDriveNode?
     let owner: ServiceID
     var parentPath: [String] = []
     @EnvironmentObject private var api: APIClient
@@ -532,29 +533,31 @@ struct CloudFolderPage: View {
     @State private var detail: DriveCollection?
 
     var body: some View {
-        let displayed = node.withFlowDetail(detail)
+        let folderID = node?.id ?? 0
+        let title = node?.withFlowDetail(detail).name ?? "Ecloud"
+        let locked = node.flatMap { capacity.isLocked($0) } == true
         return GeometryReader { container in
             VStack(spacing: 8) {
                 HStack {
-                    IconButton(symbol: .back, label: "Parent folder", glass: true) { dismiss() }
-                    Text(verbatim: displayed.name).driveFont(20, relativeTo: .headline, weight: .semibold)
+                    IconButton(symbol: .back, label: node == nil ? "Back" : "Parent folder", glass: true) { dismiss() }
+                    Text(verbatim: title).driveFont(20, relativeTo: .headline, weight: .semibold)
                         .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity)
                         .accessibilityAddTraits(.isHeader)
                     IconButton(symbol: .driveAdd, label: "New folder", glass: true) { creating = true }
-                        .disabled(capacity.isLocked(node) == true)
+                        .disabled(locked)
                 }
                 if !parentPath.isEmpty {
-                    Text(verbatim: (parentPath + [displayed.name]).joined(separator: " / "))
+                    Text(verbatim: (parentPath + [title]).joined(separator: " / "))
                         .driveFont(13, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ScrollView {
                     let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
                     let width = container.size.width - pane.leading - pane.trailing
-                    CloudDriveListing(owner: owner, parentID: node.id, refresh: refresh,
+                    CloudDriveListing(owner: owner, parentID: folderID, refresh: refresh,
                                       canUseGrid: width >= 300 && !driveHasReservedRegion(container),
-                                      path: parentPath + [displayed.name],
-                                      emptyAction: capacity.isLocked(node) == true ? nil : { creating = true })
+                                      path: parentPath + [title],
+                                      emptyAction: locked ? nil : { creating = true })
                         .padding(.vertical, 12)
                 }
                 .refreshable { refresh &+= 1 }
@@ -565,20 +568,20 @@ struct CloudFolderPage: View {
         }
         .driveScreenBackground()
         .task(id: refresh) {
-            guard node.flowDetail == nil || refresh > 0,
+            guard let node, node.flowDetail == nil || refresh > 0,
                   let link = node.externalLinks?.nilIfBlank,
                   let value = try? await api.cloudResourceDetail(link: link, owner: owner),
                   !Task.isCancelled, api.session?.userId == owner else { return }
             detail = value
         }
         .driveDialog(isPresented: $creating) {
-            CloudDriveEditor(owner: owner, parentID: node.id, node: nil, parentNode: node)
+            CloudDriveEditor(owner: owner, parentID: folderID, node: nil, parentNode: node)
         }
         .onChange(of: api.session?.userId, initial: true) { _, value in
             if value != owner { dismiss() }
         }
-        .onChange(of: capacity.isLocked(node), initial: true) { _, locked in
-            if locked == true { dismiss() }
+        .onChange(of: locked, initial: true) { _, locked in
+            if locked { dismiss() }
         }
     }
 }
