@@ -752,8 +752,8 @@
 "Already Saved" = "تم الحفظ مسبقًا";
 "Saved to “Ecloud”" = "تم الحفظ في «Ecloud»";
 "Go to the Folder" = "الانتقال إلى المجلد";
-"Save again" = "حفظ مرة أخرى";
-"Another copy could not be saved to Ecloud." = "تعذر حفظ نسخة أخرى في Ecloud.";
+"Saved to drive" = "تم الحفظ";
+"View your saved files in the Ecloud folder." = "يمكنك عرض ملفاتك المحفوظة في مجلد Ecloud.";
 "Save this file to Ecloud to preview it." = "احفظ هذا الملف في Ecloud لمعاينته.";
 "Couldn’t load image" = "تعذّر تحميل الصورة";
 "No download address is available for this file." = "لا يتوفر رابط تنزيل لهذا الملف.";

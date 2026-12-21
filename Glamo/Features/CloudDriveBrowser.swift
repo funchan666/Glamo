@@ -263,10 +263,10 @@ struct CloudDriveListing: View {
                             media = nil
                         }
                     }
-                    .task {
-                        if (parentID ?? 0) > 0, phase == .active { ads.preloadInterstitial(commerce: commerce) }
-                    }
             }
+        }
+        .task(id: phase) {
+            if phase == .active { ads.preloadInterstitial(commerce: commerce) }
         }
     }
 
@@ -402,6 +402,15 @@ struct CloudDriveListing: View {
     }
 
     private func openVideo(_ selected: CloudDriveNode, url: URL) {
+        guard media == nil, api.session?.userId == owner, capacity.isLocked(selected) != true else { return }
+        pauseLocalPlayback()
+        ads.atContentBreak(.playTap, commerce: commerce, owner: owner.value) {
+            guard media == nil, capacity.isLocked(selected) != true else { return }
+            presentVideo(selected, url: url)
+        }
+    }
+
+    private func presentVideo(_ selected: CloudDriveNode, url: URL) {
         if displayNodes.contains(where: { !$0.isFolder && $0.id != selected.id && $0.playbackURL == nil && capacity.isLocked($0) != true }) {
             openMixed(selected)
             return
@@ -419,7 +428,6 @@ struct CloudDriveListing: View {
         let selectedID = "cloud-\(selected.id)"
         guard clips.contains(where: { $0.id == selectedID }) else { return }
         played = false
-        pauseLocalPlayback()
         media = .video(RemotePlaybackRequest(clips: clips, selectedID: selectedID), cloudNodes)
     }
 
@@ -431,7 +439,7 @@ struct CloudDriveListing: View {
 
     private func returnedFromMedia() {
         defer { played = false; playingNode = nil }
-        guard played, (parentID ?? 0) > 0, api.session?.userId == owner, phase == .active,
+        guard played, parentID != nil, api.session?.userId == owner, phase == .active,
               !capacity.isSaving else { return }
         if !ads.resumeInterruptedGuideAfterPlayback(commerce: commerce, owner: owner.value) {
             guide = ads.guideDue(commerce: commerce)

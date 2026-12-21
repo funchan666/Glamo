@@ -752,8 +752,8 @@
 "Already Saved" = "Ya guardado";
 "Saved to “Ecloud”" = "Guardado en «Ecloud»";
 "Go to the Folder" = "Ir a la carpeta";
-"Save again" = "Guardar otra vez";
-"Another copy could not be saved to Ecloud." = "No se pudo guardar otra copia en Ecloud.";
+"Saved to drive" = "Guardado";
+"View your saved files in the Ecloud folder." = "Consulta tus archivos guardados en la carpeta de Ecloud.";
 "Save this file to Ecloud to preview it." = "Guarda este archivo en Ecloud para ver la vista previa.";
 "Couldn’t load image" = "No se pudo cargar la imagen";
 "No download address is available for this file." = "Este archivo no tiene un enlace de descarga disponible.";

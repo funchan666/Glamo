@@ -752,8 +752,8 @@
 "Already Saved" = "保存済みです";
 "Saved to “Ecloud”" = "保存先は「Ecloud」です";
 "Go to the Folder" = "フォルダを開く";
-"Save again" = "もう一度保存";
-"Another copy could not be saved to Ecloud." = "別のコピーをEcloudに保存できませんでした。";
+"Saved to drive" = "保存済み";
+"View your saved files in the Ecloud folder." = "保存したファイルは「Ecloud」フォルダで確認できます。";
 "Save this file to Ecloud to preview it." = "プレビューするには、このファイルをEcloudに保存してください。";
 "Couldn’t load image" = "画像を読み込めませんでした";
 "No download address is available for this file." = "このファイルのダウンロードリンクはありません。";

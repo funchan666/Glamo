@@ -159,6 +159,10 @@ struct GlamoStartupHost: View {
                 ads.preloadInterstitial(commerce: commerce)
             }
         }
+        .task(id: scenePhase == .active ? ads.appOpenPreloadKey(commerce: commerce) : nil) {
+            guard scenePhase == .active, !Task.isCancelled else { return }
+            await ads.prepareNextAppOpen(commerce: commerce)
+        }
         .onReceive(ads.$startupFinished) { complete in
             if complete, !finished {
                 Logger(subsystem: GlamoConfiguration.appNamespace, category: "Startup")
@@ -176,6 +180,7 @@ struct GlamoStartupHost: View {
             guard url.scheme?.lowercased() == IncomingShareRequest.scheme else { return }
             let links = DriveCollection.incomingLinks(url)
             guard !links.isEmpty else { return }
+            ads.cancelPendingNavigation()
             incoming = IncomingShareRequest(links: links)
             intro = false
             returningOffer = false
@@ -306,6 +311,7 @@ struct GlamoRootView: View {
     @State private var focusRequest = false
 
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var ads: RewardedAds
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var quota: QuotaStore
     @EnvironmentObject private var library: LibraryStore
@@ -480,13 +486,12 @@ struct GlamoRootView: View {
     }
 
     private func open(_ file: PracticeRecording, _ files: [PracticeRecording]) {
-        usesFilesVideoWindow = false
-        player.open(file, among: files, library: library)
+        startLocalPlayback(file, among: files, inWindow: false)
     }
 
     private func openFile(_ file: PracticeRecording, _ files: [PracticeRecording]) {
         if usesFilesVideoWindow && !file.isAudio {
-            player.open(file, among: files.filter { !$0.isAudio }, library: library, expanded: false)
+            startLocalPlayback(file, among: files.filter { !$0.isAudio }, inWindow: true)
         } else {
             open(file, files)
         }
@@ -494,8 +499,18 @@ struct GlamoRootView: View {
 
     private func playFilesVideos(_ videos: [PracticeRecording]) {
         guard let first = videos.first(where: { $0.id == player.currentID }) ?? videos.first else { return }
-        usesFilesVideoWindow = true
-        player.open(first, among: videos, library: library, expanded: false)
+        startLocalPlayback(first, among: videos, inWindow: true)
+    }
+
+    private func startLocalPlayback(_ file: PracticeRecording, among files: [PracticeRecording], inWindow: Bool) {
+        let start = {
+            guard library.movies.contains(where: { $0.id == file.id }) else { return }
+            usesFilesVideoWindow = inWindow
+            player.open(file, among: files, library: library, expanded: !inWindow)
+        }
+        guard !file.isAudio else { start(); return }
+        player.pause()
+        ads.atContentBreak(.playTap, commerce: commerce, owner: api.session?.userId.value, then: start)
     }
 
     @ViewBuilder

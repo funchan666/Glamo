@@ -752,8 +752,8 @@
 "Already Saved" = "이미 저장됨";
 "Saved to “Ecloud”" = "‘Ecloud’에 저장되었습니다";
 "Go to the Folder" = "폴더로 이동";
-"Save again" = "다시 저장";
-"Another copy could not be saved to Ecloud." = "복사본을 Ecloud에 추가로 저장하지 못했습니다.";
+"Saved to drive" = "저장됨";
+"View your saved files in the Ecloud folder." = "Ecloud 폴더에서 저장된 파일을 확인할 수 있어요.";
 "Save this file to Ecloud to preview it." = "이 파일을 미리 보려면 Ecloud에 저장하세요.";
 "Couldn’t load image" = "이미지를 불러오지 못했어요";
 "No download address is available for this file." = "이 파일을 다운로드할 링크가 없어요.";

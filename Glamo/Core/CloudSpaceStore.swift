@@ -44,6 +44,8 @@ final class CloudSpaceStore: ObservableObject {
     @Published private var pendingSaves = 0
     private let defaults: UserDefaults
     private var previews: [String: (bytes: Int64, expires: ContinuousClock.Instant)] = [:]
+    // A verified bind response can arrive before the directory reflects the write.
+    @Published private var confirmedCopies: (revision: UInt, foldersByLink: [String: Bool])?
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -82,6 +84,7 @@ final class CloudSpaceStore: ObservableObject {
             isRefreshing = false
             self.owner = owner
             previews.removeAll()
+            confirmedCopies = nil
             loadedRevision = nil
             inventory = nil
             refreshError = nil
@@ -231,6 +234,7 @@ final class CloudSpaceStore: ObservableObject {
                       api.cloudDriveRevision == revision else { throw CancellationError() }
                 self.loadedRevision = revision
                 self.inventory = updated
+                self.confirmedCopies = nil
                 self.recalculateLocks()
             } catch {
                 if self.generation == ticket {
@@ -246,14 +250,29 @@ final class CloudSpaceStore: ObservableObject {
         try Task.checkCancellation()
     }
 
-    private func hasCompleteCopy(link: String, isFolder: Bool, bytes: Int64) -> Bool {
-        guard let currentInventory, let ids = currentInventory.idsByLink[link] else { return false }
-        return ids.contains { id in
+    private func completeCopySize(link: String, isFolder: Bool, expected: Int64?) -> Int64? {
+        guard let currentInventory, let ids = currentInventory.idsByLink[link] else { return nil }
+        for id in ids {
             guard let node = currentInventory.nodes[id], node.parentId == 0, node.isFolder == isFolder,
-                  currentInventory.subtreeBytes[id] == bytes else { return false }
+                  let bytes = currentInventory.subtreeBytes[id] else { continue }
+            // Search can omit a video's size. Only an individual file can be identified
+            // by an exact binding and a known positive size without a source estimate.
+            guard expected.map({ $0 == bytes }) ?? (!isFolder && bytes > 0) else { continue }
             // A synced folder can keep its old source size after a child is removed.
-            return node.displayFileSize == nil || node.displayFileSize == bytes
+            if isFolder, let original = node.displayFileSize, original != bytes { continue }
+            return bytes
         }
+        return nil
+    }
+
+    func hasSavedCopy(_ item: DriveCollection, owner: ServiceID) -> Bool {
+        guard self.owner == owner, let source, source.session?.userId == owner,
+              let link = item.externalLinks?.nilIfBlank else { return false }
+        if let confirmedCopies, confirmedCopies.revision == source.cloudDriveRevision,
+           confirmedCopies.foldersByLink[link] == item.isFolder { return true }
+        // A folder's own fileSize can be zero even when it has unsaved descendants.
+        let bytes = previews[link]?.bytes ?? (item.isFolder ? nil : item.byteCount)
+        return completeCopySize(link: link, isFolder: item.isFolder, expected: bytes) != nil
     }
 
     func historyNode(_ id: Int64, owner: ServiceID) -> CloudDriveNode? {
@@ -294,9 +313,17 @@ final class CloudSpaceStore: ObservableObject {
         // The preview endpoint measures nested folders without materializing them. Reuse a
         // short-lived quote for the same guest between checkbox updates and confirmation.
         let now = ContinuousClock.now
-        previews = previews.filter { $0.value.expires > now }
+        // Keep the source size for existing badges, but never reuse an expired
+        // estimate to calculate the cost of a new save.
+        previews = previews.filter { $0.value.expires > now || currentInventory?.idsByLink[$0.key] != nil }
         var sizes: [String: Int64] = [:]
-        for link in links { sizes[link] = previews[link]?.bytes }
+        for (link, file) in zip(links, files) {
+            if let preview = previews[link], preview.expires > now {
+                sizes[link] = preview.bytes
+            } else if !file.isFolder, let bytes = completeCopySize(link: link, isFolder: false, expected: file.byteCount) {
+                sizes[link] = bytes
+            }
+        }
         let missing = links.filter { sizes[$0] == nil }
         try await withThrowingTaskGroup(of: (String, Int64).self) { group in
             var queue = missing.makeIterator()
@@ -325,7 +352,7 @@ final class CloudSpaceStore: ObservableObject {
         var additions: [DriveCollection] = []
         for (link, file) in zip(links, files) {
             guard let bytes = sizes[link], bytes >= 0 else { throw CloudSpaceError.unavailable }
-            if hasCompleteCopy(link: link, isFolder: file.isFolder, bytes: bytes) { continue }
+            if completeCopySize(link: link, isFolder: file.isFolder, expected: bytes) != nil { continue }
             guard bytes <= Int64.max - sum else { throw CloudSpaceError.unavailable }
             sum += bytes
             additions.append(file)
@@ -336,7 +363,7 @@ final class CloudSpaceStore: ObservableObject {
     struct BatchResult {
         var confirmed = Set<String>()
         var failure: Error?
-        var submitted = false
+        var newlySaved = Set<String>()
         var savedVideo = false
     }
 
@@ -368,16 +395,19 @@ final class CloudSpaceStore: ObservableObject {
             let expected = Dictionary(uniqueKeysWithValues: zip(batch, plan.files[start..<end].map(\.isFolder)))
             var failure: Error?
             do {
-                result.submitted = true
+                let before = currentInventory
                 let nodes = try await api.bindCloudLinks(batch, parentID: 0, owner: owner)
                 var ids = Set<Int64>()
                 var valid = Set<String>()
+                var added = Set<String>()
                 for node in nodes {
                     guard let link = node.externalLinks, let bytes = plan.sizes[link],
                           expected[link] == node.isFolder, node.parentId == 0, node.fileSize == bytes,
                           ids.insert(node.id).inserted, valid.insert(link).inserted else { throw GlamoError.invalidResponse }
+                    if before?.nodes[node.id] == nil { added.insert(link) }
                 }
                 result.confirmed.formUnion(valid)
+                result.newlySaved.formUnion(added)
                 if valid.count != batch.count { failure = GlamoError.invalidResponse }
             } catch { failure = error }
 
@@ -391,7 +421,7 @@ final class CloudSpaceStore: ObservableObject {
             }
             for link in batch {
                 guard let bytes = plan.sizes[link], let folder = expected[link] else { continue }
-                if hasCompleteCopy(link: link, isFolder: folder, bytes: bytes) { result.confirmed.insert(link) }
+                if completeCopySize(link: link, isFolder: folder, expected: bytes) != nil { result.confirmed.insert(link) }
                 outstanding -= bytes
             }
             if !batch.allSatisfy({ result.confirmed.contains($0) }) {
@@ -401,8 +431,15 @@ final class CloudSpaceStore: ObservableObject {
         }
         try Task.checkCancellation()
         guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
+        if revision == api.cloudDriveRevision, !result.confirmed.isEmpty {
+            var kinds: [String: Bool] = [:]
+            for item in items {
+                if let link = item.externalLinks, result.confirmed.contains(link) { kinds[link] = item.isFolder }
+            }
+            confirmedCopies = (revision, kinds)
+        }
         result.savedVideo = plan.files.contains { item in
-            item.isSharedVideo && result.confirmed.contains(item.externalLinks ?? "")
+            item.isSharedVideo && result.newlySaved.contains(item.externalLinks ?? "")
         }
         return result
     }

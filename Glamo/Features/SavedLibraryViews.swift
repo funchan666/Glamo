@@ -40,6 +40,8 @@ private struct CloudSaveConfirmation: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorSchemeContrast) private var contrast
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var ads: RewardedAds
+    @EnvironmentObject private var commerce: CommerceStore
     @State private var showingFolder = false
 
     var body: some View {
@@ -56,7 +58,7 @@ private struct CloudSaveConfirmation: View {
                                 .driveFont(20, relativeTo: .title3, weight: .semibold)
                                 .foregroundStyle(DriveStyle.ink)
                                 .accessibilityAddTraits(.isHeader)
-                            LocalizedText("Saved to “Ecloud”")
+                            LocalizedText(outcome == .existing ? "View your saved files in the Ecloud folder." : "Saved to “Ecloud”")
                                 .driveFont(14, relativeTo: .subheadline)
                                 .foregroundStyle(contrast == .increased ? DriveStyle.ink : DriveStyle.secondary)
                         }
@@ -66,7 +68,7 @@ private struct CloudSaveConfirmation: View {
 
                         action("Go to the Folder", primary: true) { showingFolder = true }
                             .accessibilityIdentifier("save.openFolder")
-                        action("Cancel", primary: false) { dismiss() }
+                        action(outcome == .existing ? "Close" : "Cancel", primary: false) { dismiss() }
                             .accessibilityIdentifier("save.cancel")
                     }
                     .padding(16)
@@ -81,7 +83,10 @@ private struct CloudSaveConfirmation: View {
 
     private func action(_ title: String, primary: Bool, perform: @escaping () -> Void) -> some View {
         let blue = contrast == .increased ? DriveStyle.link : DriveStyle.accent
-        return Button(action: perform) {
+        return Button {
+            guard outcome == .saved else { perform(); return }
+            ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner, then: perform)
+        } label: {
             LocalizedText(title)
                 .driveFont(20, relativeTo: .body, weight: .semibold)
                 .multilineTextAlignment(.center)
@@ -93,6 +98,28 @@ private struct CloudSaveConfirmation: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
+    }
+}
+
+// A first video save can use the email invitation in place of the confirmation.
+// Only the completed invitation counts, never a dismissal caused by a new link.
+private struct SavedVideoInvitation: ViewModifier {
+    @Binding var invitation: EmailInvite?
+    @EnvironmentObject private var ads: RewardedAds
+    @EnvironmentObject private var commerce: CommerceStore
+    @Environment(\.incomingShareID) private var incomingShareID
+    @State private var presentedOwner: String?
+
+    func body(content: Content) -> some View {
+        content.driveDialog(item: $invitation, maxWidth: 420, onDismiss: {
+            guard let owner = presentedOwner else { return }
+            presentedOwner = nil
+            ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner)
+        }) { invite in
+            EmailAccountSheet(invitation: invite)
+                .onAppear { presentedOwner = invite.ownerID }
+        }
+        .onChange(of: incomingShareID) { _, _ in presentedOwner = nil }
     }
 }
 
@@ -111,7 +138,14 @@ struct SharedCloudSaveButton: View {
     @State private var showFailure = false
     @State private var showSpace = false
 
-    private var saved: Bool { space.node(forLink: link, owner: ServiceID(owner)) != nil }
+    private var item: DriveCollection {
+        DriveCollection(id: link, title: "", coverURL: nil, isFolder: false, clip: nil,
+                        externalLinks: link, mediaKind: .video)
+    }
+
+    private var saved: Bool {
+        space.hasSavedCopy(item, owner: ServiceID(owner)) || space.node(forLink: link, owner: ServiceID(owner)) != nil
+    }
 
     var body: some View {
         Button(action: save) {
@@ -129,7 +163,7 @@ struct SharedCloudSaveButton: View {
         .fullScreenCover(isPresented: $showFailure) {
             AccountDecisionDialog(title: "Save to Ecloud", message: failure ?? "", confirmTitle: "OK") { showFailure = false }
         }
-        .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
+        .modifier(SavedVideoInvitation(invitation: $emailInvite))
         .fullScreenCover(item: $confirmation) { CloudSaveConfirmation(outcome: $0, owner: owner) }
         .onChange(of: showFailure || showSpace || emailInvite != nil || confirmation != nil) { _, presented in
             onPresentationChange(presented)
@@ -138,21 +172,19 @@ struct SharedCloudSaveButton: View {
     }
 
     private func save() {
-        guard !space.isSaving, request == nil, api.session?.userId.value == owner else { return }
+        guard !saved, !space.isSaving, request == nil, api.session?.userId.value == owner else { return }
         let token = UUID()
         request = token
         Task {
             defer { if request == token { request = nil } }
             do {
-                let item = DriveCollection(id: link, title: "", coverURL: nil, isFolder: false, clip: nil,
-                                           externalLinks: link, mediaKind: .video)
                 let result = try await space.saveSelection([item], api: api, owner: ServiceID(owner))
                 if let failure = result.failure { throw failure }
                 guard request == token, api.session?.userId.value == owner else { return }
                 if result.savedVideo, email.canInvite(.videoSaved, ownerID: owner) {
                     emailInvite = EmailInvite(ownerID: owner)
                 } else {
-                    confirmation = result.submitted ? .saved : .existing
+                    confirmation = result.newlySaved.isEmpty ? .existing : .saved
                 }
             } catch is CancellationError { }
             catch {
@@ -391,6 +423,8 @@ struct DriveRemoteVideoRows: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var ads: RewardedAds
+    @Environment(\.pauseLocalPlayback) private var pauseLocalPlayback
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.sharedPreviewOwner) private var sharedOwner
     @Environment(\.incomingShareID) private var incomingShareID
@@ -436,10 +470,14 @@ struct DriveRemoteVideoRows: View {
     }
 
     private func open(_ clip: LessonClip) {
-        guard canPlay else { return }
+        guard canPlay, playing == nil else { return }
         var queue = playbackQueue ?? clips
         if !queue.contains(where: { $0.id == clip.id }) { queue.insert(clip, at: 0) }
-        playing = .init(clips: queue, selectedID: clip.id)
+        let request = RemotePlaybackRequest(clips: queue, selectedID: clip.id)
+        pauseLocalPlayback()
+        ads.atContentBreak(.playTap, commerce: commerce, owner: api.session?.userId.value) {
+            if canPlay { playing = request }
+        }
     }
 
     private func savedRow(_ clip: LessonClip) -> some View {
@@ -861,10 +899,13 @@ private struct SharedDriveList: View {
             if savedOffer, confirmation == nil, commerce.hasVerifiedRightsForCurrentAccount, !commerce.hasVerifiedMembership {
                 savedPlusEntry
             }
-            if let notice { LocalizedText(notice).font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary) }
-            if !remainingFiles.isEmpty {
+            if let notice, remainingFiles.isEmpty || !retryFiles.isEmpty {
+                LocalizedText(notice).font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            }
+            if !retryFiles.isEmpty {
                 LocalizedText("Some files could not be saved.").font(.glam(.footnote))
-                ActionButton(title: "Retry remaining files", primary: false) { submit(remainingFiles) }
+                ActionButton(title: "Retry remaining files", primary: false) { submit(retryFiles) }
+                    .disabled(space.isSaving)
             }
             if grid && !typeSize.isAccessibilitySize { cards }
             else if hasCard { rows.driveGlassCard() }
@@ -873,10 +914,14 @@ private struct SharedDriveList: View {
         .disabled(working)
         .task(id: SelectionKey(files: selected, revision: api.cloudDriveRevision, owner: space.owner)) {
             byteCount = nil
-            guard !selected.isEmpty, space.owner?.value == owner else { return }
+            let visitor = ServiceID(owner)
+            guard space.owner == visitor, collections.contains(where: { $0.externalLinks != nil }) else { return }
             do {
+                // Refresh the badges even when the user has deselected every row.
+                try await space.refresh(api: api, owner: visitor)
+                guard !selected.isEmpty else { return }
                 try await Task.sleep(for: .milliseconds(220))
-                let plan = try await space.measure(selected, api: api, owner: ServiceID(owner))
+                let plan = try await space.measure(selected, api: api, owner: visitor)
                 try Task.checkCancellation()
                 byteCount = plan.bytes
             } catch { /* The save action retries preflight and reports detailed errors. */ }
@@ -889,18 +934,12 @@ private struct SharedDriveList: View {
             }
         }) { CloudSpaceNotice(insufficient: false, beforeSave: true, cancelSave: { waitingSelection = nil }) }
         .driveDialog(isPresented: $previewDenied) { PlusInvitation(title: "Plus preview", message: "Save files to open them in Files, or preview them here with Ecloud Plus.") }
-        .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
+        .modifier(SavedVideoInvitation(invitation: $emailInvite))
         .fullScreenCover(item: $confirmation) { CloudSaveConfirmation(outcome: $0, owner: owner) }
         .fullScreenCover(isPresented: $savedPlans, onDismiss: {
             savedOffer = false
-            ads.finishGuide(after: .cloudSave, commerce: commerce, owner: owner)
         }) {
             MembershipView()
-        }
-        .task(id: space.owner) {
-            let visitor = ServiceID(owner)
-            guard space.owner == visitor, collections.contains(where: { $0.externalLinks != nil }) else { return }
-            try? await space.refresh(api: api, owner: visitor)
         }
         .onChange(of: incomingShareID) { _, _ in
             activeSave = nil
@@ -945,7 +984,6 @@ private struct SharedDriveList: View {
     private var savedPlusEntry: some View {
         HStack(alignment: .top, spacing: 8) {
             Button {
-                ads.markGuideIfDue(commerce: commerce)
                 savedPlans = true
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -971,16 +1009,26 @@ private struct SharedDriveList: View {
         .driveGlassCard(radius: 18)
     }
 
-    private var selectable: [DriveCollection] { collections.filter { $0.externalLinks?.nilIfBlank != nil } }
+    private func isSaved(_ item: DriveCollection) -> Bool {
+        space.hasSavedCopy(item, owner: ServiceID(owner))
+    }
+
+    private var selectable: [DriveCollection] {
+        collections.filter { $0.externalLinks?.nilIfBlank != nil && !isSaved($0) }
+    }
+    private var retryFiles: [DriveCollection] { remainingFiles.filter { !isSaved($0) } }
+    private var morePages: Bool { (parent != nil && hasMore) || searchPage?.hasMore == true }
+    private var canSelect: Bool { !selectable.isEmpty || morePages }
     private var selected: [DriveCollection] { selectable.filter { selectByDefault != exceptions.contains($0.id) } }
     private var allSelected: Bool {
-        !selectable.isEmpty && selected.count == selectable.count && (selectByDefault || (!hasMore && searchPage?.hasMore != true))
+        canSelect && selected.count == selectable.count && (selectByDefault || !morePages)
     }
+    private var canSave: Bool { !selected.isEmpty || (selectByDefault && morePages) }
     private var toolbar: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
                                                   : AnyLayout(HStackLayout(spacing: 4))
         return layout {
-            if !selectable.isEmpty {
+            if canSelect {
                 Button {
                     selectByDefault = !allSelected
                     exceptions.removeAll()
@@ -996,19 +1044,19 @@ private struct SharedDriveList: View {
                            tint: DriveStyle.secondary, glyphSize: 16) { grid.toggle() }
                 Spacer(minLength: 0)
             }
-            if !selectable.isEmpty {
+            if canSelect {
                 Button { prepare() } label: {
                     VStack(spacing: 2) {
                         if working { ProgressView().tint(.white) }
                         else { LocalizedText(allSelected ? "Save all" : "Save selected") }
-                        if let byteCount, !working, !selectByDefault || (!hasMore && searchPage?.hasMore != true) {
+                        if let byteCount, !working, !selectByDefault || !morePages {
                             Text(verbatim: ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file))
                                 .font(.glam(.caption2))
                         }
                     }
                 }
                 .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false, radius: 16))
-                .disabled(selected.isEmpty || space.isSaving)
+                .disabled(!canSave || space.isSaving)
             }
         }
     }
@@ -1017,11 +1065,15 @@ private struct SharedDriveList: View {
         LazyVStack(spacing: 0) {
             ForEach(collections) { item in
                 if item.id != collections.first?.id { DriveRowSeparator() }
-                HStack(spacing: 4) {
+                let saved = isSaved(item)
+                let layout = saved && typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
+                layout {
                     if item.isFolder { DriveRemoteFolderRow(folder: item) { open(item) } }
                     else if let clip = item.clip { DriveRemoteVideoRow(clip: clip, play: { open(item) }) }
                     else { CloudResourceFileRow(item: item) { open(item) } }
-                    checkbox(item)
+                    if saved { savedBadge(for: item) }
+                    else { checkbox(item) }
                 }.padding(.trailing, 6)
             }
         }
@@ -1030,6 +1082,7 @@ private struct SharedDriveList: View {
     private var cards: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 12)], spacing: 12) {
             ForEach(collections) { item in
+                let saved = isSaved(item)
                 VStack(alignment: .leading, spacing: 2) {
                     Button { open(item) } label: {
                         GlamoStyle.paper.aspectRatio(1.55, contentMode: .fit).overlay {
@@ -1045,11 +1098,33 @@ private struct SharedDriveList: View {
                                 .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         }.buttonStyle(PressStyle())
-                        checkbox(item)
+                        if !saved { checkbox(item) }
                     }
+                    if saved { savedBadge(for: item) }
                 }.padding(8).driveGlassCard(radius: 16)
             }
         }
+    }
+
+    private func savedBadge(for item: DriveCollection) -> some View {
+        let green = Color(red: 0.02, green: 0.41, blue: 0.26)
+        return Button { confirmation = .existing } label: {
+            HStack(spacing: 5) {
+                AssetMask(name: "PlayerSaved", tint: green).frame(width: 14, height: 14)
+                LocalizedText("Saved to drive")
+                    .driveFont(13, relativeTo: .footnote, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(green)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(green.opacity(0.10), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .layoutPriority(1)
+        .accessibilityLabel(Text(verbatim: item.title))
+        .accessibilityValue("Saved to Ecloud")
     }
 
     @ViewBuilder private func checkbox(_ item: DriveCollection) -> some View {
@@ -1075,7 +1150,11 @@ private struct SharedDriveList: View {
 
     private func open(_ item: DriveCollection) {
         guard api.session?.userId.value == owner else { return }
-        guard commerce.hasVerifiedMembership else { previewDenied = true; return }
+        guard commerce.hasVerifiedMembership else {
+            if isSaved(item) { confirmation = .existing }
+            else { previewDenied = true }
+            return
+        }
         if item.isFolder {
             if let openFolder { openFolder(item) } else { opened = item }
         } else if let clip = item.clip, !collections.contains(where: { !$0.isFolder && $0.clip == nil }) {
@@ -1121,8 +1200,9 @@ private struct SharedDriveList: View {
     }
 
     private func prepare() {
-        guard !working, !selected.isEmpty else { return }
-        if !remainingFiles.isEmpty { submit(remainingFiles); return }
+        guard !working, canSave, !space.isSaving else { return }
+        let retries = retryFiles
+        if !retries.isEmpty { submit(retries); return }
         let request = UUID()
         activeSave = request
         notice = nil
@@ -1132,19 +1212,27 @@ private struct SharedDriveList: View {
             do {
                 let files = try await completeSelection()
                 guard activeSave == request else { return }
-                let plan = try await space.measure(files, api: api, owner: ServiceID(owner))
+                let unsaved = files.filter { !isSaved($0) }
+                guard !unsaved.isEmpty else {
+                    activeSave = nil
+                    if !files.isEmpty { finishSaving(.existing) }
+                    return
+                }
+                let plan = try await space.measure(unsaved, api: api, owner: ServiceID(owner))
                 guard activeSave == request else { return }
-                guard let available = space.remainingBytes else { throw CloudSpaceError.unavailable }
-                guard plan.bytes <= available else { throw CloudSpaceError.insufficientSpace }
-                if plan.files.isEmpty {
+                guard !plan.files.isEmpty else {
                     activeSave = nil
                     finishSaving(.existing)
-                } else if commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership,
-                          DailyOffer.claim("space", owner: owner) {
-                    waitingSelection = files
+                    return
+                }
+                guard let available = space.remainingBytes else { throw CloudSpaceError.unavailable }
+                guard plan.bytes <= available else { throw CloudSpaceError.insufficientSpace }
+                if commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership,
+                   DailyOffer.claim("space", owner: owner) {
+                    waitingSelection = plan.files
                     activeSave = nil
                     dailySpace = true
-                } else { submit(files) }
+                } else { submit(plan.files) }
             } catch {
                 guard activeSave == request else { return }
                 activeSave = nil
@@ -1154,6 +1242,7 @@ private struct SharedDriveList: View {
     }
 
     private func submit(_ files: [DriveCollection]) {
+        guard !files.isEmpty else { return }
         let request = UUID()
         activeSave = request
         notice = nil
@@ -1170,7 +1259,7 @@ private struct SharedDriveList: View {
                     handle(failure)
                     return
                 }
-                finishSaving(result.submitted ? .saved : .existing, savedVideo: result.savedVideo)
+                finishSaving(result.newlySaved.isEmpty ? .existing : .saved, savedVideo: result.savedVideo)
             } catch {
                 if activeSave == request { handle(error) }
             }

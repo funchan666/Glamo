@@ -752,8 +752,8 @@
 "Already Saved" = "Already Saved";
 "Saved to “Ecloud”" = "Saved to “Ecloud”";
 "Go to the Folder" = "Go to the Folder";
-"Save again" = "Save again";
-"Another copy could not be saved to Ecloud." = "Another copy could not be saved to Ecloud.";
+"Saved to drive" = "Saved";
+"View your saved files in the Ecloud folder." = "View your saved files in the Ecloud folder.";
 "Save this file to Ecloud to preview it." = "Save this file to Ecloud to preview it.";
 "Couldn’t load image" = "Couldn’t load image";
 "No download address is available for this file." = "No download address is available for this file.";
