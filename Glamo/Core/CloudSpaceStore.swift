@@ -14,20 +14,14 @@ enum CloudSpaceError: LocalizedError {
 
 @MainActor
 final class CloudSpaceStore: ObservableObject {
-    private static let gb: Int64 = 1_000_000_000
-    private static let maximumGB = Int64.max / gb
-    private static let defaultBaseGB = 5
-    private static let defaultRewardGB = 2
-    private static let defaultDailyRewardLimit = 1
-
     private struct DailyRewards: Equatable {
         var count = 0
-        var addedGB: Int64 = 0
+        var ids = Set<String>()
     }
 
     @Published private(set) var owner: ServiceID?
-    @Published private var plus = false
-    @Published private var policy: CloudStoragePolicy?
+    @Published private var plus: Bool?
+    @Published private var policy = CloudStoragePolicy.standard
     @Published private var dailyRewards = DailyRewards()
     @Published private(set) var nextReset = CloudSpaceStore.reset(after: Date())
     @Published private var inventory: CloudSpaceInventory?
@@ -49,25 +43,26 @@ final class CloudSpaceStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    var rewardGB: Int { policy?.rewardGB ?? Self.defaultRewardGB }
-    private var dailyRewardLimit: Int { policy?.dailyRewardLimit ?? Self.defaultDailyRewardLimit }
-    private var freeCapacityGB: Int64 {
-        let baseGB = min(Self.maximumGB, Int64(policy?.baseGB ?? Self.defaultBaseGB))
-        return baseGB + min(dailyRewards.addedGB, Self.maximumGB - baseGB)
-    }
-    var capacityBytes: Int64 { (plus ? 10_000 : freeCapacityGB) * Self.gb }
+    var rewardGB: Int { policy.rewardGB }
+    var capacityBytes: Int64? { policy.capacityBytes(isPlus: plus, rewardCount: dailyRewards.count) }
     var hasCurrentInventory: Bool { currentInventory != nil }
     var usedBytes: Int64? { currentInventory?.totalBytes }
-    var remainingBytes: Int64? { usedBytes.map { max(0, capacityBytes - $0) } }
-    var canClaimReward: Bool { canClaimReward(grantedGB: rewardGB) }
-    var remainingRewards: Int { plus || rewardGB == 0 ? 0 : max(0, dailyRewardLimit - dailyRewards.count) }
-    var rewardsExhausted: Bool { !plus && remainingRewards == 0 }
-    var isSaving: Bool { pendingSaves > 0 }
-
-    private func canClaimReward(grantedGB: Int) -> Bool {
-        owner != nil && remainingRewards > 0
-            && grantedGB > 0 && Int64(grantedGB) <= Self.maximumGB - freeCapacityGB
+    var remainingBytes: Int64? {
+        guard let capacityBytes, let usedBytes else { return nil }
+        return max(0, capacityBytes - usedBytes)
     }
+    var remainingRewards: Int {
+        guard plus == false, rewardGB > 0 else { return 0 }
+        return max(0, policy.dailyRewardLimit - dailyRewards.count)
+    }
+    var canClaimReward: Bool {
+        owner != nil && remainingRewards > 0
+            && policy.capacityBytes(isPlus: plus, rewardCount: dailyRewards.count + 1) != nil
+    }
+    var rewardsExhausted: Bool {
+        plus == false && policy.dailyRewardLimit > 0 && dailyRewards.count >= policy.dailyRewardLimit
+    }
+    var isSaving: Bool { pendingSaves > 0 }
 
     private var currentInventory: CloudSpaceInventory? {
         guard let owner, let source, source.session?.userId == owner,
@@ -75,7 +70,8 @@ final class CloudSpaceStore: ObservableObject {
         return inventory
     }
 
-    func configure(owner: ServiceID?, isPlus: Bool, policy: CloudStoragePolicy?) {
+    func configure(owner: ServiceID?, isPlus: Bool?, policy: CloudStoragePolicy?) {
+        let policy = policy ?? .standard
         let ownerChanged = self.owner != owner
         let previousCapacity = capacityBytes
         if ownerChanged {
@@ -97,7 +93,7 @@ final class CloudSpaceStore: ObservableObject {
     }
 
     // Absolute UTC intervals keep the same deadline across time zones and DST.
-    private static func period(_ now: Date) -> Int {
+    static func period(_ now: Date = Date()) -> Int {
         Int(floor((now.timeIntervalSince1970 - 4 * 3600) / 86_400))
     }
 
@@ -121,33 +117,35 @@ final class CloudSpaceStore: ObservableObject {
             let day = Self.period(now)
             let key = claimKey(owner)
             if let saved = defaults.dictionary(forKey: key), saved["day"] as? Int == day,
-               let count = saved["count"] as? Int, count > 0,
-               let addedGB = saved["addedGB"] as? Int, addedGB > 0, Int64(addedGB) <= Self.maximumGB {
-                recorded = DailyRewards(count: count, addedGB: Int64(addedGB))
+               let count = saved["count"] as? Int, count >= 0 {
+                // Older ledgers also contain the GB awarded at the time. The
+                // current policy now prices every completed reward for this day.
+                let ids = Set(saved["ids"] as? [String] ?? [])
+                recorded = DailyRewards(count: max(count, ids.count), ids: ids)
             } else if defaults.object(forKey: key) as? Int == day {
-                // Earlier releases stored just the day for a single fixed 2 GB grant.
-                recorded = DailyRewards(count: 1, addedGB: Int64(Self.defaultRewardGB))
+                // The first version stored only the day of a single reward.
+                recorded = DailyRewards(count: 1)
             }
         }
         if dailyRewards != recorded { dailyRewards = recorded }
     }
 
-    @discardableResult
-    func claimReward(owner: ServiceID, grantedGB: Int) -> Bool {
+    func claimReward(owner: ServiceID, id: UUID, day: Int) -> Int? {
         let now = Date()
         updateDay(at: now)
-        guard self.owner == owner, canClaimReward(grantedGB: grantedGB) else { return false }
-        if let source, source.session?.userId != owner { return false }
-        let rewards = DailyRewards(count: dailyRewards.count + 1, addedGB: dailyRewards.addedGB + Int64(grantedGB))
-        defaults.set(["day": Self.period(now), "count": rewards.count, "addedGB": Int(rewards.addedGB)],
-                     forKey: claimKey(owner))
+        guard self.owner == owner, day == Self.period(now), canClaimReward else { return nil }
+        if let source, source.session?.userId != owner { return nil }
+        var rewards = dailyRewards
+        guard rewards.ids.insert(id.uuidString).inserted else { return nil }
+        rewards.count += 1
+        defaults.set(["day": day, "count": rewards.count, "ids": Array(rewards.ids)], forKey: claimKey(owner))
         dailyRewards = rewards
         recalculateLocks()
-        return true
+        return rewardGB
     }
 
     private func recalculateLocks() {
-        let result = inventory?.allocation(capacity: capacityBytes)
+        let result = capacityBytes.flatMap { inventory?.allocation(capacity: $0) }
         lockedIDs = result?.locked ?? []
         unknownIDs = result?.unknown ?? []
         restrictedMoveIDs = result?.restrictedMoves ?? []
@@ -155,7 +153,7 @@ final class CloudSpaceStore: ObservableObject {
 
     func isLocked(id: Int64) -> Bool? {
         if id == 0 { return false }
-        guard let currentInventory, currentInventory.nodes[id] != nil,
+        guard capacityBytes != nil, let currentInventory, currentInventory.nodes[id] != nil,
               !unknownIDs.contains(id) else { return nil }
         return lockedIDs.contains(id)
     }

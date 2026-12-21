@@ -67,6 +67,7 @@ extension ReleaseConfiguration {
             ios = nil
         }
         cloudStoragePolicy = try box.decodeIfPresent(ReleaseField<CloudStoragePolicy>.self, forKey: .cloudStoragePolicy)?.value
+            ?? .standard
         let ads = try box.decodeIfPresent(ReleaseField<[ReleaseField<AdConfiguration>]>.self, forKey: .adList)
         adList = ads?.value?.compactMap(\.value)
         lcList = try? box.decodeIfPresent(LandingLinks.self, forKey: .lcList)
@@ -188,15 +189,29 @@ struct IOSBillingConfiguration: Codable {
 }
 // Release configuration describes available storage plans, never an account's balance.
 struct CloudStoragePolicy: Decodable, Equatable {
+    private static let gb: Int64 = 1_000_000_000
+    private static let maximumGB = Int(Int64.max / gb)
+    static let standard = CloudStoragePolicy()
+
     let baseGB: Int?
-    let rewardGB: Int?
-    let dailyRewardLimit: Int?
+    let rewardGB: Int
+    let dailyRewardLimit: Int
     let uploadBytesPerSecond: Int?
     let uploadMaxBytes: Int?
     let maxActiveShareLinks: Int?
 
+    private init() {
+        baseGB = 5
+        rewardGB = 2
+        dailyRewardLimit = 3
+        uploadBytesPerSecond = nil
+        uploadMaxBytes = nil
+        maxActiveShareLinks = nil
+    }
+
     private enum CodingKeys: String, CodingKey {
         case baseGB = "favoriteBaseLimit"
+        case legacyBaseGB = "unlimitedAfterAdCount"
         case rewardGB = "firstAdRewardWatchCount"
         case dailyRewardLimit = "dailyWatchLimit"
         case uploadBytesPerSecond, uploadMaxBytes
@@ -205,12 +220,29 @@ struct CloudStoragePolicy: Decodable, Equatable {
 
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        baseGB = try? box.decodeQuotaCount(forKey: .baseGB)
-        rewardGB = try? box.decodeQuotaCount(forKey: .rewardGB)
-        dailyRewardLimit = try? box.decodeQuotaCount(forKey: .dailyRewardLimit)
+        // Only missing or null fields inherit a default. Never turn a zero or
+        // a malformed value into a larger allowance.
+        func field(_ key: CodingKeys, fallback: Int?, maximum: Int = .max) -> Int? {
+            if !box.contains(key) || (try? box.decodeNil(forKey: key)) == true { return fallback }
+            guard let raw = try? box.decode(ServiceID.self, forKey: key),
+                  let value = Int(raw.value), value >= 0, value <= maximum else { return nil }
+            return value
+        }
+        let legacy = field(.legacyBaseGB, fallback: Self.standard.baseGB, maximum: Self.maximumGB)
+        baseGB = field(.baseGB, fallback: legacy, maximum: Self.maximumGB)
+        dailyRewardLimit = field(.dailyRewardLimit, fallback: Self.standard.dailyRewardLimit) ?? 0
+        rewardGB = field(.rewardGB, fallback: Self.standard.rewardGB, maximum: Self.maximumGB) ?? 0
         uploadBytesPerSecond = try? box.decodeQuotaCount(forKey: .uploadBytesPerSecond)
         uploadMaxBytes = try? box.decodeQuotaCount(forKey: .uploadMaxBytes)
         maxActiveShareLinks = try? box.decodeQuotaCount(forKey: .maxActiveShareLinks)
+    }
+
+    func capacityBytes(isPlus: Bool?, rewardCount: Int) -> Int64? {
+        guard let isPlus else { return nil }
+        if isPlus { return 10_000 * Self.gb }
+        guard let baseGB, rewardCount >= 0,
+              rewardGB == 0 || rewardCount <= (Self.maximumGB - baseGB) / rewardGB else { return nil }
+        return Int64(baseGB + rewardCount * rewardGB) * Self.gb
     }
 }
 

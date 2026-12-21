@@ -196,6 +196,8 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             throw GlamoError.service("A storage reward is unavailable right now.")
         }
         try ad.canPresent(from: nil)
+        let rewardID = UUID()
+        let rewardDay = CloudSpaceStore.period()
         spaceAd = ad
         spaceResult = nil
         ad.fullScreenContentDelegate = self
@@ -205,8 +207,9 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             ad.present(from: nil) { [weak self, weak ad] in
                 guard let self, let ad, self.spaceAd === ad, self.spaceResult == nil else { return }
                 if commerce.api.session?.userId == owner, !commerce.premium,
-                   capacity.claimReward(owner: owner, grantedGB: offeredGB) {
-                    self.spaceResult = .success(offeredGB)
+                   commerce.hasVerifiedRightsForCurrentAccount,
+                   let credited = capacity.claimReward(owner: owner, id: rewardID, day: rewardDay) {
+                    self.spaceResult = .success(credited)
                 } else {
                     self.spaceResult = .failure(GlamoError.service("The storage reward could not be added."))
                 }
