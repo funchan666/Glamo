@@ -65,22 +65,27 @@ private struct CloudSpaceLifecycle: ViewModifier {
     func body(content: Content) -> some View {
         let policy = commerce.release?.cloudStoragePolicy
         let owner = api.session?.userId
-        let expiry = commerce.expiration.flatMap { $0 > Date() ? $0 : nil }
+        let expiry = commerce.nextAccessChange
         let deadline = min(expiry ?? capacity.nextReset, capacity.nextReset)
         content
             .onChange(of: owner, initial: true) { _, _ in configure() }
             .onChange(of: commerce.hasVerifiedMembership) { _, _ in configure() }
             .onChange(of: policy) { _, _ in configure() }
             .onChange(of: phase) { _, newPhase in
-                if newPhase == .active { configure() }
+                if newPhase == .active {
+                    commerce.reloadEmailBonus()
+                    configure()
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                commerce.objectWillChange.send()
                 configure()
             }
             .task(id: phase == .active ? deadline : nil) {
                 guard phase == .active else { return }
                 do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
                 catch { return }
+                commerce.objectWillChange.send()
                 configure()
             }
     }
@@ -132,6 +137,38 @@ struct GlamoStartupHost: View {
     @State private var finished = false
     @State private var startupBegan = ContinuousClock.now
 
+    private var readyForLaunchPrompt: Bool {
+        finished && scenePhase == .active && ads.canPresentGuide && !consentPresentationBlocked
+            && (!handledLaunch || ads.appOpenMissed)
+            && (!introComplete || (commerce.hasVerifiedRightsForCurrentAccount
+                && emailAccount.owner == api.session?.userId && emailAccount.status != .checking))
+    }
+
+    private func presentLaunchPrompt() {
+        let coldStart = !handledLaunch
+        handledLaunch = true
+        let missed = ads.appOpenMissed
+        ads.consumeAppOpenMiss()
+        guard incoming == nil, api.session?.initialShareLink == nil,
+              !intro, emailInvite == nil, !returningOffer else { return }
+        if !introComplete {
+            intro = true
+            return
+        }
+        guard let owner = api.session?.userId.value else { return }
+        if coldStart, emailAccount.canInvite(.launch, ownerID: owner) {
+            emailInvite = EmailInvite(ownerID: owner)
+            return
+        }
+        guard missed, commerce.hasVerifiedRightsForCurrentAccount, !commerce.premium else { return }
+        // Don't interrupt an existing player, consent sheet or purchase on resume.
+        let presenter = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
+        guard presenter?.presentedViewController == nil else { return }
+        let firstToday = DailyOffer.claim("launch", owner: owner)
+        if coldStart || firstToday { returningOffer = true }
+    }
+
     private var consentPresentationBlocked: Bool {
         commerce.busy || commerce.preparingPurchase || accountAccess.isBusy || ads.busy || ads.isPresenting
     }
@@ -170,7 +207,9 @@ struct GlamoStartupHost: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { ads.didEnterBackground() }
+            if phase == .background {
+                ads.didEnterBackground(allowAppOpen: !intro && !returningOffer && emailInvite == nil)
+            }
             if phase == .active, finished {
                 ads.didBecomeActive(commerce: commerce, accountAccess: accountAccess)
             }
@@ -188,32 +227,14 @@ struct GlamoStartupHost: View {
         .onChange(of: api.session?.initialShareLink) { _, link in
             if link != nil { intro = false; returningOffer = false; emailInvite = nil }
         }
-        .onChange(of: commerce.hasVerifiedMembership, initial: true) { _, _ in
-            ads.discardIneligibleGuide(commerce: commerce)
-        }
-        .onChange(of: finished && scenePhase == .active && ads.canPresentGuide && !consentPresentationBlocked
-                  && (!introComplete || (commerce.hasVerifiedRightsForCurrentAccount
-                      && emailAccount.owner == api.session?.userId && emailAccount.status != .checking)), initial: true) { _, ready in
-            guard ready, !handledLaunch else { return }
-            handledLaunch = true
-            ads.discardIneligibleGuide(commerce: commerce)
-            guard incoming == nil, api.session?.initialShareLink == nil else { return }
-            if !introComplete { intro = true }
-            else if let owner = api.session?.userId.value {
-                if emailAccount.canInvite(.launch, ownerID: owner) {
-                    emailInvite = EmailInvite(ownerID: owner)
-                } else if !commerce.hasVerifiedMembership {
-                    returningOffer = DailyOffer.claim("launch", owner: owner)
-                }
-            }
+        .onChange(of: readyForLaunchPrompt, initial: true) { _, ready in
+            if ready { presentLaunchPrompt() }
         }
         .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
         .fullScreenCover(isPresented: $intro) {
             DriveIntroduction { introComplete = true; intro = false }
         }
-        .driveDialog(isPresented: $returningOffer) {
-            PlusInvitation(title: "Ecloud Plus", message: "Get up to 10 TB and faster transfers with Ecloud Plus.")
-        }
+        .fullScreenCover(isPresented: $returningOffer) { MembershipView() }
         .onChange(of: consentPresentationBlocked) { _, blocked in
             guard !blocked, scenePhase == .active else { return }
             ads.resumeConsent(commerce: commerce, accountAccess: accountAccess)
@@ -315,6 +336,7 @@ struct GlamoRootView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @SceneStorage("drive.mainTab") private var tab: GlamoTab = .home
     @StateObject private var player = DrivePlaybackSession()
+    @State private var adGuide = false
     @State private var destinations: [Destination] = []
     @State private var checkedFirstShare = false
 
@@ -376,6 +398,8 @@ struct GlamoRootView: View {
         }
         .driveScreenBackground()
         .environment(\.pauseLocalPlayback, player.pause)
+        .interstitialGuide(isPresented: $adGuide, ads: ads)
+        .onChange(of: incoming?.id) { _, _ in adGuide = false }
         .fullScreenCover(isPresented: $player.expanded) { DrivePlayerView(session: player) }
         .onChange(of: tab) { _, _ in ads.cancelForegroundOpportunity() }
         .onChange(of: destinations) { _, _ in ads.cancelForegroundOpportunity() }
@@ -511,7 +535,7 @@ struct GlamoRootView: View {
         }
         guard !file.isAudio else { start(); return }
         player.pause()
-        ads.atContentBreak(.playTap, commerce: commerce, owner: api.session?.userId.value, then: start)
+        ads.atContentBreak(.playTap, commerce: commerce, owner: api.session?.userId.value, showGuide: { adGuide = true }, then: start)
     }
 
     @ViewBuilder

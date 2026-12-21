@@ -483,6 +483,8 @@ private struct CloudUploadForm: View {
                 progress = 0
                 current += 1
             }
+            // All writes are confirmed. A read failure must not retry the upload.
+            try? await capacity.refresh(api: api, owner: owner, force: true)
         } catch is CancellationError { }
         catch TransferRestriction.upload { restricted = true }
         catch CloudSpaceError.insufficientSpace { insufficient = true }

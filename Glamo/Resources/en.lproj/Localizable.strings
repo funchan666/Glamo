@@ -4,6 +4,11 @@
 "Email address" = "Email address";
 "New email address" = "New email address";
 "Enter a valid email address." = "Enter a valid email address.";
+"Link your email for 1 free day of Ecloud Plus" = "Link your email for 1 free day of Ecloud Plus";
+"Once per device. Changing your email won’t earn another day." = "Once per device. Changing your email won’t earn another day.";
+"Email linked. 1 free day of Ecloud Plus added." = "Email linked. 1 free day of Ecloud Plus added.";
+"Your email is linked. Try again to activate your free day." = "Your email is linked. Try again to activate your free day.";
+"Email reward · Ecloud Plus" = "Email reward · Ecloud Plus";
 "Email linked." = "Email linked.";
 "Email changed." = "Email changed.";
 "Account email" = "Account email";
@@ -821,3 +826,5 @@
 "Remove this file from your cloud drive?" = "Remove this file from your cloud drive?";
 "Preview supported shared files before saving" = "Preview supported shared files before saving";
 "Plus removes ads and lets you preview supported shared files before saving them." = "Plus removes ads and lets you preview supported shared files before saving them.";
+"Rewards left today: %@ · %@ GB each" = "Rewards left today: %@ · %@ GB each";
+"This video isn’t ready to play yet. Try again shortly." = "This video isn’t ready to play yet. Try again shortly.";

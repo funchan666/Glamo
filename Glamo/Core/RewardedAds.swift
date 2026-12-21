@@ -22,10 +22,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     @Published private(set) var startupFinished = false
     private var startupStarted = false
     var canPresentGuide: Bool {
-        startupFinished && !busy && !isPresenting && !isPreparingAppOpen && !isPresentingPrivacyForm && consentTask == nil
+        startupFinished && !awaitingGuide && !busy && !isPresenting && !isPreparingAppOpen && !isPresentingPrivacyForm && consentTask == nil
     }
-    private static let pendingGuideKey = "Ecloud.interstitial.pending"
-    private var interruptedOwner = UserDefaults.standard.string(forKey: RewardedAds.pendingGuideKey)
+    @Published private var awaitingGuide = false
+    private var afterGuide: (() -> Void)?
+    @Published private(set) var appOpenMissed = false
+    private var appOpenRecorded = false
     @Published private(set) var isPreparingAppOpen = false
     private var appOpenTask: Task<Void, Never>?
     private var appOpenPreloadTask: Task<Void, Error>?
@@ -51,7 +53,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var preparedInterstitial: (ad: InterstitialAd, owner: String, unitID: String, expires: ContinuousClock.Instant)?
     private var interstitialPreload: Task<Void, Never>?
     private var presentingInterstitial: InterstitialAd?
-    private var pendingInterstitialImpression: AdImpressionHistory?
+    private var pendingInterstitialImpression: (history: AdImpressionHistory, owner: String)?
     private var afterInterstitial: (() -> Void)?
     private var refillInterstitial: (() -> Void)?
     private var unavailableReward: (() -> Void)?
@@ -299,57 +301,19 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             && GoogleAdPlacement.resolve(for: 5, packagedAppID: packagedAppID, release: commerce.release) != nil
     }
 
-    private func eligibleInterstitial(commerce: CommerceStore) -> InterstitialConfiguration? {
-        guard canPresentGuide, !commerce.busy, !commerce.preparingPurchase,
-              let configuration = interstitialConfiguration(commerce: commerce), configuration.isDue else { return nil }
-        return configuration
-    }
-
-    func guideDue(commerce: CommerceStore) -> Bool {
-        guard let configuration = eligibleInterstitial(commerce: commerce) else { return false }
-        guard let ad = preparedInterstitial, ad.owner == configuration.owner,
-              ad.unitID == configuration.placement.unitID, ad.expires > .now else {
-            preloadInterstitial(commerce: commerce)
-            return false
-        }
-        return true
-    }
-
-    func markGuideIfDue(commerce: CommerceStore) {
-        guard let configuration = eligibleInterstitial(commerce: commerce) else { return }
-        preloadInterstitial(commerce: commerce)
-        UserDefaults.standard.set(configuration.owner, forKey: Self.pendingGuideKey)
-    }
-
-    func finishGuide(after trigger: InterstitialTrigger, commerce: CommerceStore, owner: String) {
-        let defaults = UserDefaults.standard
-        guard defaults.string(forKey: Self.pendingGuideKey) == owner else { return }
-        defaults.removeObject(forKey: Self.pendingGuideKey)
-        interruptedOwner = nil
-        guard commerce.api.session?.userId.value == owner else { return }
-        atContentBreak(trigger, commerce: commerce, owner: owner)
-    }
-
-    // A previous process stopped during the invitation. Resume only at a content break.
-    func resumeInterruptedGuideAfterPlayback(commerce: CommerceStore, owner: String) -> Bool {
-        guard interruptedOwner == owner, commerce.api.session?.userId.value == owner,
-              guideDue(commerce: commerce) else { return false }
-        finishGuide(after: .folderReturn, commerce: commerce, owner: owner)
-        return true
-    }
-
-    func discardIneligibleGuide(commerce: CommerceStore) {
-        guard let owner = commerce.api.session?.userId.value, commerce.hasVerifiedRightsForCurrentAccount,
-              let pending = UserDefaults.standard.string(forKey: Self.pendingGuideKey),
-              pending != owner || commerce.hasVerifiedMembership else { return }
-        interruptedOwner = nil
-        UserDefaults.standard.removeObject(forKey: Self.pendingGuideKey)
+    func finishGuide() {
+        let resume = afterGuide
+        afterGuide = nil
+        awaitingGuide = false
+        guard let resume else { return }
+        if UIApplication.shared.applicationState == .active { resume() }
+        else { afterInterstitial = resume }
     }
 
     // Only an ad that can present now may defer the user's action. Never wait for a load.
     func atContentBreak(_ trigger: InterstitialTrigger, commerce: CommerceStore, owner: String?,
-                        then proceed: @escaping () -> Void = {}) {
-        guard commerce.api.session?.userId.value == owner, presentingInterstitial == nil else { return }
+                        showGuide: (() -> Void)? = nil, then proceed: @escaping () -> Void = {}) {
+        guard commerce.api.session?.userId.value == owner, presentingInterstitial == nil, !awaitingGuide else { return }
         cancelForegroundOpportunity()
         var presenting = false
         defer { if !presenting { proceed() } }
@@ -374,16 +338,28 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             preloadInterstitial(commerce: commerce)
             return
         }
-        preparedInterstitial = nil
         do { try inventory.ad.canPresent(from: nil) }
         catch {
+            preparedInterstitial = nil
             let failure = error as NSError
             interstitialLog.info("Interstitial cannot present, event=\(event, privacy: .public), domain=\(failure.domain, privacy: .public), code=\(failure.code)")
             preloadInterstitial(commerce: commerce)
             return
         }
+        if let showGuide, configuration.history.claimSecondGuide(owner: configuration.owner) {
+            // Keep the prepared ad. After the invitation (including any purchase)
+            // recheck ownership, rights, limits, inventory and the presenter.
+            presenting = true
+            awaitingGuide = true
+            afterGuide = { [weak self] in
+                self?.atContentBreak(trigger, commerce: commerce, owner: owner, then: proceed)
+            }
+            showGuide()
+            return
+        }
+        preparedInterstitial = nil
         presentingInterstitial = inventory.ad
-        pendingInterstitialImpression = configuration.history
+        pendingInterstitialImpression = (configuration.history, configuration.owner)
         afterInterstitial = {
             guard commerce.api.session?.userId.value == owner else { return }
             proceed()
@@ -397,12 +373,17 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 
     func cancelPendingNavigation() {
+        afterGuide = nil
+        awaitingGuide = false
+        appOpenMissed = false
         afterInterstitial = nil
         cancelForegroundOpportunity()
     }
 
     func cancelForegroundOpportunity() {
-        guard startupFinished, isPreparingAppOpen else { return }
+        guard startupFinished else { return }
+        consumeAppOpenMiss()
+        guard isPreparingAppOpen else { return }
         finishAppOpen(reason: "content-interaction")
     }
 
@@ -459,6 +440,11 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             defer {
                 self.privacyOptionsRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
                 self.consentTask = nil
+                // Initialize in parallel with visitor/configuration requests. Ad
+                // requests themselves still require verified non-member rights.
+                if self.canRequestAds {
+                    Task { [weak self] in try? await self?.prepareSDK() }
+                }
             }
             do {
                 if !self.consentInfoUpdated {
@@ -602,9 +588,14 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         requestAppOpen(commerce: commerce, accountAccess: accountAccess, coldStart: true)
     }
 
-    func didEnterBackground() {
+    func consumeAppOpenMiss() {
+        if appOpenMissed { appOpenMissed = false }
+    }
+
+    func didEnterBackground(allowAppOpen: Bool) {
         // An ad or SDK consent browser returning to the app must not recursively trigger an ad.
-        returnedFromBackground = !isPresenting && afterInterstitial == nil && !busy && !isPresentingPrivacyForm
+        returnedFromBackground = allowAppOpen && !awaitingGuide && !isPresenting
+            && afterInterstitial == nil && !busy && !isPresentingPrivacyForm
         if isPreparingAppOpen { finishAppOpen(reason: "background") }
     }
 
@@ -628,7 +619,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 
     private func requestAppOpen(commerce: CommerceStore, accountAccess: AccountAccessFlow, coldStart: Bool) {
-        guard appOpenAttempt == nil, !busy, !isPresenting, !isPresentingPrivacyForm,
+        guard appOpenAttempt == nil, !awaitingGuide, !busy, !isPresenting, !isPresentingPrivacyForm,
               !commerce.busy, !commerce.preparingPurchase, !accountAccess.isBusy else {
             appOpenLog.info("App-open skipped, coldStart=\(coldStart), reason=presentation-busy")
             if coldStart { startupFinished = true }
@@ -636,10 +627,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         }
         let attempt = UUID()
         appOpenAttempt = attempt
+        appOpenMissed = false
+        appOpenRecorded = false
         isPreparingAppOpen = true
         // Bound only this presentation opportunity. A slow network must not keep
         // the home screen locked or discard inventory for the next foreground.
-        let waitingBudget = coldStart ? 4.0 : 1.5
+        let waitingBudget = coldStart ? 5.0 : 2.5
         appOpenStage = "authentication"
         appOpenLog.info("App-open opportunity started; coldStart=\(coldStart), budget=\(waitingBudget)")
         scheduleAppOpenDeadline(attempt: attempt, seconds: waitingBudget)
@@ -740,6 +733,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         appOpenTask?.cancel()
         appOpenTask = nil
         appOpenAd = nil
+        appOpenMissed = !appOpenRecorded && !["background", "content-interaction", "membership"].contains(reason)
         pendingAppOpenImpression = nil
         isPreparingAppOpen = false
         isPresenting = false
@@ -756,11 +750,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         }
         if let current = appOpenAd, ad === current, let history = pendingAppOpenImpression {
             pendingAppOpenImpression = nil
+            appOpenRecorded = true
             history.record()
             appOpenLog.info("App-open impression recorded")
-        } else if let current = presentingInterstitial, ad === current, let history = pendingInterstitialImpression {
+        } else if let current = presentingInterstitial, ad === current, let impression = pendingInterstitialImpression {
             pendingInterstitialImpression = nil
-            history.record()
+            impression.history.recordInterstitial(owner: impression.owner)
             interstitialLog.info("Interstitial impression recorded")
         }
     }

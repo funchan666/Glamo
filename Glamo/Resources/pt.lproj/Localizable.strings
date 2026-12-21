@@ -4,6 +4,11 @@
 "Email address" = "Endereço de e-mail";
 "New email address" = "Novo endereço de e-mail";
 "Enter a valid email address." = "Digite um endereço de e-mail válido.";
+"Link your email for 1 free day of Ecloud Plus" = "Vincule seu e-mail e ganhe 1 dia grátis de Ecloud Plus";
+"Once per device. Changing your email won’t earn another day." = "Uma vez por dispositivo. Trocar o e-mail não dá direito a outro dia.";
+"Email linked. 1 free day of Ecloud Plus added." = "E-mail vinculado. Você ganhou 1 dia grátis de Ecloud Plus.";
+"Your email is linked. Try again to activate your free day." = "Seu e-mail foi vinculado. Tente novamente para ativar seu dia grátis.";
+"Email reward · Ecloud Plus" = "Recompensa por vincular o e-mail · Ecloud Plus";
 "Email linked." = "E-mail vinculado.";
 "Email changed." = "E-mail alterado.";
 "Account email" = "E-mail da conta";
@@ -821,3 +826,5 @@
 "Remove this file from your cloud drive?" = "Remover este arquivo da sua unidade na nuvem?";
 "Preview supported shared files before saving" = "Veja arquivos compartilhados compatíveis antes de salvar";
 "Plus removes ads and lets you preview supported shared files before saving them." = "O Plus remove anúncios e permite visualizar arquivos compartilhados compatíveis antes de salvá-los.";
+"Rewards left today: %@ · %@ GB each" = "Recompensas restantes hoje: %@ · %@ GB cada";
+"This video isn’t ready to play yet. Try again shortly." = "O vídeo ainda não está pronto para reprodução. Tente novamente em breve.";

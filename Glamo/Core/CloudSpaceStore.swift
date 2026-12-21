@@ -60,11 +60,12 @@ final class CloudSpaceStore: ObservableObject {
     var usedBytes: Int64? { currentInventory?.totalBytes }
     var remainingBytes: Int64? { usedBytes.map { max(0, capacityBytes - $0) } }
     var canClaimReward: Bool { canClaimReward(grantedGB: rewardGB) }
-    var rewardsExhausted: Bool { !plus && dailyRewardLimit > 0 && dailyRewards.count >= dailyRewardLimit }
+    var remainingRewards: Int { plus || rewardGB == 0 ? 0 : max(0, dailyRewardLimit - dailyRewards.count) }
+    var rewardsExhausted: Bool { !plus && remainingRewards == 0 }
     var isSaving: Bool { pendingSaves > 0 }
 
     private func canClaimReward(grantedGB: Int) -> Bool {
-        owner != nil && !plus && rewardGB > 0 && dailyRewards.count < dailyRewardLimit
+        owner != nil && remainingRewards > 0
             && grantedGB > 0 && Int64(grantedGB) <= Self.maximumGB - freeCapacityGB
     }
 
@@ -542,6 +543,34 @@ private struct CloudSpaceInventory {
                 throw CloudSpaceError.unavailable
             }
         }
+        // Uploads have no short link for a Flow lookup. A folder listing can
+        // already have their metadata while the global listing is catching up.
+        var positions = Dictionary(uniqueKeysWithValues: materialized.indices.map { (materialized[$0].id, $0) })
+        var parents = Set(materialized.compactMap { node -> Int64? in
+            guard !node.isFolder, node.externalLinks?.nilIfBlank == nil,
+                  node.fileSize == nil || (node.isUploadedMovie && node.fileSize == 0) else { return nil }
+            return node.parentId
+        })
+        let pendingUploads = api.uploadSizes.awaitingGlobalListing(owner: owner, listed: Set(positions.keys))
+        if !pendingUploads.isEmpty { parents.insert(0) }
+        for parent in parents {
+            try Task.checkCancellation()
+            guard let children = try? await allPages(parentID: parent) else { continue }
+            for child in children where !child.isFolder {
+                if let index = positions[child.id] {
+                    let original = materialized[index]
+                    guard !original.isFolder, original.parentId == parent,
+                          original.externalLinks?.nilIfBlank == nil,
+                          (original.fileSize ?? 0) <= 0, (child.fileSize ?? 0) > 0 else { continue }
+                    materialized[index] = child
+                } else if parent == 0, pendingUploads.contains(child.id) {
+                    // Only add a node actually returned by this account's root.
+                    positions[child.id] = materialized.count
+                    materialized.append(child)
+                }
+            }
+        }
+        try Task.checkCancellation()
         let nodes = Dictionary(uniqueKeysWithValues: materialized.map { ($0.id, $0) })
         let parentIDs = Set(materialized.map(\.parentId))
         var shareSizes: [SizeSource: RecoveredSize] = [:]
@@ -642,7 +671,7 @@ private struct CloudSpaceInventory {
         var sizes: [Int64: Int64] = [:]
         for (node, _) in traversal.reversed() {
             if !node.isFolder {
-                let minimumSize: Int64 = node.externalLinks?.nilIfBlank == nil ? 0 : 1
+                let minimumSize: Int64 = node.externalLinks?.nilIfBlank == nil && !node.isUploadedMovie ? 0 : 1
                 sizes[node.id] = node.fileSize.flatMap { $0 >= minimumSize ? $0 : nil } ?? recoveredSizes[node.id]
             } else if node.isBoundFolder, node.childrenSyncStatus != 2 {
                 sizes[node.id] = node.fileSize.flatMap { $0 > 0 ? $0 : nil } ?? recoveredSizes[node.id]

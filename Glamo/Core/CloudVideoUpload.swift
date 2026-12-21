@@ -105,11 +105,12 @@ extension APIClient {
         do {
             let record: CloudUploadRecord = try await cloudUploadRequest("/net-disk/createFile", owner: owner,
                                                                         method: "POST", body: body)
-            try confirmCloudDriveChange(owner: owner)
-            guard let id = Int64(record.ecloudId.value), id > 0, record.exist != false,
+            guard session?.userId == owner, let id = Int64(record.ecloudId.value), id > 0, record.exist != false,
                   Int64(record.parentId.value) == 0, Int64(record.fileSize.value) == size else {
                 throw CloudVideoUploadError.confirmationUncertain
             }
+            uploadSizes.record(owner: owner, id: id, flowID: record.id?.value, bytes: size)
+            try confirmCloudDriveChange(owner: owner)
             progress(1)
         } catch let error as TransferRestriction { throw error }
         catch let error as CloudSpaceError { throw error }
@@ -165,6 +166,7 @@ extension APIClient {
 }
 
 private struct CloudUploadRecord: Decodable {
+    let id: ServiceID?
     let ecloudId: ServiceID
     let parentId: ServiceID
     let fileSize: ServiceID

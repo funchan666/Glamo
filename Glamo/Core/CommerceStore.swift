@@ -27,7 +27,28 @@ final class CommerceStore: NSObject, ObservableObject {
     @Published private(set) var products: [SKProduct] = []
     @Published private(set) var release: ReleaseConfiguration?
     @Published private(set) var rightsVerified = false
-    @Published private(set) var expiration: Date?
+    @Published private var serverExpiration: Date?
+    @Published private var emailBonus: EmailBonus?
+    @Published private(set) var canOfferEmailBonus = false
+
+    // A single, device-only Keychain entry is also the permanent redemption marker.
+    // Never use it as proof of purchase or send it through receipt verification.
+    private struct EmailBonus: Codable {
+        static let key = "Ecloud.emailBonus.v1"
+        let owner: String
+        let expires: Date
+        var starts: Date { expires.addingTimeInterval(-86_400) }
+
+        var isActive: Bool {
+            let now = Date()
+            return starts <= now && now < expires
+        }
+
+        static func load() throws -> Self? {
+            guard let data = try SecureStorage.read(key) else { return nil }
+            return try JSONDecoder().decode(Self.self, from: data)
+        }
+    }
     @Published private(set) var busy = false
     @Published private(set) var loadingProducts = false
     @Published private(set) var preparingPurchase = false
@@ -52,9 +73,57 @@ final class CommerceStore: NSObject, ObservableObject {
     private var refreshID = UUID()
     private var refreshTask: Task<Void, Never>?
     private var refreshingOwner: String?
+    private var accountBonus: EmailBonus? {
+        guard let emailBonus, emailBonus.owner == api.session?.userId.value else { return nil }
+        return emailBonus
+    }
+    private var bonusExpiration: Date? {
+        guard let bonus = accountBonus else { return nil }
+        // A gift queued after paid access must not replace a revoked subscription.
+        guard bonus.isActive || (accountExpiration ?? .distantPast) >= bonus.starts else { return nil }
+        return bonus.expires
+    }
+    var nextAccessChange: Date? {
+        let now = Date()
+        return [accountExpiration, accountBonus?.starts, accountBonus?.expires].compactMap { $0 }.filter { $0 > now }.min()
+    }
+    private var accountExpiration: Date? {
+        guard let ownerID, ownerID == api.session?.userId.value else { return nil }
+        return serverExpiration
+    }
+    var expiration: Date? { [accountExpiration, bonusExpiration].compactMap { $0 }.max() }
+    var hasPaidAccess: Bool { accountExpiration.map { $0 > Date() } ?? false }
     var premium: Bool { expiration.map { $0 > Date() } ?? false }
+
+    func reloadEmailBonus() {
+        do {
+            let saved = try EmailBonus.load()
+            if emailBonus?.expires != saved?.expires || emailBonus?.owner != saved?.owner { emailBonus = saved }
+            if canOfferEmailBonus != (saved == nil) { canOfferEmailBonus = saved == nil }
+        } catch {
+            // A locked Keychain does not mean the reward is unclaimed.
+            canOfferEmailBonus = false
+        }
+    }
+
+    @discardableResult
+    func grantEmailBonus(owner: ServiceID) throws -> Bool {
+        guard owner == api.session?.userId else { throw GlamoError.unauthorized }
+        if let saved = try EmailBonus.load() {
+            emailBonus = saved
+            canOfferEmailBonus = false
+            return false
+        }
+        let start = max(Date(), accountExpiration ?? .distantPast)
+        let grant = EmailBonus(owner: owner.value, expires: start.addingTimeInterval(86_400))
+        try SecureStorage.write(JSONEncoder().encode(grant), key: EmailBonus.key)
+        emailBonus = grant
+        canOfferEmailBonus = false
+        return true
+    }
     var hasVerifiedRightsForCurrentAccount: Bool {
-        rightsVerified && ownerID != nil && ownerID == api.session?.userId.value
+        (rightsVerified && ownerID != nil && ownerID == api.session?.userId.value)
+            || accountBonus?.isActive == true
     }
     var hasVerifiedMembership: Bool { hasVerifiedRightsForCurrentAccount && premium }
     var canExportMedia: Bool { hasVerifiedMembership }
@@ -69,6 +138,7 @@ final class CommerceStore: NSObject, ObservableObject {
         self.api = api
         self.quota = quota
         super.init()
+        reloadEmailBonus()
         do {
             policy = try CommerceConfiguration.load()
             if let data = try SecureStorage.read("purchase-ledger") { records = try JSONDecoder().decode([PurchaseRecord].self, from: data) }
@@ -93,11 +163,27 @@ final class CommerceStore: NSObject, ObservableObject {
         await task.value
         if refreshID == id { refreshTask = nil; refreshingOwner = nil }
     }
+    // Reopening Cloud storage picks up changes without invalidating membership
+    // or replacing billing settings in the middle of another operation.
+    func refreshCloudPolicy() async {
+        if let refreshTask {
+            await refreshTask.value
+            return
+        }
+        guard let owner = api.session?.userId.value else { return }
+        guard ownerID == owner, release != nil else { await refresh(); return }
+        let ticket = refreshID
+        guard let configuration = try? await api.releaseConfiguration(), !Task.isCancelled,
+              ticket == refreshID, owner == api.session?.userId.value,
+              let policy = configuration.cloudStoragePolicy, policy != release?.cloudStoragePolicy else { return }
+        release?.cloudStoragePolicy = policy
+    }
+
     private func refreshRightsAndConfiguration(id: UUID) async {
         guard refreshID == id, !Task.isCancelled else { return }
         rightsVerified = false
         let userID = api.session?.userId.value
-        if ownerID != userID { expiration = nil; release = nil; releaseConfigurationError = nil; ownerID = userID }
+        if ownerID != userID { serverExpiration = nil; release = nil; releaseConfigurationError = nil; ownerID = userID }
         quota.configure(userID: userID, policy: policy, remote: nil)
         guard userID != nil else { return }
         error = nil
@@ -105,8 +191,9 @@ final class CommerceStore: NSObject, ObservableObject {
         async let configurationRequest = api.releaseConfiguration()
         async let rightsRequest = api.rights()
         do {
-            let configuration = try await configurationRequest
+            var configuration = try await configurationRequest
             guard refreshID == id, api.session?.userId.value == userID else { return }
+            if configuration.cloudStoragePolicy == nil { configuration.cloudStoragePolicy = release?.cloudStoragePolicy }
             release = configuration
             releaseConfigurationError = nil
         } catch {
@@ -120,7 +207,7 @@ final class CommerceStore: NSObject, ObservableObject {
         do {
             let rights = try await rightsRequest
             guard refreshID == id, api.session?.userId.value == userID else { return }
-            expiration = rights.expiration
+            serverExpiration = rights.expiration
             rightsVerified = true
         } catch { if refreshID == id, self.error == nil { self.error = error.localizedDescription } }
         retryPending()
@@ -404,10 +491,10 @@ final class CommerceStore: NSObject, ObservableObject {
         do {
             let rights = try await api.rights()
             guard api.session?.userId == owner, ownerID == owner.value else { return }
-            expiration = rights.expiration
+            serverExpiration = rights.expiration
             rightsVerified = true
             error = nil
-            message = premium ? "Purchase confirmed." : "Purchase confirmed. Plus access has not updated yet."
+            message = hasPaidAccess ? "Purchase confirmed." : "Purchase confirmed. Plus access has not updated yet."
         } catch {
             guard api.session?.userId == owner else { return }
             self.error = nil

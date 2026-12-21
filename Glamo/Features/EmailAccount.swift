@@ -98,6 +98,7 @@ struct EmailAccountSheet: View {
     @State private var resent = false
     @State private var error: String?
     @State private var result: String?
+    @State private var retryBonusFor: ServiceID?
     @State private var submitting = false
     @FocusState private var focus: Field?
     private enum Field { case address, code }
@@ -122,7 +123,14 @@ struct EmailAccountSheet: View {
                 dismiss()
             }.disabled(submitting)
             if let result {
-                LocalizedText(result).fixedSize(horizontal: false, vertical: true)
+                LocalizedText(result)
+                    .font(.glam(.headline))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let owner = retryBonusFor {
+                    ErrorNote(message: "Your email is linked. Try again to activate your free day.")
+                    Button { activateBonus(for: owner) } label: { LocalizedText("Try again") }
+                        .buttonStyle(DriveDialogButtonStyle())
+                }
                 if let linked { maskedLabel(linked) }
                 Button { dismiss() } label: { LocalizedText("Done") }.buttonStyle(DrivePrimaryButtonStyle())
             } else if invitation != nil && !editing && ready && linked == nil {
@@ -144,6 +152,7 @@ struct EmailAccountSheet: View {
         .padding(20).foregroundStyle(DriveStyle.ink)
         .interactiveDismissDisabled(submitting)
         .onAppear {
+            commerce.reloadEmailBonus()
             if let invitation {
                 guard api.session?.userId.value == invitation.ownerID, ready, linked == nil else {
                     dismiss()
@@ -164,9 +173,32 @@ struct EmailAccountSheet: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var explanation: some View {
-        LocalizedText("Verify your email to link it to this Ecloud account.")
-            .font(.glam(.body)).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var explanation: some View {
+        if commerce.canOfferEmailBonus {
+            VStack(alignment: .leading, spacing: 6) {
+                LocalizedText("Link your email for 1 free day of Ecloud Plus")
+                    .font(.glam(.headline)).foregroundStyle(DriveStyle.link)
+                    .fixedSize(horizontal: false, vertical: true)
+                LocalizedText("Once per device. Changing your email won’t earn another day.")
+                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            LocalizedText("Verify your email to link it to this Ecloud account.")
+                .font(.glam(.body)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func activateBonus(for owner: ServiceID) {
+        guard api.session?.userId == owner else { return }
+        do {
+            let granted = try commerce.grantEmailBonus(owner: owner)
+            result = granted ? "Email linked. 1 free day of Ecloud Plus added." : "Email linked."
+            retryBonusFor = nil
+        } catch {
+            result = "Email linked."
+            retryBonusFor = owner
+        }
     }
 
     @ViewBuilder private var invitationContent: some View {
@@ -279,7 +311,8 @@ struct EmailAccountSheet: View {
                 }
                 guard api.session?.userId == owner else { return }
                 if binding {
-                    result = changing ? "Email changed." : "Email linked."
+                    if changing { result = "Email changed." }
+                    else { activateBonus(for: owner) }
                     clearFields()
                     submitting = false
                     await commerce.refresh(afterEntitlementChange: true)

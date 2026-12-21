@@ -120,6 +120,7 @@ enum InstallationIdentity {
 final class APIClient: ObservableObject {
     private let diagnostics = Logger(subsystem: GlamoConfiguration.appNamespace, category: "API")
     let emailAccount = EmailAccount()
+    let uploadSizes = ConfirmedUploadSizes()
     @Published private(set) var session: VisitorSession? {
         didSet { emailAccount.configure(owner: session?.userId) }
     }
@@ -528,7 +529,9 @@ final class APIClient: ObservableObject {
         if let keyword = keyword?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank {
             query["keyword"] = keyword
         }
-        return try await perform(Self.cloudResourcePath + "/tree/page", query: query, scope: .drive(owner))
+        var result: CloudDrivePage = try await perform(Self.cloudResourcePath + "/tree/page", query: query, scope: .drive(owner))
+        result.applyConfirmedSizes(uploadSizes, owner: owner)
+        return result
     }
 
     func previewBinding(link: String, owner: ServiceID) async throws -> Int64 {
@@ -581,6 +584,7 @@ final class APIClient: ObservableObject {
         let deleted: Bool = try await perform(Self.cloudResourcePath, method: "DELETE", query: ["id": String(id)],
                                               retry: false, scope: .drive(owner))
         guard deleted else { throw GlamoError.invalidResponse }
+        uploadSizes.remove(owner: owner, id: id)
         try confirmCloudDriveChange(owner: owner)
     }
 

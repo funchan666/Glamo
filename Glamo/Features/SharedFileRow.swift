@@ -278,7 +278,7 @@ struct OwnedPreviewPage: View {
             error = nil
             do {
                 try await capacity.refresh(api: api, owner: owner)
-                var current = try await api.ownedCloudNode(node, owner: owner)
+                var current = try await api.ownedPreviewNode(node, owner: owner)
                 try capacity.requireUnlocked(current)
                 if current.photoURL == nil, current.playbackURL == nil, current.originalURL == nil, let link = current.externalLinks {
                     current = current.withFlowDetail(try await api.cloudResourceDetail(link: link, owner: owner))

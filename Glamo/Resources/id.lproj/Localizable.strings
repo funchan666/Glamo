@@ -4,6 +4,11 @@
 "Email address" = "Alamat email";
 "New email address" = "Alamat email baru";
 "Enter a valid email address." = "Masukkan alamat email yang valid.";
+"Link your email for 1 free day of Ecloud Plus" = "Tautkan email untuk mendapatkan 1 hari gratis Ecloud Plus";
+"Once per device. Changing your email won’t earn another day." = "Hanya sekali per perangkat. Mengganti email tidak menambah hari gratis.";
+"Email linked. 1 free day of Ecloud Plus added." = "Email ditautkan. 1 hari gratis Ecloud Plus telah ditambahkan.";
+"Your email is linked. Try again to activate your free day." = "Email sudah ditautkan. Coba lagi untuk mengaktifkan hari gratis Anda.";
+"Email reward · Ecloud Plus" = "Hadiah penautan email · Ecloud Plus";
 "Email linked." = "Email berhasil ditautkan.";
 "Email changed." = "Email berhasil diganti.";
 "Account email" = "Email akun";
@@ -821,3 +826,5 @@
 "Remove this file from your cloud drive?" = "Hapus file ini dari penyimpanan cloud Anda?";
 "Preview supported shared files before saving" = "Pratinjau file bersama yang didukung sebelum menyimpan";
 "Plus removes ads and lets you preview supported shared files before saving them." = "Plus menghapus iklan dan memungkinkan Anda melihat pratinjau file bersama yang didukung sebelum menyimpannya.";
+"Rewards left today: %@ · %@ GB each" = "Sisa hadiah hari ini: %@ · masing-masing %@ GB";
+"This video isn’t ready to play yet. Try again shortly." = "Video ini belum siap diputar. Coba lagi sebentar lagi.";

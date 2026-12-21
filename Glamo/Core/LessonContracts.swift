@@ -41,6 +41,38 @@ struct ReleaseConfiguration: Decodable {
         case cloudStoragePolicy = "quotaConfig"
     }
 }
+// getV2 can carry a JSON object or its serialized representation. Isolate
+// individual fields so a malformed ad cannot take down the storage policy.
+private struct ReleaseField<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        if let text = try? decoder.singleValueContainer().decode(String.self) {
+            value = try? JSONDecoder().decode(Value.self, from: Data(text.utf8))
+        } else {
+            value = try? Value(from: decoder)
+        }
+    }
+}
+
+extension ReleaseConfiguration {
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        do {
+            NB01 = try box.decodeIfPresent(Bool.self, forKey: .NB01)
+            ios = try box.decodeIfPresent(IOSBillingConfiguration.self, forKey: .ios)
+        } catch {
+            // Ambiguous billing settings must never authorize a new charge.
+            NB01 = true
+            ios = nil
+        }
+        cloudStoragePolicy = try box.decodeIfPresent(ReleaseField<CloudStoragePolicy>.self, forKey: .cloudStoragePolicy)?.value
+        let ads = try box.decodeIfPresent(ReleaseField<[ReleaseField<AdConfiguration>]>.self, forKey: .adList)
+        adList = ads?.value?.compactMap(\.value)
+        lcList = try? box.decodeIfPresent(LandingLinks.self, forKey: .lcList)
+    }
+}
+
 struct LessonFeedPage: Decodable {
     let feedId: String?
     let nextCursor: String?
@@ -132,7 +164,9 @@ enum WebAddress {
     }
 
     static func media(_ raw: String?) -> URL? {
-        guard let raw, let url = URL(string: raw),
+        guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank else { return nil }
+        if value.hasPrefix("//") { value = "https:" + value }
+        guard let url = URL(string: value),
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }
         return url
     }
@@ -171,9 +205,9 @@ struct CloudStoragePolicy: Decodable, Equatable {
 
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        baseGB = try box.decodeQuotaCount(forKey: .baseGB)
-        rewardGB = try box.decodeQuotaCount(forKey: .rewardGB)
-        dailyRewardLimit = try box.decodeQuotaCount(forKey: .dailyRewardLimit)
+        baseGB = try? box.decodeQuotaCount(forKey: .baseGB)
+        rewardGB = try? box.decodeQuotaCount(forKey: .rewardGB)
+        dailyRewardLimit = try? box.decodeQuotaCount(forKey: .dailyRewardLimit)
         uploadBytesPerSecond = try? box.decodeQuotaCount(forKey: .uploadBytesPerSecond)
         uploadMaxBytes = try? box.decodeQuotaCount(forKey: .uploadMaxBytes)
         maxActiveShareLinks = try? box.decodeQuotaCount(forKey: .maxActiveShareLinks)
@@ -214,16 +248,15 @@ struct AdConfiguration: Decodable {
     private enum CodingKeys: String, CodingKey { case adType, advertiser, config, displayInterval, maxHourlyImps }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        adType = try values.decode(Int.self, forKey: .adType)
-        advertiser = try values.decodeIfPresent(String.self, forKey: .advertiser)
-        config = try values.decode(AdUnitConfiguration.self, forKey: .config)
-        maxHourlyImps = try? values.decodeQuotaCount(forKey: .maxHourlyImps)
-        if adType == 3 {
-            // An invalid interstitial interval must not discard the rest of getV2.
-            displayInterval = try? values.decodeMediaNumber(forKey: .displayInterval)
-        } else {
-            displayInterval = try values.decodeMediaNumber(forKey: .displayInterval)
+        guard let type = try values.decodeQuotaCount(forKey: .adType) else {
+            throw DecodingError.dataCorruptedError(forKey: .adType, in: values, debugDescription: "Missing ad type.")
         }
+        adType = type
+        advertiser = try values.decodeIfPresent(String.self, forKey: .advertiser)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        config = try values.decodeIfPresent(ReleaseField<AdUnitConfiguration>.self, forKey: .config)?.value
+            ?? AdUnitConfiguration(appId: nil, adUnitId: nil)
+        maxHourlyImps = try? values.decodeQuotaCount(forKey: .maxHourlyImps)
+        displayInterval = try? values.decodeMediaNumber(forKey: .displayInterval)
     }
 }
 
@@ -279,6 +312,27 @@ struct AdImpressionHistory {
         guard AdDisplayTiming.isDue(intervalSeconds: intervalSeconds, lastShown: lastShown, now: now) else { return false }
         guard let limit = maxHourlyImps, limit > 0 else { return true }
         return recentImpressions(at: now).count < limit
+    }
+
+    // The daily invitation follows this visitor's local calendar day. The
+    // placement's rolling frequency cap remains independent of this counter.
+    func recordInterstitial(owner: String, at now: Date = Date()) {
+        record(at: now)
+        let prefix = key + ".daily." + owner
+        let day = Calendar.current.startOfDay(for: now)
+        let count = (defaults.object(forKey: prefix) as? Date) == day ? defaults.integer(forKey: prefix + ".count") : 0
+        defaults.set(day, forKey: prefix)
+        defaults.set(count + 1, forKey: prefix + ".count")
+    }
+
+    func claimSecondGuide(owner: String, at now: Date = Date()) -> Bool {
+        let prefix = key + ".daily." + owner
+        let day = Calendar.current.startOfDay(for: now)
+        guard (defaults.object(forKey: prefix) as? Date) == day,
+              defaults.integer(forKey: prefix + ".count") == 1,
+              (defaults.object(forKey: prefix + ".guide") as? Date) != day else { return false }
+        defaults.set(day, forKey: prefix + ".guide")
+        return true
     }
 
     func record(at now: Date = Date()) {

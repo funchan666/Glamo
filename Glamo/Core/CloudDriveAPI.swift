@@ -8,7 +8,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     let isFolder: Bool
     let externalLinks: String?
     let childrenSyncStatus: Int?
-    let fileSize: Int64?
+    fileprivate(set) var fileSize: Int64?
 
     private let sourceName: String?
     private let sourceID: ServiceID?
@@ -45,6 +45,9 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         if let mimeType, let type = UTType(mimeType: mimeType), type != .data { return type }
         return UTType(filenameExtension: ((sourceName ?? name) as NSString).pathExtension)
     }
+    var isUploadedMovie: Bool {
+        !isFolder && externalLinks?.nilIfBlank == nil && fileType?.conforms(to: .movie) == true
+    }
     var isAudio: Bool { fileType?.conforms(to: .audio) == true || flowDetail?.mediaKind == .audio }
     var documentURL: URL? {
         if isAudio, let stream = WebAddress.media(m3u8Url) { return stream }
@@ -61,7 +64,11 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         if let stream = [fileUrl, originUrl].compactMap(WebAddress.media).first(where: { $0.pathExtension.lowercased() == "m3u8" }) {
             return stream
         }
-        return fileType?.conforms(to: .movie) == true ? originalURL : nil
+        guard fileType?.conforms(to: .movie) == true else { return nil }
+        if let originalURL { return originalURL }
+        guard let preview = WebAddress.media(previewUrl),
+              ["m3u8", "mp4", "mov", "m4v"].contains(preview.pathExtension.lowercased()) else { return nil }
+        return preview
     }
     var displayFileSize: Int64? {
         if let fileSize, fileSize > 0 { return fileSize }
@@ -94,7 +101,9 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         isFolder = folder
         externalLinks = try fields.decodeIfPresent(String.self, forKey: .externalLinks)
         childrenSyncStatus = try integer(.childrenSyncStatus).flatMap { Int(exactly: $0) }
-        fileSize = try integer(.fileSize)
+        // A blank size means metadata is still pending. Keep the rest of the
+        // directory available and resolve this node during allocation.
+        fileSize = try? integer(.fileSize)
         sourceName = try fields.decodeIfPresent(String.self, forKey: .sourceName)
         sourceID = try fields.decodeIfPresent(ServiceID.self, forKey: .sourceID)
         timestamp = try fields.decodeIfPresent(ServiceID.self, forKey: .timestamp)
@@ -123,8 +132,17 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
 
 struct CloudDrivePage: Decodable {
     static let pageSize = 10
-    let list: [CloudDriveNode]
+    private(set) var list: [CloudDriveNode]
     let total: Int
+
+    @MainActor
+    mutating func applyConfirmedSizes(_ uploads: ConfirmedUploadSizes, owner: ServiceID) {
+        for index in list.indices where !list[index].isFolder && (list[index].fileSize ?? 0) <= 0 {
+            if let bytes = uploads.size(for: list[index], owner: owner) {
+                list[index].fileSize = bytes
+            }
+        }
+    }
 
     init(from decoder: Decoder) throws {
         struct Page: Decodable { let list: [CloudDriveNode]; let total: ServiceID }
@@ -132,6 +150,60 @@ struct CloudDrivePage: Decodable {
         guard let count = Int(page.total.value), count >= 0 else { throw GlamoError.invalidResponse }
         list = page.list
         total = count
+    }
+}
+
+// tree/page can lag behind createFile. A receipt supplies only the missing
+// byte count, never proof of ownership, a playable URL or an unlock decision.
+@MainActor
+final class ConfirmedUploadSizes {
+    private struct Entry: Codable {
+        let nodeID: Int64
+        let flowID: String?
+        let bytes: Int64
+    }
+    private let defaults: UserDefaults
+    private var loadedOwner: ServiceID?
+    private var entries: [Entry] = []
+    private var pendingIDs: [ServiceID: Set<Int64>] = [:]
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    private func key(_ owner: ServiceID) -> String { "Ecloud.uploadSizes.v1." + owner.value }
+
+    private func load(_ owner: ServiceID) {
+        guard loadedOwner != owner else { return }
+        loadedOwner = owner
+        entries = defaults.data(forKey: key(owner)).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+    }
+
+    func size(for node: CloudDriveNode, owner: ServiceID) -> Int64? {
+        load(owner)
+        guard let entry = entries.first(where: { $0.nodeID == node.id }), entry.bytes > 0 else { return nil }
+        if let flowID = entry.flowID, let current = node.flowNetDiskId, current != flowID { return nil }
+        return entry.bytes
+    }
+
+    func record(owner: ServiceID, id: Int64, flowID: String?, bytes: Int64) {
+        load(owner)
+        entries.removeAll { $0.nodeID == id }
+        entries.append(Entry(nodeID: id, flowID: flowID, bytes: bytes))
+        if entries.count > 512 { entries.removeFirst(entries.count - 512) }
+        defaults.set(try? JSONEncoder().encode(entries), forKey: key(owner))
+        pendingIDs[owner, default: []].insert(id)
+    }
+
+    func awaitingGlobalListing(owner: ServiceID, listed: Set<Int64>) -> Set<Int64> {
+        pendingIDs[owner]?.subtract(listed)
+        return pendingIDs[owner] ?? []
+    }
+
+    func remove(owner: ServiceID, id: Int64) {
+        pendingIDs[owner]?.remove(id)
+        load(owner)
+        guard let index = entries.firstIndex(where: { $0.nodeID == id }) else { return }
+        entries.remove(at: index)
+        defaults.set(try? JSONEncoder().encode(entries), forKey: key(owner))
     }
 }
 
@@ -161,6 +233,21 @@ extension APIClient {
             guard !result.list.isEmpty, page * CloudDrivePage.pageSize < result.total else { return nil }
             page += 1
         }
+    }
+
+    func ownedPreviewNode(_ node: CloudDriveNode, owner: ServiceID) async throws -> CloudDriveNode {
+        var current = try await ownedCloudNode(node, owner: owner)
+        // No short link is issued for an upload. Re-read only its directory
+        // while the service prepares the stream, without replaying createFile.
+        for delay in [500, 1_000] {
+            guard current.isUploadedMovie, current.playbackURL == nil else { break }
+            try await Task.sleep(for: .milliseconds(delay))
+            current = try await ownedCloudNode(current, owner: owner)
+        }
+        if current.isUploadedMovie, current.playbackURL == nil {
+            throw GlamoError.service("This video isn’t ready to play yet. Try again shortly.")
+        }
+        return current
     }
 
     func ownedCloudNode(_ node: CloudDriveNode, owner: ServiceID) async throws -> CloudDriveNode {

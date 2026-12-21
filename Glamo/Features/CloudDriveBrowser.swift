@@ -214,6 +214,7 @@ struct CloudDriveListing: View {
             await resolveMedia(resolving)
         }
         .onChange(of: incomingShareID) { _, _ in
+            guide = false
             played = false
             resolving = nil
             media = nil
@@ -225,12 +226,7 @@ struct CloudDriveListing: View {
         .driveDialog(item: $options) { node in
             CloudDriveEditor(owner: owner, parentID: node.parentId, node: node)
         }
-        .driveDialog(isPresented: $guide, onDismiss: {
-            ads.finishGuide(after: .folderReturn, commerce: commerce, owner: owner.value)
-        }) {
-            PlusInvitation(title: "Ecloud Plus", message: "Get up to 10 TB and faster transfers with Ecloud Plus.")
-                .onAppear { ads.markGuideIfDue(commerce: commerce) }
-        }
+        .interstitialGuide(isPresented: $guide, ads: ads)
         .fullScreenCover(item: $media, onDismiss: returnedFromMedia) { item in
             switch item {
             case .mixed(let node, let files):
@@ -347,7 +343,7 @@ struct CloudDriveListing: View {
 
     private func authorizedNode(_ node: CloudDriveNode) async throws -> CloudDriveNode {
         if capacity.isLocked(node) == true { try capacity.requireUnlocked(node) }
-        async let fetched = api.ownedCloudNode(node, owner: owner)
+        async let fetched = api.ownedPreviewNode(node, owner: owner)
         if capacity.isLocked(node) == nil { try await capacity.refresh(api: api, owner: owner, force: true) }
         let current = pages.displayNode(try await fetched)
         try Task.checkCancellation()
@@ -404,7 +400,7 @@ struct CloudDriveListing: View {
     private func openVideo(_ selected: CloudDriveNode, url: URL) {
         guard media == nil, api.session?.userId == owner, capacity.isLocked(selected) != true else { return }
         pauseLocalPlayback()
-        ads.atContentBreak(.playTap, commerce: commerce, owner: owner.value) {
+        ads.atContentBreak(.playTap, commerce: commerce, owner: owner.value, showGuide: { guide = true }) {
             guard media == nil, capacity.isLocked(selected) != true else { return }
             presentVideo(selected, url: url)
         }
@@ -441,9 +437,7 @@ struct CloudDriveListing: View {
         defer { played = false; playingNode = nil }
         guard played, parentID != nil, api.session?.userId == owner, phase == .active,
               !capacity.isSaving else { return }
-        if !ads.resumeInterruptedGuideAfterPlayback(commerce: commerce, owner: owner.value) {
-            guide = ads.guideDue(commerce: commerce)
-        }
+        ads.atContentBreak(.folderReturn, commerce: commerce, owner: owner.value, showGuide: { guide = true })
     }
 }
 

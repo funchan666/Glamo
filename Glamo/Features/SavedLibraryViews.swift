@@ -43,6 +43,7 @@ private struct CloudSaveConfirmation: View {
     @EnvironmentObject private var ads: RewardedAds
     @EnvironmentObject private var commerce: CommerceStore
     @State private var showingFolder = false
+    @State private var adGuide = false
 
     var body: some View {
         Group {
@@ -76,6 +77,7 @@ private struct CloudSaveConfirmation: View {
                 }
             }
         }
+        .interstitialGuide(isPresented: $adGuide, ads: ads)
         .onChange(of: api.session?.userId.value, initial: true) { _, current in
             if current != owner { dismiss() }
         }
@@ -85,7 +87,7 @@ private struct CloudSaveConfirmation: View {
         let blue = contrast == .increased ? DriveStyle.link : DriveStyle.accent
         return Button {
             guard outcome == .saved else { perform(); return }
-            ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner, then: perform)
+            ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner, showGuide: { adGuide = true }, then: perform)
         } label: {
             LocalizedText(title)
                 .driveFont(20, relativeTo: .body, weight: .semibold)
@@ -109,17 +111,19 @@ private struct SavedVideoInvitation: ViewModifier {
     @EnvironmentObject private var commerce: CommerceStore
     @Environment(\.incomingShareID) private var incomingShareID
     @State private var presentedOwner: String?
+    @State private var adGuide = false
 
     func body(content: Content) -> some View {
         content.driveDialog(item: $invitation, maxWidth: 420, onDismiss: {
             guard let owner = presentedOwner else { return }
             presentedOwner = nil
-            ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner)
+            ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner, showGuide: { adGuide = true })
         }) { invite in
             EmailAccountSheet(invitation: invite)
                 .onAppear { presentedOwner = invite.ownerID }
         }
-        .onChange(of: incomingShareID) { _, _ in presentedOwner = nil }
+        .interstitialGuide(isPresented: $adGuide, ads: ads)
+        .onChange(of: incomingShareID) { _, _ in presentedOwner = nil; adGuide = false }
     }
 }
 
@@ -433,6 +437,7 @@ struct DriveRemoteVideoRows: View {
     @Environment(\.sharedPreviewOwner) private var sharedOwner
     @Environment(\.incomingShareID) private var incomingShareID
     @State private var playing: RemotePlaybackRequest?
+    @State private var adGuide = false
 
     private var canPlay: Bool { commerce.canPlaySharedPreview(owner: sharedOwner) }
 
@@ -442,12 +447,13 @@ struct DriveRemoteVideoRows: View {
             else { rowStack }
         }
         .foregroundStyle(DriveStyle.ink)
+        .interstitialGuide(isPresented: $adGuide, ads: ads)
         .fullScreenCover(item: $playing) { request in
             LinkedVideoView(search: searchContinuation?.query ?? "", initialClips: request.clips,
                             selectedClipID: request.selectedID, initialSearchPage: searchContinuation)
                 .environment(\.sharedPreviewOwner, sharedOwner)
         }
-        .onChange(of: incomingShareID) { _, _ in playing = nil }
+        .onChange(of: incomingShareID) { _, _ in playing = nil; adGuide = false }
         .onChange(of: api.session?.userId.value) { _, owner in
             if let sharedOwner, owner != sharedOwner {
                 playing = nil
@@ -479,7 +485,7 @@ struct DriveRemoteVideoRows: View {
         if !queue.contains(where: { $0.id == clip.id }) { queue.insert(clip, at: 0) }
         let request = RemotePlaybackRequest(clips: queue, selectedID: clip.id)
         pauseLocalPlayback()
-        ads.atContentBreak(.playTap, commerce: commerce, owner: api.session?.userId.value) {
+        ads.atContentBreak(.playTap, commerce: commerce, owner: api.session?.userId.value, showGuide: { adGuide = true }) {
             if canPlay { playing = request }
         }
     }

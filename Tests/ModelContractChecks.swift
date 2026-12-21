@@ -23,6 +23,7 @@ enum ModelContractChecks {
         precondition(release.interstitialConfiguration?.maxHourlyImps == 3)
         precondition(release.appOpenConfiguration?.maxHourlyImps == 0)
         try checkAdFrequencyLimits(decoder: decoder)
+        try checkCloudPolicy(decoder: decoder)
         let missingInterval = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":1,"config":{}}"#.utf8))
         precondition(missingInterval.maxHourlyImps == nil)
         let now = Date(timeIntervalSince1970: 1000)
@@ -52,6 +53,27 @@ enum ModelContractChecks {
         precondition(restoredBilling.verificationFields["iosVerifyShareKey"] as? String == "test-verification-key")
         precondition(restoredBilling.verificationFields["sandBoxTest"] as? Bool == true)
         print("PASS: URL schemes, entitlement timestamps, ad intervals, rolling ad limits, optional billing configuration")
+    }
+
+    private static func checkCloudPolicy(decoder: JSONDecoder) throws {
+        let wire = #"""
+        {
+          "quotaConfig": {"dailyWatchLimit":"4","firstAdRewardWatchCount":7,"favoriteBaseLimit":"12"},
+          "adList": [null, {"adType":"bad"}, {"adType":"1","advertiser":"google","displayInterval":"0","maxHourlyImps":"2"}],
+          "lcList":{"us":1}
+        }
+        """#
+        let release = try decoder.decode(ReleaseConfiguration.self, from: Data(wire.utf8))
+        precondition(release.cloudStoragePolicy?.baseGB == 12)
+        precondition(release.cloudStoragePolicy?.dailyRewardLimit == 4)
+        precondition(release.cloudStoragePolicy?.rewardGB == 7)
+        precondition(release.appOpenConfiguration?.displayInterval == 0)
+        precondition(release.appOpenConfiguration?.maxHourlyImps == 2)
+        let encoded = #"{"quotaConfig":"{\"dailyWatchLimit\":\"0\",\"favoriteBaseLimit\":0,\"firstAdRewardWatchCount\":\"\"}"}"#
+        let zero = try decoder.decode(ReleaseConfiguration.self, from: Data(encoded.utf8))
+        precondition(zero.cloudStoragePolicy?.baseGB == 0)
+        precondition(zero.cloudStoragePolicy?.dailyRewardLimit == 0)
+        precondition(zero.cloudStoragePolicy?.rewardGB == nil)
     }
 
     private static func checkAdFrequencyLimits(decoder: JSONDecoder) throws {
@@ -92,7 +114,23 @@ enum ModelContractChecks {
         precondition(!restored.isDue(intervalSeconds: 0, maxHourlyImps: 2, now: second.addingTimeInterval(3_599)))
         precondition(restored.isDue(intervalSeconds: 0, maxHourlyImps: 2, now: second.addingTimeInterval(3_600)))
 
-        // Both interstitial triggers share one budget, independent from app-open ads.
+        // Each visitor gets one invitation before the second impression across
+        // all three triggers. Failed attempts without an impression do not count.
+        let trigger = AdImpressionHistory(key: "daily", defaults: defaults)
+        let resumed = AdImpressionHistory(key: "daily", defaults: defaults)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: boundary)!
+        precondition(!trigger.claimSecondGuide(owner: "A", at: boundary))
+        trigger.recordInterstitial(owner: "A", at: boundary)
+        precondition(!resumed.claimSecondGuide(owner: "B", at: boundary))
+        precondition(resumed.claimSecondGuide(owner: "A", at: boundary))
+        precondition(!trigger.claimSecondGuide(owner: "A", at: boundary))
+        resumed.recordInterstitial(owner: "A", at: boundary)
+        precondition(!trigger.claimSecondGuide(owner: "A", at: boundary))
+        precondition(!trigger.claimSecondGuide(owner: "A", at: tomorrow))
+        resumed.recordInterstitial(owner: "A", at: tomorrow)
+        precondition(trigger.claimSecondGuide(owner: "A", at: tomorrow))
+
+        // All interstitial triggers share one budget, independent from app-open ads.
         let save = AdImpressionHistory(key: "interstitial", defaults: defaults)
         let playback = AdImpressionHistory(key: "interstitial", defaults: defaults)
         precondition(save.isDue(intervalSeconds: 0, maxHourlyImps: 1, now: boundary))

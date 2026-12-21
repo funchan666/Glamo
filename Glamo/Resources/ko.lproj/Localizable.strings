@@ -4,6 +4,11 @@
 "Email address" = "이메일 주소";
 "New email address" = "새 이메일 주소";
 "Enter a valid email address." = "올바른 이메일 주소를 입력하세요.";
+"Link your email for 1 free day of Ecloud Plus" = "이메일을 연결하고 Ecloud Plus 1일 무료 이용권을 받으세요";
+"Once per device. Changing your email won’t earn another day." = "기기당 1회만 제공됩니다. 이메일을 변경해도 다시 받을 수 없습니다.";
+"Email linked. 1 free day of Ecloud Plus added." = "이메일이 연결되어 Ecloud Plus 무료 이용 기간이 1일 추가되었습니다.";
+"Your email is linked. Try again to activate your free day." = "이메일이 연결되었습니다. 무료 이용권을 활성화하려면 다시 시도하세요.";
+"Email reward · Ecloud Plus" = "이메일 연결 혜택 · Ecloud Plus";
 "Email linked." = "이메일을 연결했어요.";
 "Email changed." = "이메일을 변경했어요.";
 "Account email" = "계정 이메일";
@@ -821,3 +826,5 @@
 "Remove this file from your cloud drive?" = "클라우드 드라이브에서 이 파일을 삭제할까요?";
 "Preview supported shared files before saving" = "지원되는 공유 파일을 저장하기 전에 미리 보기";
 "Plus removes ads and lets you preview supported shared files before saving them." = "Plus를 이용하면 광고 없이 지원되는 공유 파일을 저장하기 전에 미리 볼 수 있습니다.";
+"Rewards left today: %@ · %@ GB each" = "오늘 남은 횟수 %@회 · 1회당 %@GB";
+"This video isn’t ready to play yet. Try again shortly." = "아직 동영상을 재생할 수 없습니다. 잠시 후 다시 시도해 주세요.";
