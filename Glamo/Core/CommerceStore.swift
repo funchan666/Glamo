@@ -221,6 +221,17 @@ final class CommerceStore: NSObject, ObservableObject {
         }
         retryPending()
     }
+    func loadSubscriptionPrices() async {
+        guard !busy, !preparingPurchase, !loadingProducts, let plans = policy?.products else { return }
+        products.removeAll()
+        for plan in plans {
+            guard !Task.isCancelled, !premium, !preparingPurchase, !busy else { return }
+            guard let product = try? await requestProduct(plan.id), !Task.isCancelled,
+                  let period = product.subscriptionPeriod, matches(period, plan.period) else { continue }
+            products.append(product)
+        }
+    }
+
     func purchase(planID: String) async {
         guard !busy, !preparingPurchase else { return }
         error = nil
@@ -242,19 +253,10 @@ final class CommerceStore: NSObject, ObservableObject {
                 throw GlamoError.service("This plan isn’t available from Apple yet. Please try again later.")
             }
             products.append(product)
-            if let displayedProduct {
-                guard displayedProduct.price == product.price,
-                      displayedProduct.priceLocale == product.priceLocale else {
-                    message = "Apple updated this plan. Review the price and billing period, then continue."
-                    return
-                }
-            } else {
-                let reference = Decimal(string: plan.displayPriceUSD, locale: Locale(identifier: "en_US_POSIX"))
-                guard let reference, product.priceLocale.currencyCode == "USD",
-                      product.price.decimalValue == reference else {
-                    message = "Review the price from Apple, then tap Upgrade Now to continue."
-                    return
-                }
+            guard let displayedProduct, displayedProduct.price == product.price,
+                  displayedProduct.priceLocale == product.priceLocale else {
+                message = "Apple updated this plan. Review the price and billing period, then continue."
+                return
             }
             await refresh()
             try Task.checkCancellation()

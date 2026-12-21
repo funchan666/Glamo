@@ -24,14 +24,15 @@ struct MembershipView: View {
 
     private var plans: [CommerceConfiguration.Product] { commerce.policy?.products ?? [] }
     private var selectedPlan: CommerceConfiguration.Product? {
-        plans.first(where: { $0.id == selectedID }) ?? plans.first
+        let available = plans.filter { appleProduct(for: $0) != nil }
+        return available.first(where: { $0.id == selectedID }) ?? available.first(where: { $0.period == .year }) ?? available.first
     }
     private func appleProduct(for plan: CommerceConfiguration.Product) -> SKProduct? {
         commerce.products.first { $0.productIdentifier == plan.id }
     }
     private var purchasing: Bool { commerce.preparingPurchase || commerce.busy || purchaseTask != nil }
     private var interactionLocked: Bool { purchasing || ads.busy || ads.isPresenting }
-    private var canSubscribe: Bool { api.session != nil && selectedPlan != nil && !interactionLocked }
+    private var canSubscribe: Bool { api.session != nil && selectedPlan != nil && !commerce.loadingProducts && !interactionLocked }
 
     var body: some View {
         GeometryReader { container in
@@ -102,7 +103,10 @@ struct MembershipView: View {
         .driveScreenBackground()
         .presentationBackground(DriveStyle.background)
         .task(id: api.session?.userId.value) {
-            if api.session != nil { await commerce.refresh() }
+            if api.session != nil {
+                await commerce.refresh()
+                if !commerce.premium { await commerce.loadSubscriptionPrices() }
+            }
         }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in quota.resetIfNeeded() }
         .onDisappear {
@@ -132,9 +136,10 @@ struct MembershipView: View {
     private var benefits: some View {
         VStack(alignment: .leading, spacing: 0) {
             benefit("Up to 10 TB of cloud storage", symbol: .driveFolder)
-            benefit("Ad-free", symbol: .close)
+            benefit("Ad-free", symbol: .adFree)
             benefit("Faster transfers with Plus", symbol: .driveActivity)
-            benefit("Preview supported shared files before saving", symbol: .play)
+            benefit("Preview supported shared files before saving", symbol: .eye)
+            benefit("Export video", symbol: .exportFile)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .driveGlassCard()
@@ -159,15 +164,14 @@ struct MembershipView: View {
                 activeMembership
             } else {
                 if api.session == nil { ConnectionPanel() }
-                if plans.isEmpty {
-                    ErrorNote(message: "Subscription setup is incomplete. Please contact support.")
-                } else {
-                    planPicker(compact: compact)
-                    if plans.contains(where: { appleProduct(for: $0) == nil }) {
-                        LocalizedText("USD reference prices. Apple confirms your local price before payment.")
-                            .font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                planPicker(compact: compact)
+                if commerce.loadingProducts {
+                    AccountLoadingIndicator(title: "Loading prices…")
+                } else if plans.isEmpty || plans.contains(where: { appleProduct(for: $0) == nil }) {
+                    LocalizedText("This plan isn’t available from Apple yet. Please try again later.")
+                        .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                    Button { Task { await commerce.loadSubscriptionPrices() } } label: { LocalizedText("Retry") }
+                        .buttonStyle(DriveEmptyActionStyle()).disabled(interactionLocked || api.session == nil)
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -234,14 +238,23 @@ struct MembershipView: View {
     private func planPicker(compact: Bool) -> some View {
         VStack(spacing: compact ? 10 : 24) {
             ForEach(plans) { plan in
-                planOption(plan)
+                if let product = appleProduct(for: plan) { planOption(plan, product: product) }
             }
         }
     }
 
-    private func planOption(_ plan: CommerceConfiguration.Product) -> some View {
+    private func annualSaving(_ annual: SKProduct) -> Int? {
+        guard let plan = plans.first(where: { $0.period == .month }),
+              let monthly = appleProduct(for: plan),
+              let currency = annual.priceLocale.currencyCode,
+              currency == monthly.priceLocale.currencyCode, monthly.price.doubleValue > 0 else { return nil }
+        let saving = Int((100 * (1 - annual.price.doubleValue / (monthly.price.doubleValue * 12))).rounded(.down))
+        return (1...99).contains(saving) ? saving : nil
+    }
+
+    private func planOption(_ plan: CommerceConfiguration.Product, product: SKProduct) -> some View {
         let selected = selectedPlan?.id == plan.id
-        let price = appleProduct(for: plan).map { commerce.price($0) } ?? "USD \(plan.displayPriceUSD)"
+        let price = commerce.price(product)
         let billing: String
         switch plan.period {
         case .week: billing = "Billed weekly"
@@ -258,6 +271,10 @@ struct MembershipView: View {
                         .driveFont(18, relativeTo: .body, weight: .semibold)
                         .monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
+                    if plan.period == .year, let saving = annualSaving(product) {
+                        LocalizedText("Save %@ vs. monthly", "\(saving)%")
+                            .font(.glam(.caption, weight: .semibold)).foregroundStyle(DriveStyle.link)
+                    }
                     LocalizedText(billing)
                         .driveFont(12, relativeTo: .caption)
                         .foregroundStyle(DriveStyle.secondary)
@@ -303,6 +320,7 @@ struct MembershipView: View {
             } else if !commerce.premium {
                 purchaseAction
             }
+            if !commerce.premium {
             Button { dismiss() } label: {
                 LocalizedText("Maybe Later")
                     .driveFont(18, relativeTo: .body, weight: .semibold)
@@ -313,6 +331,7 @@ struct MembershipView: View {
                     .glamoGlass(in: Capsule(), tint: .white, interactive: !purchasing && !ads.isPresenting)
                     .contentShape(Capsule())
             }.buttonStyle(PressStyle()).disabled(purchasing || ads.isPresenting)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, compact ? 10 : 20).padding(.bottom, compact ? 6 : 10)
@@ -321,7 +340,9 @@ struct MembershipView: View {
 
     private var purchaseAction: some View {
         Button(action: subscribe) {
-            LocalizedText(purchaseButtonTitle)
+            if let plan = selectedPlan, let product = appleProduct(for: plan), !interactionLocked, !commerce.loadingProducts {
+                Text(verbatim: "\(L10n.text(purchaseButtonTitle)) · \(commerce.price(product))/\(L10n.text(plan.period.rawValue))")
+            } else { LocalizedText(purchaseButtonTitle) }
         }
         .buttonStyle(DrivePrimaryButtonStyle()).disabled(!canSubscribe)
         .accessibilityIdentifier("membership.subscribe")
@@ -368,6 +389,7 @@ struct AccountView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
+    @State private var cacheMessage: String?
     @State private var copiedAccountID = false
     @State private var paywall = false
     @State private var storagePresented = false
@@ -405,7 +427,7 @@ struct AccountView: View {
                         plusEntry
                     }
                     .driveGlassCard()
-                    AccountSettingsSection(showActivity: showActivity)
+                    AccountSettingsSection(showActivity: showActivity, cacheMessage: $cacheMessage)
                 }
                 .padding(.horizontal, DriveStyle.pageInset).padding(.top, 24).padding(.bottom, 24 + bottomOverlayInset)
                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
@@ -413,11 +435,9 @@ struct AccountView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .driveScreenBackground()
-        .task(id: copiedAccountID) {
-            guard copiedAccountID else { return }
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            copiedAccountID = false
-        }
+        .modifier(ToastOverlay(message: $cacheMessage))
+        .modifier(ToastOverlay(message: Binding(get: { copiedAccountID ? "Account ID copied" : nil },
+                                                set: { copiedAccountID = $0 != nil })))
         .onDisappear { copiedAccountID = false }
         .onChange(of: api.session?.userId.value) { _, _ in copiedAccountID = false }
         .fullScreenCover(isPresented: $paywall) { MembershipView() }
@@ -474,17 +494,14 @@ struct AccountView: View {
                     name
                 }
                 if let accountID {
-                    Group {
-                        if copiedAccountID { LocalizedText("Copied") }
-                        else { LocalizedText("Account ID · %@", accountID) }
-                    }
+                    LocalizedText("Account ID · %@", accountID)
                     .driveFont(12, relativeTo: .caption)
                     .foregroundStyle(DriveStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if accountID != nil { disclosureChevron }
+            if accountID != nil { Glyph(symbol: .copy, size: 22, tint: DriveStyle.link) }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .foregroundStyle(DriveStyle.ink)
@@ -582,9 +599,9 @@ private struct CloudSpaceUsageSummary: View {
             if let bytes = capacity.capacityBytes {
                 let total = bytes.formatted(.byteCount(style: .file).locale(locale))
                 if let used = capacity.usedBytes {
-                    let amount = used.formatted(.byteCount(style: .file).locale(locale))
+                    let amount = used == 0 ? "0" : driveBytes(used)
                     Text(verbatim: "\(amount) / \(total)")
-                    if bytes > 0 { DriveMeter(value: Double(used) / Double(bytes), thickness: 6) }
+                    if bytes > 0 { DriveMeter(value: Double(used) / Double(bytes), tint: used > bytes ? .red : DriveStyle.accent, thickness: 6) }
                 } else {
                     LocalizedText("Total cloud space: %@", total)
                 }
@@ -645,6 +662,10 @@ struct CloudSpaceNotice: View {
         capacity.canClaimReward && ads.canOfferStorageReward(commerce: commerce)
     }
 
+    private var resetTime: String {
+        CloudSpaceStore.reset(after: Date()).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
@@ -661,7 +682,7 @@ struct CloudSpaceNotice: View {
                 }
             }
             if let awardedGB {
-                LocalizedText("%@ GB added until 04:00 UTC.", awardedGB.formatted(.number.locale(locale)))
+                LocalizedText("%@ GB added until %@.", awardedGB.formatted(.number.locale(locale)), resetTime)
                     .driveFont(16, relativeTo: .body)
                 balance
                 Button { dismiss() } label: { LocalizedText("OK") }.buttonStyle(DriveDialogButtonStyle(primary: true))
@@ -684,22 +705,22 @@ struct CloudSpaceNotice: View {
                             .driveFont(14, relativeTo: .footnote, weight: .medium)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    LocalizedText("Temporary space resets at 04:00 UTC.")
+                    LocalizedText("Temporary space resets at %@.", resetTime)
                         .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
                     if insufficient && !offersReward {
                         LocalizedText(capacity.rewardsExhausted
                                       ? "No more space rewards today." : "A storage reward is unavailable right now.")
                             .font(.glam(.footnote))
                     }
+                    Button { paywall = true } label: { LocalizedText("Get Plus") }
+                        .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(working)
                     if offersReward {
                         Button { pendingTask = Task { await watch() } } label: {
                             if working { ProgressView().accessibilityLabel("Loading…") }
                             else { LocalizedText("Watch an ad for %@ GB", capacity.rewardGB.formatted(.number.locale(locale))) }
                         }
-                        .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(working || ads.busy || ads.isPresenting)
+                        .buttonStyle(DriveDialogButtonStyle()).disabled(working || ads.busy || ads.isPresenting)
                     }
-                    Button { paywall = true } label: { LocalizedText("Get Plus") }
-                        .buttonStyle(DriveDialogButtonStyle(primary: !offersReward)).disabled(working)
                 }
                 if beforeSave {
                     Button { dismiss() } label: { LocalizedText("Continue saving") }

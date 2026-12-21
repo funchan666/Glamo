@@ -182,6 +182,17 @@ struct VideoSearchResultsView: View {
     @State private var recordedResult = false
     @State private var browserSearch: PolicyDocument?
 
+    @ViewBuilder private var pageFooter: some View {
+        if let error = results.error {
+            ErrorNote(message: error)
+            ActionButton(title: "Try again", primary: false) { loadMore() }
+        } else if results.loading {
+            AccountLoadingIndicator(title: "Loading files…").frame(maxWidth: .infinity)
+        } else if results.hasMore {
+            ActionButton(title: "Load more", primary: false) { loadMore() }
+        }
+    }
+
     var body: some View {
         GeometryReader { container in
             VStack(spacing: 0) {
@@ -189,36 +200,30 @@ struct VideoSearchResultsView: View {
                     .padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
                     .frame(maxWidth: 680).frame(maxWidth: .infinity)
                 GeometryReader { contentSpace in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            if api.session == nil {
-                                ConnectionPanel()
-                            } else if let shareOwner = results.sharedResultOwner, shareOwner != api.session?.userId.value {
-                                AccountLoadingIndicator(title: "Opening link…").frame(maxWidth: .infinity)
-                            } else if results.entries.isEmpty && results.resources.isEmpty {
-                                emptyResults(in: contentSpace.size)
-                                    .frame(minHeight: max(0, contentSpace.size.height - 36))
-                            } else {
-                                if let owner = results.sharedResultOwner,
-                                   results.resources.contains(where: { $0.externalLinks != nil || $0.clip == nil }) {
-                                    DriveCollectionRows(collections: results.resources, searchPage: results.playbackContinuation)
-                                        .environment(\.sharedPreviewOwner, owner)
-                                } else {
-                                    DriveRemoteVideoRows(clips: results.entries.map(\.clip),
-                                                         searchContinuation: results.playbackContinuation, fileListStyle: true)
-                                }
-                                if let error = results.error {
-                                    ErrorNote(message: error)
-                                    ActionButton(title: "Try again", primary: false) { loadMore() }
-                                } else if results.loading {
-                                    AccountLoadingIndicator(title: "Loading files…").frame(maxWidth: .infinity)
-                                } else if results.hasMore {
-                                    ActionButton(title: "Load more", primary: false) { loadMore() }
-                                }
+                    Group {
+                        if let owner = results.sharedResultOwner, api.session?.userId.value == owner,
+                           results.resources.contains(where: { $0.externalLinks != nil || $0.clip == nil }) {
+                            DriveCollectionRows(collections: results.resources, searchPage: results.playbackContinuation,
+                                                pageFooter: AnyView(pageFooter))
+                                .environment(\.sharedPreviewOwner, owner)
+                        } else {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 14) {
+                                    if api.session == nil { ConnectionPanel() }
+                                    else if let owner = results.sharedResultOwner, owner != api.session?.userId.value {
+                                        AccountLoadingIndicator(title: "Opening link…")
+                                    } else if results.entries.isEmpty && results.resources.isEmpty {
+                                        emptyResults(in: contentSpace.size)
+                                            .frame(minHeight: max(0, contentSpace.size.height - 36))
+                                    } else {
+                                        DriveRemoteVideoRows(clips: results.entries.map(\.clip),
+                                                             searchContinuation: results.playbackContinuation, fileListStyle: true)
+                                        pageFooter
+                                    }
+                                }.padding(.horizontal, DriveStyle.pageInset).padding(.top, 12).padding(.bottom, 28)
+                                .frame(maxWidth: 680).frame(maxWidth: .infinity)
                             }
                         }
-                        .padding(.horizontal, DriveStyle.pageInset).padding(.top, 12).padding(.bottom, 24)
-                        .frame(maxWidth: 680).frame(maxWidth: .infinity)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .refreshable {
