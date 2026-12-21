@@ -475,6 +475,7 @@
 "Last played" = "Last played";
 "Playback history" = "Playback history";
 "No playback history" = "No playback history";
+"Videos you watch will appear here." = "Videos you watch will appear here.";
 "Play a file to find it here later." = "Play a file to find it here later.";
 "No files in this view" = "No files in this view";
 "No imported videos" = "No imported videos";
@@ -720,6 +721,7 @@
 "Use original name" = "Use original name";
 "Preview unavailable for this file." = "Preview unavailable for this file.";
 "Save files here from a shared link." = "Save files here from a shared link.";
+"Upload files or save them from a shared link." = "Upload files or save them from a shared link.";
 "Download file" = "Download file";
 "Save to Ecloud" = "Save to Ecloud";
 "Saved to Ecloud" = "Saved to Ecloud";

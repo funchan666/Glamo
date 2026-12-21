@@ -475,6 +475,7 @@
 "Last played" = "마지막으로 재생한 파일";
 "Playback history" = "재생 기록";
 "No playback history" = "재생 기록이 없어요";
+"Videos you watch will appear here." = "시청한 동영상이 여기에 표시됩니다.";
 "Play a file to find it here later." = "파일을 재생하면 여기에 표시돼요.";
 "No files in this view" = "이 보기에 파일이 없어요";
 "No imported videos" = "아직 가져온 동영상이 없어요";
@@ -720,6 +721,7 @@
 "Use original name" = "원래 이름으로 복원";
 "Preview unavailable for this file." = "이 파일은 미리 볼 수 없어요.";
 "Save files here from a shared link." = "공유 링크의 파일을 여기에 저장할 수 있어요.";
+"Upload files or save them from a shared link." = "파일을 업로드하거나 공유 링크에서 저장하세요.";
 "Download file" = "파일 다운로드";
 "Save to Ecloud" = "Ecloud에 저장";
 "Saved to Ecloud" = "Ecloud에 저장됨";

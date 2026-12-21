@@ -475,6 +475,7 @@
 "Last played" = "Terakhir diputar";
 "Playback history" = "Riwayat pemutaran";
 "No playback history" = "Belum ada riwayat pemutaran";
+"Videos you watch will appear here." = "Video yang Anda tonton akan muncul di sini.";
 "Play a file to find it here later." = "Putar file agar muncul di sini.";
 "No files in this view" = "Tidak ada file dalam tampilan ini";
 "No imported videos" = "Belum ada video yang diimpor";
@@ -720,6 +721,7 @@
 "Use original name" = "Pulihkan nama asli";
 "Preview unavailable for this file." = "Pratinjau tidak tersedia untuk file ini.";
 "Save files here from a shared link." = "Simpan file dari tautan yang dibagikan di sini.";
+"Upload files or save them from a shared link." = "Unggah file atau simpan file dari tautan yang dibagikan.";
 "Download file" = "Unduh file";
 "Save to Ecloud" = "Simpan ke Ecloud";
 "Saved to Ecloud" = "Tersimpan di Ecloud";

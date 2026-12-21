@@ -1207,8 +1207,9 @@ private struct DriveCollectionContents: View {
                                 ActionButton(title: "Try again", primary: false) { load() }
                             }
                         } else if store.items.isEmpty && !store.loading {
-                            DriveWorkspaceEmpty(artwork: "DriveShelf", artworkWidth: min(container.size.width * 0.56, 240),
-                                                title: "This folder is empty", message: "Save files here from a shared link.") {
+                            DriveWorkspaceEmpty(artwork: "DriveFolderArtwork",
+                                                artworkWidth: min(container.size.width * 0.4, container.size.height * 0.32, 164),
+                                                title: "This folder is empty", message: nil) {
                                 Button { load(refresh: true) } label: { LocalizedText("Try again") }
                                     .buttonStyle(DriveEmptyActionStyle())
                             }

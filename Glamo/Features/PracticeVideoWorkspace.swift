@@ -211,7 +211,7 @@ struct EditorWorkspace: View {
                                     .frame(maxWidth: wide ? 440 : .infinity)
                             }
                         } else {
-                            GlamoEmptyState(title: "Choose a video", message: initialTool.detail) {
+                            GlamoEmptyState(title: "Choose a video", message: initialTool.detail, art: "DriveImportArtwork") {
                                 VideoImportControls(onImport: choose)
                             }
                             let availableVideos = library.movies.filter { !$0.isAudio }

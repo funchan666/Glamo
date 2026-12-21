@@ -639,7 +639,7 @@ struct LinkedVideoView: View {
                 .frame(maxWidth: .infinity)
         } else if let request = feed.emptySearch {
             GlamoEmptyState(title: "No match found",
-                            message: "Check the URL with the person who shared it.", art: "DriveSearchEmptyArtwork") {
+                            message: "Check the URL with the person who shared it.", art: "DriveLinkEmptyArtwork") {
                 ActionButton(title: "Search the web") { openBrowserSearch(request) }
             }
         } else if let error = feed.error {
@@ -650,7 +650,7 @@ struct LinkedVideoView: View {
             }
         } else {
             GlamoEmptyState(title: "No files yet",
-                            message: "Search files, links or codes", art: "DriveLinkEmptyArtwork") {
+                            message: "Search files, links or codes", art: "DriveSharedArtwork") {
                 ActionButton(title: "Try again") { Task { await feed.load(api: api, search: search) } }
             }
         }

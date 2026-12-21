@@ -54,6 +54,7 @@ final class CloudSpaceStore: ObservableObject {
         return baseGB + min(dailyRewards.addedGB, Self.maximumGB - baseGB)
     }
     var capacityBytes: Int64 { (plus ? 10_000 : freeCapacityGB) * Self.gb }
+    var hasCurrentInventory: Bool { currentInventory != nil }
     var usedBytes: Int64? { currentInventory?.totalBytes }
     var remainingBytes: Int64? { usedBytes.map { max(0, capacityBytes - $0) } }
     var canClaimReward: Bool { canClaimReward(grantedGB: rewardGB) }

@@ -475,6 +475,7 @@
 "Last played" = "Última reprodução";
 "Playback history" = "Histórico de reprodução";
 "No playback history" = "Sem histórico de reprodução";
+"Videos you watch will appear here." = "Os vídeos que você assistir aparecerão aqui.";
 "Play a file to find it here later." = "Reproduza um ficheiro para o encontrar aqui mais tarde.";
 "No files in this view" = "Sem ficheiros nesta vista";
 "No imported videos" = "Ainda não há vídeos importados";
@@ -720,6 +721,7 @@
 "Use original name" = "Restaurar nome original";
 "Preview unavailable for this file." = "Não é possível pré-visualizar este arquivo.";
 "Save files here from a shared link." = "Salve aqui arquivos de um link compartilhado.";
+"Upload files or save them from a shared link." = "Envie arquivos ou salve-os a partir de um link compartilhado.";
 "Download file" = "Baixar arquivo";
 "Save to Ecloud" = "Salvar no Ecloud";
 "Saved to Ecloud" = "Salvo no Ecloud";

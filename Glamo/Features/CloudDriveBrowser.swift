@@ -97,6 +97,7 @@ struct CloudDriveListing: View {
     var refresh = 0
     var canUseGrid = false
     var path: [String] = []
+    var emptyAction: (() -> Void)? = nil
     @AppStorage("drive.cloudGrid") private var useGrid = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var api: APIClient
@@ -185,11 +186,7 @@ struct CloudDriveListing: View {
                     }
                 }
             } else if showsEmptyState, pages.hasLoaded, !pages.loading, !pages.loadFailed {
-                DriveWorkspaceEmpty(artwork: keyword == nil ? "DriveShelf" : "DriveSearchEmptyArtwork",
-                                    artworkWidth: 132, title: keyword == nil ? "This folder is empty" : "No results",
-                                    message: keyword == nil ? "Save files here from a shared link." : "Try a different search.") {
-                    EmptyView()
-                }
+                emptyState
             }
             if history == nil {
                 CloudPageFooter(pages: pages, showsFailureArtwork: showsEmptyState, showsDeviceFiles: parentID == 0) {
@@ -306,6 +303,30 @@ struct CloudDriveListing: View {
         .multilineTextAlignment(.leading).padding(.leading, withCover ? 5 : 0)
         .padding(.vertical, 5).frame(minHeight: withCover ? 53 : 44)
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if keyword != nil {
+            DriveEmptyHint(artwork: "DriveSearchEmptyArtwork", title: "No results", message: "Try a different search.")
+        } else if parentID == 0 {
+            DriveWorkspaceEmpty(artwork: "DriveCloudArtwork", artworkWidth: 176,
+                                title: "No files yet", message: "Upload files or save them from a shared link.") {
+                if let emptyAction {
+                    Button(action: emptyAction) { LocalizedText("Add files") }
+                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                }
+            }
+            .padding(.top, 36)
+        } else {
+            DriveWorkspaceEmpty(artwork: "DriveFolderArtwork", artworkWidth: 140,
+                                title: "This folder is empty", message: nil) {
+                if let emptyAction {
+                    Button(action: emptyAction) { LocalizedText("New folder") }
+                        .buttonStyle(DriveEmptyActionStyle())
+                }
+            }
+            .padding(.top, 24)
+        }
     }
 
     private func open(_ node: CloudDriveNode) {
@@ -526,7 +547,8 @@ struct CloudFolderPage: View {
                     let width = container.size.width - pane.leading - pane.trailing
                     CloudDriveListing(owner: owner, parentID: node.id, refresh: refresh,
                                       canUseGrid: width >= 300 && !driveHasReservedRegion(container),
-                                      path: parentPath + [displayed.name])
+                                      path: parentPath + [displayed.name],
+                                      emptyAction: capacity.isLocked(node) == true ? nil : { creating = true })
                         .padding(.vertical, 12)
                 }
                 .refreshable { refresh &+= 1 }

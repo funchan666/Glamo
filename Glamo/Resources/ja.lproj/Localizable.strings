@@ -475,6 +475,7 @@
 "Last played" = "最後に再生したファイル";
 "Playback history" = "再生履歴";
 "No playback history" = "再生履歴はありません";
+"Videos you watch will appear here." = "再生した動画がここに表示されます。";
 "Play a file to find it here later." = "ファイルを再生すると、ここに表示されます。";
 "No files in this view" = "この表示にファイルはありません";
 "No imported videos" = "取り込んだ動画はありません";
@@ -720,6 +721,7 @@
 "Use original name" = "元の名前に戻す";
 "Preview unavailable for this file." = "このファイルはプレビューできません。";
 "Save files here from a shared link." = "共有リンクからファイルをここに保存できます。";
+"Upload files or save them from a shared link." = "ファイルをアップロードするか、共有リンクから保存できます。";
 "Download file" = "ファイルをダウンロード";
 "Save to Ecloud" = "Ecloudに保存";
 "Saved to Ecloud" = "Ecloudに保存済み";

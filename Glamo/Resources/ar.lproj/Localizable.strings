@@ -475,6 +475,7 @@
 "Last played" = "آخر ملف تم تشغيله";
 "Playback history" = "سجل التشغيل";
 "No playback history" = "لا يوجد سجل تشغيل";
+"Videos you watch will appear here." = "ستظهر هنا مقاطع الفيديو التي تشاهدها.";
 "Play a file to find it here later." = "شغّل ملفًا ليظهر هنا لاحقًا.";
 "No files in this view" = "لا توجد ملفات في هذا العرض";
 "No imported videos" = "لا توجد فيديوهات مستوردة";
@@ -720,6 +721,7 @@
 "Use original name" = "استعادة الاسم الأصلي";
 "Preview unavailable for this file." = "لا تتوفر معاينة لهذا الملف.";
 "Save files here from a shared link." = "يمكنك حفظ الملفات هنا من رابط مشاركة.";
+"Upload files or save them from a shared link." = "ارفع ملفات أو احفظها من رابط مشاركة.";
 "Download file" = "تنزيل الملف";
 "Save to Ecloud" = "حفظ في Ecloud";
 "Saved to Ecloud" = "تم الحفظ في Ecloud";
