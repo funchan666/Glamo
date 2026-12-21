@@ -34,6 +34,7 @@ struct VideoImportBatch {
         let message: String
     }
     let total: Int
+    let folderID: UUID?
     var processed = 0
     var currentName = ""
     var failures: [Failure] = []
@@ -150,7 +151,7 @@ final class LibraryStore: ObservableObject {
     func importFiles(_ sources: [URL], into folderID: UUID?) async {
         guard !sources.isEmpty, beginVideoImport() else { return }
         defer { finishVideoImport() }
-        var batch = VideoImportBatch(total: sources.count)
+        var batch = VideoImportBatch(total: sources.count, folderID: folderID)
         for source in sources {
             guard !Task.isCancelled else { break }
             batch.currentName = source.lastPathComponent

@@ -168,7 +168,7 @@ struct DriveBrowser: View {
             }
         }
         .driveDialog(isPresented: $confirmingClearSearches, title: "Clear recent searches", onDismiss: {
-            if isActive, incomingShareID == nil { searchFocused = true }
+            if isActive { searchFocused = true }
         }) {
             DriveDialogActions {
                 Button { confirmingClearSearches = false } label: { LocalizedText("Cancel") }
@@ -263,7 +263,7 @@ struct DriveBrowser: View {
             searchFocused = true
         }
         .dismissKeyboardOnOutsideTap($searchFocused, scope: "drive-search-input")
-        .accessibilityAction(.escape, leaveSearch)
+        .accessibilityAction(.escape) { leaveSearch() }
     }
 
     private func fileWorkspace(folders: [VideoFolder], movies: [PracticeRecording], canUseGrid: Bool,
@@ -1051,6 +1051,7 @@ private struct DriveImportPresenter: ViewModifier {
     @Binding var picker: DriveMediaPicker
     let folderID: UUID?
     let isActive: Bool
+    var didPickLocalFiles: (() -> Void)? = nil
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.pauseLocalPlayback) private var pausePlayback
@@ -1070,6 +1071,7 @@ private struct DriveImportPresenter: ViewModifier {
                         guard api.session?.userId == owner else { return }
                         uploadingFiles = UploadSelection(files: urls, owner: owner)
                     } else {
+                        didPickLocalFiles?()
                         Task { await library.importFiles(urls, into: folderID) }
                     }
                 case .failure(let failure): showImportError(failure)
@@ -1658,9 +1660,11 @@ struct DriveActivityView: View {
             }
         }.sorted { $0.date > $1.date }
         let latestExport = movies.first(where: \.isExport)
+        let batch = library.fileImport
+        let hasFailures = batch?.failures.isEmpty == false
         let showsImportStatus = (filter == .all || filter == .imports) &&
-            (library.importingVideo || library.fileImport != nil)
-        let failures = filter == .failed ? (library.fileImport?.failures ?? []) : []
+            (library.importingVideo || hasFailures || (batch != nil && movies.contains { !$0.isExport }))
+        let failures = filter == .failed ? (batch?.failures ?? []) : []
         let downloads = library.savedVideos.filter { filter == .all || filter == .downloads || (filter == .failed && $0.state == .failed) }
         VStack(spacing: 0) {
             activityHeader
@@ -1701,7 +1705,10 @@ struct DriveActivityView: View {
             }
         }
         .driveScreenBackground()
-        .modifier(DriveImportPresenter(picker: $picker, folderID: nil, isActive: !choosingExportVideo))
+        .modifier(DriveImportPresenter(picker: $picker, folderID: hasFailures ? batch?.folderID : nil,
+                                       isActive: !choosingExportVideo, didPickLocalFiles: {
+            if filter == .failed { filter = .imports }
+        }))
         .fullScreenCover(isPresented: $choosingExportVideo) {
             EditorSheet(exportOnly: true)
         }
@@ -1744,14 +1751,15 @@ struct DriveActivityView: View {
         }
     }
 
-    private var retryImportButton: some View {
-        Button {
-            guard !library.importingVideo else { return }
-            filter = .imports
-            picker.openFiles()
-        } label: { LocalizedText("Import from Files") }
-        .buttonStyle(DriveEmptyActionStyle())
-        .disabled(library.importingVideo || picker.isPresented)
+    @ViewBuilder private var retryImportButton: some View {
+        if let folderID = library.fileImport?.folderID, !library.folders.contains(where: { $0.id == folderID }) {
+            Button(action: browse) { LocalizedText("Browse files") }
+                .buttonStyle(DriveEmptyActionStyle())
+        } else {
+            Button { picker.openFiles() } label: { LocalizedText("Import from Files") }
+                .buttonStyle(DriveEmptyActionStyle())
+                .disabled(library.importingVideo || picker.isPresented)
+        }
     }
 
     private var activityHeader: some View {

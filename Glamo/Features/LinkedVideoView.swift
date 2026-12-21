@@ -177,7 +177,7 @@ private final class FeedStore: ObservableObject {
 
 struct VideoSearchResultsView: View {
     let search: String
-    let clearSearch: () -> Void
+    let returnToSearch: (_ clear: Bool) -> Void
     var onSearchResult: (String, LessonClip) -> Void = { _, _ in }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -227,7 +227,7 @@ struct VideoSearchResultsView: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .refreshable {
-                        guard api.session != nil else { return }
+                        guard api.session != nil, !results.loading else { return }
                         await results.loadResults(api: api, search: search, refresh: true)
                     }
                 }
@@ -235,7 +235,7 @@ struct VideoSearchResultsView: View {
             .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }
         .driveScreenBackground()
-        .accessibilityAction(.escape) { dismiss() }
+        .accessibilityAction(.escape) { goBack() }
         .task(id: api.session?.userId.value) {
             guard let owner = api.session?.userId.value, loadedOwner != owner else { return }
             await results.loadResults(api: api, search: search, refresh: true)
@@ -251,10 +251,15 @@ struct VideoSearchResultsView: View {
         .fullScreenCover(item: $browserSearch) { PolicyBrowser(document: $0, webSearch: true) }
     }
 
+    private func goBack() {
+        if results.entries.isEmpty && results.resources.isEmpty { returnToSearch(false) }
+        dismiss()
+    }
+
     private var header: some View {
         let hasResults = !results.entries.isEmpty || !results.resources.isEmpty
         return HStack(spacing: 10) {
-            IconButton(symbol: .back, label: "Back", glass: true) { dismiss() }
+            IconButton(symbol: .back, label: "Back", glass: true, action: goBack)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     resultTitle.fixedSize(horizontal: true, vertical: false)
@@ -295,7 +300,7 @@ struct VideoSearchResultsView: View {
             DriveWorkspaceEmpty(artwork: "DriveSearchEmptyArtwork", artworkWidth: artworkWidth,
                                 title: "No results", message: "Try a different search.") {
                 Button {
-                    clearSearch()
+                    returnToSearch(true)
                     dismiss()
                 } label: { LocalizedText("Clear search") }
                     .buttonStyle(DriveEmptyActionStyle())
@@ -307,7 +312,12 @@ struct VideoSearchResultsView: View {
         }
     }
 
-    private func refresh() { Task { await results.loadResults(api: api, search: search, refresh: true) } }
+    private func refresh() {
+        Task {
+            guard !results.loading, loadedOwner == api.session?.userId.value else { return }
+            await results.loadResults(api: api, search: search, refresh: true)
+        }
+    }
     private func loadMore() { Task { await results.loadResults(api: api, search: search, refresh: false) } }
 }
 
