@@ -1021,8 +1021,6 @@ private struct SharedDriveList: View {
                 if plan.files.isEmpty {
                     finishSaving(showOffer: false)
                     working = false
-                } else if plan.files.contains(where: \.isSharedVideo), email.canInvite(.videoSaved, ownerID: owner) {
-                    submit(files)
                 } else if commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership,
                           DailyOffer.claim("space", owner: owner) {
                     waitingSelection = files

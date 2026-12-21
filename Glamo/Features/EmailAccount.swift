@@ -37,6 +37,7 @@ final class EmailAccount: ObservableObject {
     private let service: (any EmailAccountService)?
     private let firstLaunch: Bool
     private var loadID = UUID()
+    private var invitedOwners = Set<String>()
     @Published private(set) var owner: ServiceID?
     @Published private(set) var status: Status = .unavailable
     @Published private(set) var saving = false
@@ -50,6 +51,7 @@ final class EmailAccount: ObservableObject {
 
     func refresh(api: APIClient) async {
         let current = api.session?.userId
+        if current == owner && saving { return }
         let id = UUID()
         loadID = id
         owner = current
@@ -71,19 +73,20 @@ final class EmailAccount: ObservableObject {
 
     func canInvite(_ placement: Placement, ownerID: String) -> Bool {
         guard owner?.value == ownerID, status == .unlinked, !saving,
+              !invitedOwners.contains(ownerID),
               firstLaunch == (placement == .videoSaved) else { return false }
         do { return try SecureStorage.read("emailInvite.\(ownerID)") == nil }
         catch { return false }
     }
 
     func markInviteShown(ownerID: String) {
-        guard owner?.value == ownerID else { return }
+        guard owner?.value == ownerID, status == .unlinked, invitedOwners.insert(ownerID).inserted else { return }
         try? SecureStorage.write(Data([1]), key: "emailInvite.\(ownerID)")
     }
 
-    func submit(_ action: EmailAction, address: String, password: String, api: APIClient,
+    func submit(_ action: EmailAction, for owner: ServiceID, address: String, password: String, api: APIClient,
                 commerce: CommerceStore) async throws -> String {
-        guard let owner, owner == api.session?.userId, let service, !saving,
+        guard self.owner == owner, owner == api.session?.userId, let service, !saving,
               !commerce.busy, !commerce.preparingPurchase else { throw GlamoError.unauthorized }
         switch (action, status) {
         case (.link, .unlinked), (.change, .linked), (.recover, .unlinked), (.recover, .linked): break
@@ -103,6 +106,7 @@ final class EmailAccount: ObservableObject {
         }
         status = .linked(masked)
         await commerce.refresh()
+        guard self.owner == api.session?.userId, id == loadID else { throw CancellationError() }
         switch action {
         case .link: return receipt.grantedOneDay ? "Email linked. You received 1 day of Ecloud Plus." : "Email linked."
         case .change: return "Email changed."
@@ -160,7 +164,7 @@ struct EmailAccountSheet: View {
             if let result {
                 LocalizedText(result).fixedSize(horizontal: false, vertical: true)
                 Button { dismiss() } label: { LocalizedText("Done") }.buttonStyle(DrivePrimaryButtonStyle())
-            } else if invitation != nil && !editing {
+            } else if invitation != nil && !editing && ready && linked == nil {
                 invitationContent
             } else if account.status == .checking {
                 AccountLoadingIndicator(title: "Loading…").frame(maxWidth: .infinity)
@@ -180,7 +184,13 @@ struct EmailAccountSheet: View {
         .padding(20).foregroundStyle(DriveStyle.ink)
         .interactiveDismissDisabled(submitting)
         .onAppear {
-            if let invitation { account.markInviteShown(ownerID: invitation.ownerID) }
+            if let invitation {
+                guard api.session?.userId.value == invitation.ownerID, ready, linked == nil else {
+                    dismiss()
+                    return
+                }
+                account.markInviteShown(ownerID: invitation.ownerID)
+            }
         }
         .onChange(of: api.session?.userId) { _, _ in
             clearFields()
@@ -261,7 +271,7 @@ struct EmailAccountSheet: View {
     }
 
     private func submit() {
-        guard ready, !blocked else { return }
+        guard ready, !blocked, let owner = api.session?.userId else { return }
         let parts = normalizedAddress.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2, !parts.contains(where: { $0.isEmpty }),
               !normalizedAddress.contains(where: \.isWhitespace) else {
@@ -283,7 +293,7 @@ struct EmailAccountSheet: View {
             defer { submitting = false }
             do {
                 try await access.perform("Loading…") {
-                    result = try await account.submit(request.0, address: request.1, password: request.2,
+                    result = try await account.submit(request.0, for: owner, address: request.1, password: request.2,
                                                       api: api, commerce: commerce)
                 }
                 clearFields()
