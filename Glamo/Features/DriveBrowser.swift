@@ -1144,7 +1144,6 @@ private struct HomeHistory: View {
     let play: (PracticeRecording, [PracticeRecording]) -> Void
     let search: () -> Void
     let browse: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var space: CloudSpaceStore
@@ -1164,19 +1163,34 @@ private struct HomeHistory: View {
         let shared = records.filter {
             $0.owner != nil && $0.owner == owner?.value && $0.owned != true && commerce.hasVerifiedMembership
         }.map(\.clip)
+        let noSaves = owner != nil && space.owner == owner && space.hasCurrentInventory
+            && !space.isRefreshing && space.refreshError == nil && space.recentSaves.isEmpty
+        let noViews = local.isEmpty && remote.isEmpty && shared.isEmpty && cloud.isEmpty
         VStack(alignment: .leading, spacing: 12) {
-            heading("Saved History")
-            if let owner, space.owner == owner {
-                if !space.recentSaves.isEmpty {
-                    CloudDriveListing(owner: owner, parentID: nil, history: space.recentSaves).id(owner)
-                } else if let error = space.refreshError {
-                    ErrorNote(message: error)
-                    ActionButton(title: "Try again", primary: false) { retry += 1 }
-                } else if space.isRefreshing || !space.hasCurrentInventory {
-                    AccountLoadingIndicator(title: "Loading files…")
-                } else { savedFilesPrompt }
-            } else { ConnectionPanel(forCloudDrive: true) }
-            heading("View History").padding(.top, 8)
+            if noSaves {
+                emptySection("Saved History", message: "Save files here from a shared link.",
+                             actionTitle: "Search", action: search)
+                    .keyboardInputRegion("drive-search-input")
+            } else {
+                heading("Saved History")
+                if let owner, space.owner == owner {
+                    if !space.recentSaves.isEmpty {
+                        CloudDriveListing(owner: owner, parentID: nil, history: space.recentSaves).id(owner)
+                    } else if let error = space.refreshError {
+                        ErrorNote(message: error)
+                        ActionButton(title: "Try again", primary: false) { retry += 1 }
+                    } else {
+                        AccountLoadingIndicator(title: "Loading files…")
+                    }
+                } else { ConnectionPanel(forCloudDrive: true) }
+            }
+            if noViews {
+                emptySection("View History", message: "Videos you watch will appear here.",
+                             actionTitle: "Browse files", action: browse)
+                    .padding(.top, 8)
+            } else {
+                heading("View History").padding(.top, 8)
+            }
             if let owner, !cloud.isEmpty { CloudDriveListing(owner: owner, parentID: nil, history: cloud).id(owner) }
             if let owner, !shared.isEmpty {
                 DriveRemoteVideoRows(clips: shared, viewingHistory: true)
@@ -1188,17 +1202,6 @@ private struct HomeHistory: View {
                 }
             }
             if !remote.isEmpty { DriveRemoteVideoRows(clips: remote, viewingHistory: true) }
-            if local.isEmpty && remote.isEmpty && shared.isEmpty && cloud.isEmpty {
-                Button(action: browse) {
-                    DriveEmptyHint(artwork: "DriveHistoryArtwork", title: "Browse files",
-                                   message: "Videos you watch will appear here.")
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressStyle())
-                .foregroundStyle(DriveStyle.link)
-                .multilineTextAlignment(.leading)
-            }
         }
         .task(id: [owner?.value, space.owner?.value, String(api.cloudDriveRevision), String(retry)]) {
             guard let owner, space.owner == owner else { return }
@@ -1210,37 +1213,38 @@ private struct HomeHistory: View {
         LocalizedText(title).driveFont(19, relativeTo: .headline, weight: .semibold).accessibilityAddTraits(.isHeader)
     }
 
-    private var savedFilesPrompt: some View {
-        Button(action: search) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 14) {
-                    LocalizedText("Save files here from a shared link.")
-                        .driveFont(16, relativeTo: .body, weight: .medium)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 7) {
-                        Glyph(symbol: .search, size: 15, tint: GlamoStyle.onAccent)
-                        LocalizedText("Search")
-                            .driveFont(17, relativeTo: .body, weight: .semibold)
-                            .fixedSize(horizontal: false, vertical: true)
+    private func emptySection(_ title: String, message: String, actionTitle: String,
+                              action: @escaping () -> Void) -> some View {
+        let link = LocalizedText(actionTitle)
+            .driveFont(15, relativeTo: .subheadline, weight: .medium)
+            .foregroundStyle(DriveStyle.link)
+        let hint = LocalizedText(message)
+            .driveFont(15, relativeTo: .subheadline)
+            .foregroundStyle(DriveStyle.secondary)
+        return Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        heading(title).fixedSize()
+                        Spacer(minLength: 0)
+                        link.fixedSize()
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 44)
-                    .foregroundStyle(GlamoStyle.onAccent)
-                    .glamoGlass(in: Capsule(), tint: DriveStyle.link, prominent: true)
+                    hint
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !typeSize.isAccessibilitySize {
-                    DriveEmptyIllustration("DriveSharedArtwork", size: typeSize >= .xxLarge ? 80 : 112)
+                VStack(alignment: .leading, spacing: 6) {
+                    heading(title)
+                    hint
+                    link
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .multilineTextAlignment(.leading)
-            .padding(20)
-            .driveGlassCard()
+            .foregroundStyle(DriveStyle.ink)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .keyboardInputRegion("drive-search-input")
-        .accessibilityLabel("Search")
-        .accessibilityHint("Save files here from a shared link.")
     }
 }
 
@@ -1553,11 +1557,9 @@ struct DriveSharedFilesView: View {
 
                 ScrollView {
                     if files.isEmpty {
-                        DriveWorkspaceEmpty(artwork: "DriveSharedArtwork",
-                                            artworkWidth: min(container.size.width * 0.43, container.size.height * 0.33, 176),
+                        DriveWorkspaceEmpty(symbol: .link,
                                             title: "No sharing history yet", message: "Files you share will appear here.") {
-                            Button(action: browse) { LocalizedText("Browse files") }
-                                .buttonStyle(DriveEmptyActionStyle())
+                            DriveEmptyLink(title: "Browse files", action: browse)
                         }
                         .frame(minHeight: max(0, container.size.height - 88))
                         .padding(.horizontal, DriveStyle.pageInset)
@@ -1620,11 +1622,11 @@ enum DriveActivityFilter: String, CaseIterable {
     case downloads = "Downloads"
     case failed = "Failed"
 
-    var emptyArtwork: String {
+    var emptyArtwork: String? {
         switch self {
         case .all: "DriveActivityArtwork"
         case .imports: "DriveImportArtwork"
-        case .exports: "DriveExportArtwork"
+        case .exports: nil
         case .downloads: "DriveDownloadArtwork"
         case .failed: "DriveAllClearArtwork"
         }
@@ -1730,8 +1732,8 @@ struct DriveActivityView: View {
     }
 
     @ViewBuilder private func emptyTransfers(in size: CGSize) -> some View {
-        if filter == .failed {
-            DriveEmptyHint(artwork: filter.emptyArtwork, title: filter.emptyTitle, message: filter.emptyMessage)
+        if filter == .failed, let artwork = filter.emptyArtwork {
+            DriveEmptyHint(artwork: artwork, title: filter.emptyTitle, message: filter.emptyMessage)
                 .padding(20)
                 .driveGlassCard()
                 .frame(maxWidth: 420)
@@ -1739,6 +1741,7 @@ struct DriveActivityView: View {
         } else {
             DriveWorkspaceEmpty(artwork: filter.emptyArtwork,
                                 artworkWidth: min(size.width * 0.46, size.height * 0.38, 184),
+                                symbol: filter == .exports ? .driveShare : nil,
                                 title: filter.emptyTitle, message: filter.emptyMessage) {
                 switch filter {
                 case .all:
@@ -1749,12 +1752,11 @@ struct DriveActivityView: View {
                 case .imports:
                     DriveImportActions(picker: $picker)
                 case .exports:
-                    Button {
+                    DriveEmptyLink(title: "Choose a video") {
                         guard !choosingExportVideo, !library.importingVideo else { return }
                         pausePlayback()
                         choosingExportVideo = true
-                    } label: { LocalizedText("Choose a video") }
-                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                    }
                     .disabled(choosingExportVideo || library.importingVideo)
                 case .downloads:
                     Button(action: search) { LocalizedText("Search videos") }
@@ -2003,9 +2005,27 @@ struct DriveEmptyHint: View {
     }
 }
 
+private struct DriveEmptyLink: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            LocalizedText(title)
+                .driveFont(16, relativeTo: .body, weight: .medium)
+                .foregroundStyle(DriveStyle.link)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
 struct DriveWorkspaceEmpty<Actions: View>: View {
-    let artwork: String
-    let artworkWidth: CGFloat
+    var artwork: String? = nil
+    var artworkWidth: CGFloat = 0
+    var symbol: GlamoGlyph? = nil
     let title: String
     let message: String?
     var messageWidth: CGFloat = 296
@@ -2015,13 +2035,18 @@ struct DriveWorkspaceEmpty<Actions: View>: View {
 
     var body: some View {
         let compact = verticalSizeClass == .compact
-        VStack(spacing: compact ? 8 : 16) {
-            if !typeSize.isAccessibilitySize, artworkWidth > 0 {
-                DriveEmptyIllustration(artwork, size: compact ? min(artworkWidth, 96) : artworkWidth)
+        VStack(spacing: compact ? 8 : (symbol == nil ? 16 : 10)) {
+            if !typeSize.isAccessibilitySize {
+                if let symbol {
+                    Glyph(symbol: symbol, size: compact ? 26 : 34, tint: DriveStyle.secondary)
+                } else if let artwork, artworkWidth > 0 {
+                    DriveEmptyIllustration(artwork, size: compact ? min(artworkWidth, 96) : artworkWidth)
+                }
             }
             VStack(spacing: 7) {
                 LocalizedText(title)
-                    .driveFont(21, relativeTo: .headline, weight: .semibold).accessibilityAddTraits(.isHeader)
+                    .driveFont(symbol == nil ? 21 : 18, relativeTo: .headline, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
                 if let message {
                     LocalizedText(message)
                         .driveFont(15, relativeTo: .subheadline).foregroundStyle(DriveStyle.secondary)

@@ -660,7 +660,7 @@ struct LinkedVideoView: View {
             }
         } else {
             GlamoEmptyState(title: "No files yet",
-                            message: "Search files, links or codes", art: "DriveSharedArtwork") {
+                            message: "Search files, links or codes") {
                 ActionButton(title: "Try again") { Task { await feed.load(api: api, search: search) } }
             }
         }
