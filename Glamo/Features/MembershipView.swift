@@ -423,7 +423,7 @@ struct AccountView: View {
         .onChange(of: api.session?.userId.value) { _, _ in copiedAccountID = false }
         .fullScreenCover(isPresented: $paywall) { MembershipView() }
         .driveDialog(isPresented: $cloudSpacePresented) { CloudSpaceNotice(insufficient: false) }
-        .driveDialog(isPresented: $storagePresented, maxWidth: 460, height: 580) { StorageManagementSheet() }
+        .driveDialog(isPresented: $storagePresented, maxWidth: 460, title: "File storage") { StorageManagementSheet() }
     }
 
     @ViewBuilder private var identity: some View {

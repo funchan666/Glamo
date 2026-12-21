@@ -353,8 +353,8 @@ struct AccountSettingsSection: View {
         }
         .buttonStyle(PressStyle())
         .task { await refreshCache() }
-        .driveDialog(isPresented: $helpPresented, maxWidth: 460, height: 560) { AccountHelpView() }
-        .driveDialog(isPresented: $agreementsPresented, maxWidth: 460, height: 400) { AccountAgreementView() }
+        .driveDialog(isPresented: $helpPresented, maxWidth: 460, title: "Help & feedback") { AccountHelpView() }
+        .driveDialog(isPresented: $agreementsPresented, maxWidth: 460, title: "User Agreement") { AccountAgreementView() }
     }
 
     private func refreshCache() async {
@@ -392,7 +392,6 @@ struct AccountSettingsSection: View {
 }
 
 private struct AccountAgreementView: View {
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var ads: RewardedAds
     @EnvironmentObject private var commerce: CommerceStore
@@ -401,25 +400,14 @@ private struct AccountAgreementView: View {
     private var unavailable: Bool { accountAccess.isBusy || commerce.busy || commerce.preparingPurchase || ads.busy || ads.isPreparingAppOpen || ads.isPresenting }
 
     var body: some View {
-        GeometryReader { container in
-            VStack(spacing: 0) {
-                SheetHeading(title: "User Agreement", inset: false) { dismiss() }
-                    .pageHorizontalMargins().padding(.top, 8).padding(.bottom, 10)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        VStack(spacing: 0) { policyRows }
-                            .driveGlassCard()
-                            .disabled(unavailable)
-                        if let error = ads.error { ErrorNote(message: error) }
-                    }
-                    .pageHorizontalMargins().padding(.top, 8).padding(.bottom, 24)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-            }
-            .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(spacing: 0) { policyRows }
+                .driveGlassCard()
+                .disabled(unavailable)
+            if let error = ads.error { ErrorNote(message: error) }
         }
         .buttonStyle(PressStyle())
-        .driveScreenBackground()
+        .foregroundStyle(DriveStyle.ink)
         .fullScreenCover(item: $document) { PolicyBrowser(document: $0) }
     }
 
@@ -499,7 +487,6 @@ private enum ProfileCache {
 
 private struct AccountHelpView: View {
     @EnvironmentObject private var api: APIClient
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var expanded: String? = "Import videos"
@@ -514,73 +501,60 @@ private struct AccountHelpView: View {
     ]
 
     var body: some View {
-        GeometryReader { container in
-            VStack(spacing: 0) {
-                SheetHeading(title: "Help & feedback", inset: false) { dismiss() }
-                    .pageHorizontalMargins().padding(.top, 8).padding(.bottom, 10)
-                    .frame(maxWidth: 680).frame(maxWidth: .infinity)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(topics, id: \.0) { title, answer in
-                            VStack(alignment: .leading, spacing: 0) {
-                                Button {
-                                    expanded = expanded == title ? nil : title
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        LocalizedText(title).driveFont(16, relativeTo: .subheadline, weight: .semibold)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                        Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary)
-                                            .rotationEffect(.degrees(expanded == title ? -90 : (layoutDirection == .rightToLeft ? 0 : 180)))
-                                    }
-                                    .padding(14).frame(minHeight: 48).contentShape(Rectangle())
-                                }.buttonStyle(PressStyle())
-                                if expanded == title {
-                                    LocalizedText(answer).driveFont(14, relativeTo: .subheadline)
-                                        .foregroundStyle(GlamoStyle.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .padding(.horizontal, 14).padding(.bottom, 14)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .glamoGlass(in: RoundedRectangle(cornerRadius: 16), tint: .white)
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(topics, id: \.0) { title, answer in
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        expanded = expanded == title ? nil : title
+                    } label: {
+                        HStack(spacing: 12) {
+                            LocalizedText(title).driveFont(16, relativeTo: .subheadline, weight: .semibold)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary)
+                                .rotationEffect(.degrees(expanded == title ? -90 : (layoutDirection == .rightToLeft ? 0 : 180)))
                         }
-                        LocalizedText("Settings").driveFont(17, relativeTo: .headline, weight: .semibold)
-                            .padding(.top, 10).accessibilityAddTraits(.isHeader)
-                        VStack(spacing: 0) {
-                            Button { languagePicker = true } label: {
-                                AccountMenuRow(title: "App language", detail: AppLanguage(rawValue: languageCode)?.nativeName ?? "Follow system",
-                                               symbol: .driveSettings)
-                            }.accessibilityIdentifier("account.language")
-                            Divider().overlay(DriveStyle.separator).padding(.leading, 60).padding(.trailing, 16)
-                            Button { playbackSettings = true } label: {
-                                AccountMenuRow(title: "Playback settings", symbol: .play)
-                            }
-                        }
-                        .buttonStyle(PressStyle())
-                        .driveGlassCard()
-                        if let website = api.configuration.websiteURL {
-                            LocalizedText("Need more help?").driveFont(17, relativeTo: .headline, weight: .semibold)
-                                .padding(.top, 10).accessibilityAddTraits(.isHeader)
-                            ActionButton(title: "Support website", primary: false) {
-                                websiteError = nil
-                                openURL(website) { accepted in
-                                    if !accepted { websiteError = "Couldn’t open the Ecloud website. Try again." }
-                                }
-                            }.accessibilityIdentifier("account.officialWebsite")
-                        }
-                        if let websiteError { ErrorNote(message: websiteError) }
+                        .padding(14).frame(minHeight: 48).contentShape(Rectangle())
+                    }.buttonStyle(PressStyle())
+                    if expanded == title {
+                        LocalizedText(answer).driveFont(14, relativeTo: .subheadline)
+                            .foregroundStyle(GlamoStyle.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 14).padding(.bottom, 14)
                     }
-                    .pageHorizontalMargins().padding(.top, 8).padding(.bottom, 24)
-                    .frame(maxWidth: 680).frame(maxWidth: .infinity)
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glamoGlass(in: RoundedRectangle(cornerRadius: 16), tint: .white)
             }
-            .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
+            LocalizedText("Settings").driveFont(17, relativeTo: .headline, weight: .semibold)
+                .padding(.top, 10).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                Button { languagePicker = true } label: {
+                    AccountMenuRow(title: "App language", detail: AppLanguage(rawValue: languageCode)?.nativeName ?? "Follow system",
+                                   symbol: .driveSettings)
+                }.accessibilityIdentifier("account.language")
+                Divider().overlay(DriveStyle.separator).padding(.leading, 60).padding(.trailing, 16)
+                Button { playbackSettings = true } label: {
+                    AccountMenuRow(title: "Playback settings", symbol: .play)
+                }
+            }
+            .buttonStyle(PressStyle())
+            .driveGlassCard()
+            if let website = api.configuration.websiteURL {
+                LocalizedText("Need more help?").driveFont(17, relativeTo: .headline, weight: .semibold)
+                    .padding(.top, 10).accessibilityAddTraits(.isHeader)
+                ActionButton(title: "Support website", primary: false) {
+                    websiteError = nil
+                    openURL(website) { accepted in
+                        if !accepted { websiteError = "Couldn’t open the Ecloud website. Try again." }
+                    }
+                }.accessibilityIdentifier("account.officialWebsite")
+            }
+            if let websiteError { ErrorNote(message: websiteError) }
         }
-        .driveScreenBackground()
-        .driveDialog(isPresented: $languagePicker, height: 540) { LanguagePicker() }
-        .driveDialog(isPresented: $playbackSettings, maxWidth: 420, height: 560) { PlaybackSettingsSheet() }
+        .foregroundStyle(DriveStyle.ink)
+        .driveDialog(isPresented: $languagePicker, title: "Choose your language") { LanguagePicker() }
+        .driveDialog(isPresented: $playbackSettings, maxWidth: 420, title: "Playback settings") { PlaybackSettingsSheet() }
     }
 }
 

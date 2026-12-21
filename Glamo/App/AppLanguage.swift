@@ -123,54 +123,45 @@ struct LocalizedText: View {
 
 struct LanguagePicker: View {
     @AppStorage(AppLanguage.preferenceKey) private var languageCode = AppLanguage.systemSelection
-    @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeading { dismiss() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    LocalizedText("Choose your language").font(.glam(.title2, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    VStack(spacing: 0) {
-                        Button { languageCode = AppLanguage.systemSelection } label: {
-                            HStack(spacing: 16) {
-                                LocalizedText("Follow system").font(.glam(.body, weight: .medium))
-                                Spacer(minLength: 8)
-                                if languageCode == AppLanguage.systemSelection {
-                                    LocalizedText("Selected").font(.glam(.caption, weight: .semibold)).foregroundStyle(DriveStyle.link)
-                                }
-                            }.padding(20).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                                .background(languageCode == AppLanguage.systemSelection
-                                            ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
-                                .contentShape(Rectangle())
-                        }.buttonStyle(PressStyle())
-                            .accessibilityAddTraits(languageCode == AppLanguage.systemSelection ? .isSelected : [])
-                            .accessibilityIdentifier("language.system")
-                        ForEach(AppLanguage.allCases) { language in
-                            Button {
-                                languageCode = language.rawValue
-                            } label: {
-                                HStack(spacing: 16) {
-                                    Text(verbatim: language.nativeName).font(.glam(.body, weight: .medium))
-                                        .environment(\.layoutDirection, language.direction)
-                                    Spacer(minLength: 8)
-                                    if languageCode == language.rawValue {
-                                        LocalizedText("Selected").font(.glam(.caption, weight: .semibold))
-                                            .foregroundStyle(DriveStyle.link)
-                                    }
-                                }.padding(20).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                                    .background(languageCode == language.rawValue
-                                                ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(PressStyle())
-                                .accessibilityAddTraits(languageCode == language.rawValue ? .isSelected : [])
-                                .accessibilityIdentifier("language.\(language.rawValue)")
-                            if language != AppLanguage.allCases.last { Divider().overlay(GlamoStyle.line) }
+            Button { languageCode = AppLanguage.systemSelection } label: {
+                HStack(spacing: 16) {
+                    LocalizedText("Follow system").font(.glam(.body, weight: .medium))
+                    Spacer(minLength: 8)
+                    if languageCode == AppLanguage.systemSelection {
+                        LocalizedText("Selected").font(.glam(.caption, weight: .semibold)).foregroundStyle(DriveStyle.link)
+                    }
+                }.padding(20).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                    .background(languageCode == AppLanguage.systemSelection
+                                ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
+                    .contentShape(Rectangle())
+            }.buttonStyle(PressStyle())
+                .accessibilityAddTraits(languageCode == AppLanguage.systemSelection ? .isSelected : [])
+                .accessibilityIdentifier("language.system")
+            ForEach(AppLanguage.allCases) { language in
+                Button {
+                    languageCode = language.rawValue
+                } label: {
+                    HStack(spacing: 16) {
+                        Text(verbatim: language.nativeName).font(.glam(.body, weight: .medium))
+                            .environment(\.layoutDirection, language.direction)
+                        Spacer(minLength: 8)
+                        if languageCode == language.rawValue {
+                            LocalizedText("Selected").font(.glam(.caption, weight: .semibold))
+                                .foregroundStyle(DriveStyle.link)
                         }
-                    }.clipShape(RoundedRectangle(cornerRadius: 22)).glamoCard()
-                }.glamoPage()
+                    }.padding(20).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                        .background(languageCode == language.rawValue
+                                    ? GlamoStyle.paperMuted.opacity(0.66) : .clear)
+                        .contentShape(Rectangle())
+                }.buttonStyle(PressStyle())
+                    .accessibilityAddTraits(languageCode == language.rawValue ? .isSelected : [])
+                    .accessibilityIdentifier("language.\(language.rawValue)")
+                if language != AppLanguage.allCases.last { Divider().overlay(GlamoStyle.line) }
             }
-        }.glamoScreenBackground()
+        }.clipShape(RoundedRectangle(cornerRadius: 22)).glamoCard()
+        .foregroundStyle(GlamoStyle.ink)
     }
 }
 

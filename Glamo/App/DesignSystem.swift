@@ -31,6 +31,7 @@ enum DriveStyle {
     static let tabWidth: CGFloat = 344
     static let dialogWidth: CGFloat = 376
     static let dialogRadius: CGFloat = 32
+    static let dialogInset: CGFloat = 20
 }
 
 private struct DriveFloatingPresentationKey: EnvironmentKey {
@@ -57,17 +58,30 @@ extension EnvironmentValues {
 /// app-owned content floats; the background does not become an opaque drawer.
 struct DriveFloatingDialog<Content: View>: View {
     var maxWidth: CGFloat = DriveStyle.dialogWidth
-    var height: CGFloat? = nil
+    var title: String? = nil
     var overVideo = false
     var close: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
-    @State private var contentHeight: CGFloat = 300
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var contentHeight: CGFloat?
+
+    // The host handles the screen margins. Titled pages need their own inset inside the glass.
+    private var heading: some View {
+        SheetHeading(title: title, inset: false) { dismiss() }
+            .foregroundStyle(DriveStyle.ink)
+            .padding(.horizontal, DriveStyle.dialogInset)
+            .padding(.top, 16).padding(.bottom, 8)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 
     var body: some View {
         GeometryReader { container in
             let margins = drivePaneMargins(in: container, includesHorizontalFold: true)
             let width = max(0, min(maxWidth, container.size.width - margins.leading - margins.trailing - 48))
             let capacity = max(0, container.size.height - margins.top - margins.bottom - 32)
+            let scrollHeading = typeSize.isAccessibilitySize && capacity < 340
+            let inset = title == nil ? 0 : DriveStyle.dialogInset
             let shape = RoundedRectangle(cornerRadius: DriveStyle.dialogRadius)
             ZStack {
                 Color.black.opacity(overVideo ? 0.12 : 0.18)
@@ -75,23 +89,27 @@ struct DriveFloatingDialog<Content: View>: View {
                     .contentShape(Rectangle())
                     .onTapGesture { close?() }
                     .accessibilityHidden(true)
-                Group {
-                    if let height {
-                        content().frame(height: min(height, capacity))
-                    } else {
-                        ScrollView {
+                VStack(spacing: 0) {
+                    if title != nil && !scrollHeading { heading.layoutPriority(1) }
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            if title != nil && scrollHeading { heading }
                             content()
                                 .frame(maxWidth: .infinity)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                                    contentHeight = $0
-                                }
+                                .padding(.horizontal, inset)
+                                .padding(.top, title == nil ? 0 : 4)
+                                .padding(.bottom, inset)
                         }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .scrollDismissesKeyboard(.interactively)
-                        .frame(height: min(capacity, contentHeight))
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            contentHeight = $0
+                        }
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
+                    .frame(maxHeight: contentHeight)
                 }
                 .frame(width: width)
+                .frame(maxHeight: capacity)
                 .environment(\.driveFloatingPresentation, true)
                 .clipShape(shape)
                 .glamoGlass(in: shape)
@@ -474,18 +492,18 @@ private struct OutsideInputTap: ViewModifier {
 
 extension View {
     func driveDialog<Content: View>(isPresented: Binding<Bool>, maxWidth: CGFloat = DriveStyle.dialogWidth,
-                                   height: CGFloat? = nil, onDismiss: (() -> Void)? = nil,
+                                   title: String? = nil, onDismiss: (() -> Void)? = nil,
                                    @ViewBuilder content: @escaping () -> Content) -> some View {
         fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
-            DriveFloatingDialog(maxWidth: maxWidth, height: height, content: content)
+            DriveFloatingDialog(maxWidth: maxWidth, title: title, content: content)
         }
     }
 
     func driveDialog<Item: Identifiable, Content: View>(item: Binding<Item?>, maxWidth: CGFloat = DriveStyle.dialogWidth,
-                                                       height: CGFloat? = nil, onDismiss: (() -> Void)? = nil,
+                                                       onDismiss: (() -> Void)? = nil,
                                                        @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         fullScreenCover(item: item, onDismiss: onDismiss) { value in
-            DriveFloatingDialog(maxWidth: maxWidth, height: height) { content(value) }
+            DriveFloatingDialog(maxWidth: maxWidth) { content(value) }
         }
     }
 

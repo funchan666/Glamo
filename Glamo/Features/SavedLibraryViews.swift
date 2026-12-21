@@ -486,7 +486,7 @@ struct DriveRemoteVideoActions: View {
         .driveDialog(isPresented: $renaming) {
             DriveNameSheet(title: "Rename", startingName: title) { try library.renameSavedVideo(clip.id, to: $0) }
         }
-        .driveDialog(isPresented: $moving, maxWidth: 420, height: 540) { SavedVideoMoveSheet(clip: clip) }
+        .driveDialog(isPresented: $moving, maxWidth: 420, title: "Move to folder") { SavedVideoMoveSheet(clip: clip) }
         .fullScreenCover(isPresented: $exporting) { RemoteVideoExportView(clip: clip) }
         .fullScreenCover(isPresented: $deleting) {
             AccountDecisionDialog(title: "Remove saved video", message: "The offline copy will be removed. Your playback history and original video stay available.",
@@ -1233,23 +1233,17 @@ struct SavedVideoMoveSheet: View {
     @EnvironmentObject private var library: LibraryStore
     @State private var error: String?
     var body: some View {
-        GeometryReader { container in
-            VStack(spacing: 0) {
-                SheetHeading(title: "Move to folder") { dismiss() }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(verbatim: clip.title).font(.glam(.headline))
-                        LocalizedText("Current location").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
-                        Text(verbatim: path(library.savedVideo(clip.id)?.folderID)).font(.glam(.subheadline))
-                        destination(nil)
-                        ForEach(library.folders.sorted { path($0.id).localizedStandardCompare(path($1.id)) == .orderedAscending }) { folder in
-                            destination(folder)
-                        }
-                        if let error { ErrorNote(message: error) }
-                    }.padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
-                }
-            }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
-        }.driveScreenBackground()
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: clip.title).font(.glam(.headline))
+            LocalizedText("Current location").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            Text(verbatim: path(library.savedVideo(clip.id)?.folderID)).font(.glam(.subheadline))
+            destination(nil)
+            ForEach(library.folders.sorted { path($0.id).localizedStandardCompare(path($1.id)) == .orderedAscending }) { folder in
+                destination(folder)
+            }
+            if let error { ErrorNote(message: error) }
+        }
+        .foregroundStyle(DriveStyle.ink)
     }
     private func path(_ id: UUID?) -> String {
         ([L10n.text("All Files")] + library.folderPath(to: id).map(\.name)).joined(separator: " / ")
@@ -1383,43 +1377,36 @@ struct OfflineTransfersSection: View {
 }
 
 struct PlaybackSettingsSheet: View {
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var preferences = PlaybackPreferences.shared
     @Environment(\.locale) private var locale
     var body: some View {
-        GeometryReader { container in
-            VStack(spacing: 0) {
-                SheetHeading(title: "Playback settings") { dismiss() }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            LocalizedText("Default playback speed").font(.glam(.headline))
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
-                                ForEach(PlaybackPreferences.rates, id: \.self) { rate in
-                                    let selected = preferences.speed == rate
-                                    let shape = RoundedRectangle(cornerRadius: 14)
-                                    Button { preferences.speed = rate } label: {
-                                        VStack(spacing: 4) {
-                                            Text(verbatim: driveRateText(rate, locale: locale))
-                                            if selected { LocalizedText("Selected").font(.glam(.caption)) }
-                                        }.font(.glam(.subheadline, weight: .semibold))
-                                            .frame(maxWidth: .infinity, minHeight: 56)
-                                            .foregroundStyle(selected ? .white : DriveStyle.ink)
-                                            .glamoGlass(in: shape, tint: selected ? DriveStyle.link : GlamoStyle.surface,
-                                                        interactive: true, prominent: selected)
-                                            .contentShape(shape)
-                                    }
-                                    .buttonStyle(PressStyle())
-                                    .accessibilityAddTraits(selected ? .isSelected : [])
-                                }
-                            }
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 12) {
+                LocalizedText("Default playback speed").font(.glam(.headline))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
+                    ForEach(PlaybackPreferences.rates, id: \.self) { rate in
+                        let selected = preferences.speed == rate
+                        let shape = RoundedRectangle(cornerRadius: 14)
+                        Button { preferences.speed = rate } label: {
+                            VStack(spacing: 4) {
+                                Text(verbatim: driveRateText(rate, locale: locale))
+                                if selected { LocalizedText("Selected").font(.glam(.caption)) }
+                            }.font(.glam(.subheadline, weight: .semibold))
+                                .frame(maxWidth: .infinity, minHeight: 56)
+                                .foregroundStyle(selected ? .white : DriveStyle.ink)
+                                .glamoGlass(in: shape, tint: selected ? DriveStyle.link : GlamoStyle.surface,
+                                            interactive: true, prominent: selected)
+                                .contentShape(shape)
                         }
-                        setting("Resume playback", detail: "Continue from where you stopped.", value: $preferences.resume)
-                        setting("Loop playback", detail: "Replay the current video when it ends.", value: $preferences.loop)
-                    }.padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
-                }.scrollBounceBehavior(.basedOnSize)
-            }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
-        }.driveScreenBackground()
+                        .buttonStyle(PressStyle())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+            setting("Resume playback", detail: "Continue from where you stopped.", value: $preferences.resume)
+            setting("Loop playback", detail: "Replay the current video when it ends.", value: $preferences.loop)
+        }
+        .foregroundStyle(DriveStyle.ink)
     }
     private func setting(_ title: String, detail: String, value: Binding<Bool>) -> some View {
         Button { value.wrappedValue.toggle() } label: {
@@ -1443,33 +1430,27 @@ struct StorageManagementSheet: View {
     @EnvironmentObject private var library: LibraryStore
     @State private var options: PracticeRecording?
     var body: some View {
-        GeometryReader { container in
-            VStack(spacing: 0) {
-                SheetHeading(title: "File storage") { dismiss() }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(library.movies) { file in
-                            Button { options = file } label: {
-                                Text(verbatim: file.displayName).font(.glam(.subheadline, weight: .medium))
-                                    .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
-                                    .padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(PressStyle()).glamoCard(radius: 14)
-                        }
-                        if !library.favorites.isEmpty {
-                            LocalizedText("Saved").font(.glam(.headline))
-                            DriveRemoteVideoRows(clips: library.favorites)
-                        }
-                        if library.movies.isEmpty, library.favorites.isEmpty {
-                            GlamoEmptyState(title: "No files yet", message: "Add your first file to keep everything in one place.", art: "DriveShelf") {
-                                ActionButton(title: "Done", primary: false) { dismiss() }
-                            }
-                        }
-                    }.padding(20).frame(maxWidth: 680).frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(library.movies) { file in
+                Button { options = file } label: {
+                    Text(verbatim: file.displayName).font(.glam(.subheadline, weight: .medium))
+                        .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
+                        .padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                        .contentShape(Rectangle())
+                }.buttonStyle(PressStyle()).glamoCard(radius: 14)
+            }
+            if !library.favorites.isEmpty {
+                LocalizedText("Saved").font(.glam(.headline))
+                DriveRemoteVideoRows(clips: library.favorites)
+            }
+            if library.movies.isEmpty, library.favorites.isEmpty {
+                GlamoEmptyState(title: "No files yet", message: "Add your first file to keep everything in one place.", art: "DriveShelf") {
+                    ActionButton(title: "Done", primary: false) { dismiss() }
                 }
-            }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
-        }.driveScreenBackground()
-            .driveDialog(item: $options) { DriveItemSheet(item: .file($0), pausePlayback: pauseLocalPlayback) }
+            }
+        }
+        .foregroundStyle(DriveStyle.ink)
+        .driveDialog(item: $options) { DriveItemSheet(item: .file($0), pausePlayback: pauseLocalPlayback) }
     }
 }
 
