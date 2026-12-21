@@ -128,15 +128,13 @@ struct LanguagePicker: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 22))
-        .glamoCard()
         .foregroundStyle(GlamoStyle.ink)
     }
 
     private func option<Label: View>(_ code: String, @ViewBuilder label: () -> Label) -> some View {
         let selected = languageCode == code
         let name = label().font(.glam(.body, weight: .medium))
-        let selection = LocalizedText("Selected").font(.glam(.caption, weight: .semibold))
-            .foregroundStyle(DriveStyle.link)
+        let selection = Glyph(symbol: .check, size: 22, tint: DriveStyle.link)
         return Button { languageCode = code } label: {
             Group {
                 if selected {

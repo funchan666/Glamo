@@ -915,7 +915,7 @@ private struct ClipPage: View {
             })
             .accessibilityHidden(true)
             Group {
-                LinearGradient(stops: [.init(color: .black.opacity(0.38), location: 0),
+                LinearGradient(stops: [.init(color: .black.opacity(0.65), location: 0),
                                        .init(color: .clear, location: 0.2),
                                        .init(color: .clear, location: 0.53),
                                        .init(color: .black.opacity(0.68), location: 1)],
@@ -1142,7 +1142,7 @@ private struct ClipPage: View {
                         playback.play()
                     }
                 } else {
-                    if allowed, playback.isLoading || (!firstFrameReady && playback.intendsPlayback) {
+                    if allowed, playback.isLoading || !firstFrameReady {
                         DrivePlaybackActivityNotice(title: currentClip.title, buffering: firstFrameReady)
                     } else if allowed && firstFrameReady {
                         DrivePlaybackControls(playback: playback, overVideo: true, compact: compact)
@@ -1169,6 +1169,7 @@ private struct ClipPage: View {
                     fitButton(fitsByDefault: fitsByDefault)
                 }
             }
+            if firstFrameReady && playback.timeline.duration > 0 {
             PlayerProgressControl(playback: playback, timeline: playback.timeline,
                                   enabled: allowed && firstFrameReady,
                                   canResume: canControlPlayback,
@@ -1176,12 +1177,13 @@ private struct ClipPage: View {
                                   showsInlineTimes: true, overVideo: true)
                 .padding(.horizontal, 12)
                 .modifier(DriveVideoGlass(shape: Capsule().inset(by: 5), shade: 0.32, regular: true))
+            }
         }
         .frame(maxWidth: 1000).frame(maxWidth: .infinity)
     }
 
     private var saveButton: some View {
-        let saved = library.isSaved(clip)
+        let saved = library.isBookmarked(clip)
         return Button(action: save) {
             HStack(spacing: 6) {
                 AssetMask(name: saved ? "PlayerSaved" : "PlayerSave", tint: .white)
@@ -1193,7 +1195,7 @@ private struct ClipPage: View {
             .padding(.horizontal, 10).padding(.vertical, 4)
         }
         .buttonStyle(DriveVideoButtonStyle(prominent: saved))
-        .accessibilityLabel(LocalizedStringKey(saved ? "Remove saved video" : "Save video"))
+        .accessibilityLabel(LocalizedStringKey(saved ? "Remove bookmark" : "Bookmark"))
         .accessibilityAddTraits(saved ? .isSelected : [])
         .accessibilityIdentifier("player.save")
     }
@@ -1491,7 +1493,7 @@ private struct ClipPage: View {
         }
         var charged = false
         do {
-            if library.isSaved(clip) { try library.removeSavedVideo(clip.id) }
+            if library.isSaved(clip) { try library.toggleBookmark(clip) }
             else {
                 try quota.recordCollection(premium: commerce.premium)
                 charged = !commerce.premium
@@ -1550,7 +1552,7 @@ private struct LinkedVideoQueue: View {
                         ForEach(entries) { entry in
                             row(entry).id(entry.id)
                         }
-                    }
+                    }.padding(.bottom, 28)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1565,21 +1567,15 @@ private struct LinkedVideoQueue: View {
             .compactMap { $0 }.first { $0.isFinite && $0 > 0 }
         return Button { select(entry.id) } label: {
             HStack(spacing: 10) {
-                AsyncImage(url: clip.coverURL) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill().frame(width: 48, height: 34)
-                    } else {
-                        Glyph(symbol: .play, size: 13, tint: DriveStyle.secondary)
-                            .frame(width: 48, height: 34)
-                    }
-                }
-                .background(GlamoStyle.paper).clipShape(RoundedRectangle(cornerRadius: 6))
-                .accessibilityHidden(true)
-
+                FileThumbnailOrIconView(name: clip.title, url: clip.coverURL, hint: .film, dark: true)
+                    .frame(width: 54, height: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: clip.title)
                         .font(.glam(.subheadline, weight: current ? .semibold : .medium))
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
+                    if current {
+                        LocalizedText("Now playing").font(.glam(.caption, weight: .semibold)).foregroundStyle(.white)
+                    }
                     if let duration {
                         LocalizedText("Duration · %@", durationLabel(duration)).monospacedDigit()
                             .font(.glam(.caption)).foregroundStyle(.white.opacity(0.82))

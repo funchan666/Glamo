@@ -2,9 +2,10 @@ import Foundation
 import Combine
 
 enum OfflineVideoState: String, Codable {
-    case queued, downloading, paused, ready, failed
+    case queued, downloading, paused, ready, failed, bookmarked
     var title: String {
         switch self {
+        case .bookmarked: "Bookmark"
         case .queued: "Waiting to download"
         case .downloading: "Downloading…"
         case .paused: "Download paused"
@@ -19,6 +20,7 @@ struct SavedVideo: Codable, Identifiable, Hashable {
     var addedAt: Date
     var folderID: UUID?
     var state: OfflineVideoState = .queued
+    var bookmarked: Bool? = nil
     var requestID: UUID?
     var cacheFilename: String?
     var assetPath: String?
@@ -128,16 +130,41 @@ extension LibraryStore {
         !clip.playbackURL.isFileURL && clip.isDirect != true && !isSaved(clip)
     }
 
-    func saveVideo(_ clip: LessonClip, into folderID: UUID? = nil) throws {
+    func saveVideo(_ clip: LessonClip, into folderID: UUID? = nil, download: Bool = false) throws {
         guard !isSaved(clip) else { return }
         guard folderID == nil || folders.contains(where: { $0.id == folderID }) else { throw GlamoError.storage }
         try updateLibrary { next in
             next.favorites.insert(clip, at: 0)
             var records = next.savedVideos ?? []
-            records.insert(SavedVideo(id: clip.id, addedAt: Date(), folderID: folderID), at: 0)
+            records.insert(SavedVideo(id: clip.id, addedAt: Date(), folderID: folderID,
+                                      state: download ? .queued : .bookmarked, bookmarked: !download), at: 0)
             next.savedVideos = records
         }
-        offline.enqueue(clip.id)
+        if download { offline.enqueue(clip.id) }
+    }
+
+    func isBookmarked(_ clip: LessonClip) -> Bool {
+        isSaved(clip) && savedVideo(clip.id)?.bookmarked != false
+    }
+
+    func toggleBookmark(_ clip: LessonClip) throws {
+        guard let record = savedVideo(clip.id) else { try saveVideo(clip); return }
+        if record.state == .bookmarked { try removeSavedVideo(clip.id); return }
+        try updateSavedVideo(clip.id) { $0.bookmarked = record.bookmarked == false }
+    }
+
+    func removeOfflineCopy(_ id: String) throws {
+        guard let record = savedVideo(id) else { return }
+        if record.bookmarked == false { try removeSavedVideo(id); return }
+        try updateSavedVideo(id) {
+            $0.requestID = nil
+            $0.state = .bookmarked
+            $0.cacheFilename = nil
+            $0.assetPath = nil
+            $0.byteCount = nil
+            $0.failure = nil
+        }
+        offline.remove(id, record: record)
     }
 
     func removeSavedVideo(_ id: String) throws {

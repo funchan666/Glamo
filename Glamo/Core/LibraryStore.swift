@@ -133,8 +133,7 @@ final class LibraryStore: ObservableObject {
     func isSaved(_ clip: LessonClip) -> Bool { favorites.contains { $0.id == clip.id } }
     @discardableResult func toggle(_ clip: LessonClip) -> Bool {
         do {
-            if isSaved(clip) { try removeSavedVideo(clip.id) }
-            else { try saveVideo(clip) }
+            try toggleBookmark(clip)
             return true
         }
         catch { self.error = "Favorites could not be updated. Please try again."; return false }

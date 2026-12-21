@@ -281,7 +281,7 @@ struct DrivePlayerView: View {
             DrivePlayerPicture(playback: session.playback, isAudio: movie.isAudio, immersive: true)
                 .overlay {
                     LinearGradient(stops: [
-                        .init(color: .black.opacity(0.20), location: 0),
+                        .init(color: .black.opacity(0.65), location: 0),
                         .init(color: .clear, location: 0.13),
                         .init(color: .clear, location: 0.27),
                         .init(color: .clear, location: 0.73),
@@ -669,6 +669,8 @@ struct DrivePlaybackEndNotice: View {
     let playNext: (() -> Void)?
     let replay: () -> Void
 
+    @State private var requestingReview = false
+
     private var canRequestReview: Bool {
         allowsReview && phase == .active && ads.canPresentGuide && !commerce.busy &&
             !commerce.preparingPurchase && !accountAccess.isBusy && !capacity.isSaving
@@ -727,15 +729,23 @@ struct DrivePlaybackEndNotice: View {
         .frame(maxWidth: 368)
         .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 24, style: .continuous),
                                   shade: 0.56, regular: true))
+        .opacity(requestingReview ? 0 : 1)
+        .allowsHitTesting(!requestingReview)
+        .accessibilityHidden(requestingReview)
         .onChange(of: canRequestReview, initial: true) { _, allowed in
             if !allowed { playback.discardReviewOpportunity() }
         }
         .onDisappear { playback.discardReviewOpportunity() }
-        .task(id: playback.reviewOpportunity) { @MainActor in
+        .task { @MainActor in
             guard let id = playback.reviewOpportunity, canRequestReview else { return }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             guard !Task.isCancelled, canRequestReview, playback.claimReviewOpportunity(id) else { return }
+            requestingReview = true
+            defer { requestingReview = false }
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard canRequestReview else { return }
             requestReview()
+            try? await Task.sleep(for: .seconds(2))
         }
     }
 

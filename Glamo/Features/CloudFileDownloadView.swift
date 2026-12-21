@@ -13,13 +13,14 @@ struct CloudFileDownloadView: View {
     @State private var file: CloudExportCopy?
     @State private var error: String?
     @State private var attempt = 0
+    @State private var progress: Double?
 
     var body: some View {
         Group {
             if let file, api.session?.userId == owner, capacity.isLocked(node) == false {
                 CloudDocumentExporter(file: file) { dismiss() }
             } else {
-                CloudMediaStatus(title: node.name, loading: "Downloading…", error: error, retry: { attempt += 1 })
+                CloudMediaStatus(title: node.name, loading: "Downloading…", error: error, retry: { attempt += 1 }, progress: progress, cancel: { dismiss() })
             }
         }
         .task(id: attempt) { await download() }
@@ -33,6 +34,7 @@ struct CloudFileDownloadView: View {
             return
         }
         error = nil
+        progress = nil
         do {
             try await capacity.refresh(api: api, owner: owner)
             let current = try await api.ownedCloudNode(node, owner: owner)
@@ -45,13 +47,15 @@ struct CloudFileDownloadView: View {
                 throw GlamoError.service("No download address is available for this file.")
             }
             try capacity.requireUnlocked(current)
-            let copy = try await CloudExportCopy.download(address, name: node.name, accelerated: commerce.hasVerifiedMembership)
+            let copy = try await CloudExportCopy.download(address, name: node.name, accelerated: commerce.hasVerifiedMembership) {
+                progress = $0
+            }
             try Task.checkCancellation()
             guard api.session?.userId == owner else { throw GlamoError.unauthorized }
             try capacity.requireUnlocked(current)
             file = copy
         } catch {
-            if !Task.isCancelled, api.session?.userId == owner { self.error = error.localizedDescription }
+            if !Task.isCancelled, api.session?.userId == owner { self.error = UserFacingErrorMapper.message(error) }
         }
     }
 }
@@ -81,7 +85,7 @@ private final class CloudExportCopy: Sendable {
 
     deinit { try? FileManager.default.removeItem(at: directory) }
 
-    private static func limitedDownload(_ url: URL, session: URLSession) async throws -> (URL, URLResponse) {
+    private static func limitedDownload(_ url: URL, session: URLSession, progress: @MainActor @Sendable (Double) -> Void) async throws -> (URL, URLResponse) {
         let (bytes, response) = try await session.bytes(from: url)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw GlamoError.service("Download failed") }
         let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -99,6 +103,9 @@ private final class CloudExportCopy: Sendable {
                 if buffer.count == rate / 10 {
                     total += buffer.count
                     try await Task.sleep(until: start.advanced(by: .seconds(Double(total) / Double(rate))), clock: .continuous)
+                    if response.expectedContentLength > 0 {
+                        await progress(min(1, Double(total) / Double(response.expectedContentLength)))
+                    }
                     try output.write(contentsOf: buffer)
                     buffer.removeAll(keepingCapacity: true)
                 }
@@ -116,7 +123,8 @@ private final class CloudExportCopy: Sendable {
         }
     }
 
-    static func download(_ address: URL, name: String, accelerated: Bool) async throws -> CloudExportCopy {
+    static func download(_ address: URL, name: String, accelerated: Bool,
+                         progress: @escaping @MainActor @Sendable (Double) -> Void = { _ in }) async throws -> CloudExportCopy {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpShouldSetCookies = false
@@ -125,7 +133,7 @@ private final class CloudExportCopy: Sendable {
         defer { session.invalidateAndCancel() }
         let (temp, response): (URL, URLResponse)
         if accelerated { (temp, response) = try await session.download(from: address) }
-        else { (temp, response) = try await limitedDownload(address, session: session) }
+        else { (temp, response) = try await limitedDownload(address, session: session, progress: progress) }
         defer { try? FileManager.default.removeItem(at: temp) }
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -163,9 +171,7 @@ struct CloudFilePreview: View {
                 if audio {
                     CloudAudioPlayer(url: url)
                 } else if let document {
-                    LocalizedText("Swipe up or down for another file").font(.glam(.footnote))
-                        .foregroundStyle(DriveStyle.secondary).padding(.vertical, 6)
-                    LocalDocumentPreview(file: document)
+                    LocalDocumentPreview(file: document).padding(.horizontal, 20)
                         .background {
                             GeometryReader { area in
                                 Color.clear.preference(key: DocumentPreviewArea.self,
@@ -196,7 +202,7 @@ struct CloudFilePreview: View {
                 }
                 document = copy
             } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
+                if !Task.isCancelled { self.error = UserFacingErrorMapper.message(error) }
             }
         }
     }
@@ -232,7 +238,9 @@ private struct CloudAudioPlayer: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 18) {
+                Glyph(symbol: .music, size: 80, tint: .purple)
+                    .frame(maxWidth: .infinity, minHeight: 156).accessibilityHidden(true)
                 if let error = playback.error {
                     ErrorNote(message: error)
                     ActionButton(title: "Retry") { playback.load(url, autoplay: true) }
@@ -241,6 +249,12 @@ private struct CloudAudioPlayer: View {
                                           canResume: phase == .active, scrubbing: $scrubbing,
                                           tint: DriveStyle.link, showsInlineTimes: true)
                     DrivePlaybackControls(playback: playback)
+                    Button {
+                        let speeds = PlaybackPreferences.rates
+                        playback.setSpeed(speeds.first(where: { $0 > playback.speed }) ?? speeds.first ?? 1)
+                    } label: {
+                        Text(verbatim: driveRateText(playback.speed, locale: .current))
+                    }.buttonStyle(CompactActionStyle()).accessibilityLabel("Playback speed")
                 }
             }.padding(20).driveGlassCard().padding(.horizontal, DriveStyle.pageInset)
                 .frame(maxWidth: 480).frame(maxWidth: .infinity)
@@ -330,7 +344,7 @@ private struct CloudVideoPreparation: View {
                     }
                 } else {
                     VStack(spacing: 8) {
-                        AccountLoadingIndicator(title: "Loading videos…")
+                        AccountLoadingIndicator(title: "Loading files…")
                         Text(verbatim: "\(staged.count) / \(videos.count)")
                             .font(.glam(.footnote)).monospacedDigit()
                     }
@@ -353,7 +367,7 @@ private struct CloudVideoPreparation: View {
                 try Task.checkCancellation()
                 guard api.session?.userId == owner else { dismiss(); return }
                 guard let movie = try await item.loadTransferable(type: ImportedMovie.self) else {
-                    failure = "Couldn’t load videos"
+                    failure = "Couldn’t load files"
                     return
                 }
                 let copy = StagedUploadVideo(movie)
@@ -369,7 +383,7 @@ private struct CloudVideoPreparation: View {
 }
 
 private struct CloudUploadForm: View {
-    let files: [URL]
+    @State var files: [URL]
     let owner: ServiceID
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
@@ -387,45 +401,101 @@ private struct CloudUploadForm: View {
     private var finished: Bool { current == files.count }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SheetHeading(title: finished ? "Uploaded to Ecloud" : "Upload to Ecloud", inset: false) {
-                operation?.cancel()
-                dismiss()
-            }
-            if !finished {
-                if operation == nil && !uncertain {
-                    ForEach(current..<files.count, id: \.self) { index in
-                        Text(verbatim: files[index].lastPathComponent)
-                            .font(.glam(.subheadline)).lineLimit(2).truncationMode(.middle)
+        Group {
+            if restricted {
+                VStack(spacing: 14) {
+                    LocalizedText("This file exceeds the free upload limit.").font(.glam(.headline))
+                    if let maximum = TransferLimits(plus: false, policy: commerce.release?.cloudStoragePolicy).maximum {
+                        LocalizedText("Free upload limit: %@", driveBytes(maximum))
                     }
-                } else {
-                    Text(verbatim: files[current].lastPathComponent).font(.glam(.headline))
-                        .lineLimit(3).truncationMode(.middle)
-                }
-            }
-            ProgressView(value: (Double(current) + progress) / Double(files.count))
-                .tint(DriveStyle.link)
-            Text(verbatim: "\(current) / \(files.count)").font(.glam(.footnote)).monospacedDigit()
-            if let error { ErrorNote(message: error) }
-            if finished || uncertain {
-                ActionButton(title: "OK") { dismiss() }
-            } else if operation != nil {
-                ActionButton(title: "Cancel", primary: false) { operation?.cancel(); dismiss() }
-            } else {
-                ActionButton(title: error == nil ? "Upload to Ecloud" : "Try again") {
-                    guard operation == nil else { return }
-                    operation = Task { await upload() }
-                }.disabled(capacity.isSaving)
-            }
+                    Button { plans = true } label: { LocalizedText("Get Plus") }.buttonStyle(DriveDialogButtonStyle(primary: true))
+                    Button { restricted = false } label: { LocalizedText("Back") }.buttonStyle(DriveDialogButtonStyle())
+                }.padding(20)
+            } else if insufficient {
+                CloudSpaceNotice(insufficient: true)
+            } else { uploadContent }
         }
-        .padding(20).foregroundStyle(DriveStyle.ink)
         .interactiveDismissDisabled(operation != nil)
-        .driveDialog(isPresented: $restricted) {
-            PlusInvitation(title: "Upload to Ecloud", message: "This file exceeds the free upload limit.")
-        }
-        .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true) }
+        .fullScreenCover(isPresented: $plans, onDismiss: { restricted = false }) { MembershipView() }
         .onChange(of: api.session?.userId) { _, currentOwner in
             if currentOwner != owner { operation?.cancel(); dismiss() }
+        }
+    }
+
+    @State private var plans = false
+    @State private var sizes: [URL: Int64] = [:]
+
+    private var uploadContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if finished {
+                Glyph(symbol: .check, size: 40, tint: .green).frame(maxWidth: .infinity)
+            }
+            LocalizedText(finished ? "Uploaded to Ecloud" : error != nil ? "Couldn’t upload to Ecloud" : "Upload to Ecloud")
+                .font(.glam(.title3, weight: .semibold))
+            let bytes = files.compactMap { sizes[$0] }
+            let total = bytes.count == files.count ? " · " + driveBytes(bytes.reduce(0, +)) : ""
+            Text(verbatim: "\(L10n.text("Cloud drive")) · \(files.count)\(total)")
+                .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            if !finished && operation == nil && !uncertain {
+                ForEach(current..<files.count, id: \.self) { index in
+                    HStack {
+                        FileThumbnailOrIconView(name: files[index].lastPathComponent).frame(width: 36, height: 36)
+                        VStack(alignment: .leading) {
+                            Text(verbatim: files[index].lastPathComponent).font(.glam(.subheadline))
+                                .lineLimit(2).truncationMode(.middle)
+                            if let size = sizes[files[index]] {
+                                Text(verbatim: driveBytes(size)).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        if files.count > current + 1 && checkpoint == nil {
+                            IconButton(symbol: .close, label: "Remove", tint: DriveStyle.secondary, glyphSize: 14) {
+                                guard files.indices.contains(index) else { return }
+                                files.remove(at: index)
+                                error = nil
+                            }
+                        }
+                    }
+                }
+            } else if !finished {
+                Text(verbatim: files[current].lastPathComponent).lineLimit(2).truncationMode(.middle)
+                let value = (Double(current) + progress) / Double(max(1, files.count))
+                ProgressView(value: value).tint(DriveStyle.link)
+                HStack {
+                    Text(verbatim: "\(current + 1) / \(files.count)")
+                    Spacer()
+                    Text(value, format: .percent.precision(.fractionLength(0)))
+                }.font(.glam(.footnote)).monospacedDigit()
+            }
+            if let error { ErrorNote(message: error) }
+            if finished || uncertain {
+                ActionButton(title: "Done") { dismiss() }
+            } else {
+                DriveDialogActions {
+                    Button {
+                        operation?.cancel()
+                        dismiss()
+                    } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                    if operation == nil {
+                        Button {
+                            guard operation == nil else { return }
+                            operation = Task { await upload() }
+                        } label: { LocalizedText(error == nil ? "Upload" : "Retry") }
+                            .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(capacity.isSaving)
+                    }
+                }
+            }
+        }.padding(20).foregroundStyle(DriveStyle.ink)
+        .task(id: files) {
+            let urls = files
+            sizes = await Task.detached(priority: .utility) {
+                var values: [URL: Int64] = [:]
+                for url in urls {
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    if let count = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize { values[url] = Int64(count) }
+                }
+                return values
+            }.value
         }
     }
 
@@ -488,7 +558,7 @@ private struct CloudUploadForm: View {
             uncertain = true
             error = "Ecloud couldn’t confirm this upload."
             try? api.confirmCloudDriveChange(owner: owner)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = UserFacingErrorMapper.message(error) }
     }
 }
 
@@ -503,31 +573,45 @@ struct CloudSharePanel: View {
     @State private var error: String?
     @State private var busy = false
     @State private var restricted = false
+    @State private var plans = false
+    @State private var toast: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SheetHeading(title: "Create share link", inset: false) { dismiss() }
+            SheetHeading(title: link == nil ? "Create share link" : "Link ready", inset: false) { dismiss() }
             Text(verbatim: node.name).font(.glam(.headline)).lineLimit(3).truncationMode(.middle)
             LocalizedText("Anyone with this link can access the shared files.")
                 .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
             if let error { ErrorNote(message: error) }
-            if let link {
+            if restricted {
+                LocalizedText("You’ve reached the free plan’s active link limit.")
+                if let count = TransferLimits(plus: false, policy: commerce.release?.cloudStoragePolicy).activeLinks {
+                    LocalizedText("Active links: %@", String(count)).foregroundStyle(DriveStyle.secondary)
+                }
+                ActionButton(title: "Get Plus") { plans = true }
+                ActionButton(title: "Cancel", primary: false) { dismiss() }
+            } else if let link {
                 Text(verbatim: link.absoluteString).font(.glam(.footnote)).textSelection(.enabled)
+                Button {
+                    UIPasteboard.general.string = link.absoluteString
+                    toast = "Copied"
+                } label: {
+                    HStack { Glyph(symbol: .copy, size: 20, tint: .white); LocalizedText("Copy link") }
+                }.buttonStyle(DrivePrimaryButtonStyle())
                 ShareLink(item: link) {
                     HStack {
                         Glyph(symbol: .driveShare, size: 18, tint: .white)
                         LocalizedText("Share link")
                     }
-                }.buttonStyle(DrivePrimaryButtonStyle())
+                }.buttonStyle(DriveDialogButtonStyle())
             } else {
                 ActionButton(title: "Create share link", busy: busy) { Task { await create() } }
             }
         }
         .disabled(busy).interactiveDismissDisabled(busy)
         .padding(20).foregroundStyle(DriveStyle.ink)
-        .driveDialog(isPresented: $restricted) {
-            PlusInvitation(title: "Create share link", message: "You’ve reached the free plan’s active link limit.")
-        }
+        .modifier(ToastOverlay(message: $toast))
+        .fullScreenCover(isPresented: $plans, onDismiss: { restricted = false }) { MembershipView() }
         .onChange(of: capacity.isLocked(node)) { _, locked in if locked == true { dismiss() } }
         .onChange(of: api.session?.userId) { _, user in if user != owner { dismiss() } }
     }
@@ -547,6 +631,6 @@ struct CloudSharePanel: View {
             try capacity.requireShareable(node, owner: owner)
             link = created
         } catch TransferRestriction.sharing { restricted = true }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = UserFacingErrorMapper.message(error) }
     }
 }

@@ -142,7 +142,7 @@ final class OfflineVideoCache: ObservableObject {
                     $0.state = .failed; $0.failure = "The offline copy is missing. Download it again."
                     $0.cacheFilename = nil; $0.assetPath = nil
                 }
-            } else if tasks[record.id] == nil, record.state != .paused, record.state != .failed {
+            } else if tasks[record.id] == nil, record.state != .paused, record.state != .failed, record.state != .bookmarked {
                 if let url = library.offlineURL(for: record) {
                     let asset = AVURLAsset(url: url)
                     let playable = (try? await asset.load(.isPlayable)) == true

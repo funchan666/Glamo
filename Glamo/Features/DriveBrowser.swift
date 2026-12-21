@@ -2170,7 +2170,6 @@ struct DriveItemSheet: View {
     let item: DriveItem
     let pausePlayback: () -> Void
     private let closeVideoOptions: (() -> Void)?
-    private var returnsToVideoOptions = false
     @State private var mode: Mode = .actions
     @State private var exporting = false
     @State private var paywall = false
@@ -2468,7 +2467,7 @@ struct DriveItemSheet: View {
 
     private var moveSummary: some View {
         VStack(alignment: .leading, spacing: 10) {
-            itemSummary
+            Text(verbatim: currentName).font(.glam(.headline)).lineLimit(2).truncationMode(.middle)
             Divider().overlay(GlamoStyle.line)
             VStack(alignment: .leading, spacing: 3) {
                 LocalizedText("Current location")

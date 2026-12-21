@@ -130,16 +130,18 @@ struct CloudPhotoPreview: View {
                             }
                         case .failure:
                             VStack(spacing: 12) {
-                                LocalizedText("Couldn’t load image")
+                                Glyph(symbol: .photo, size: 52, tint: DriveStyle.link)
+                                LocalizedText("Couldn’t load image").font(.glam(.headline))
+                                LocalizedText("Check your connection and try again.").foregroundStyle(DriveStyle.secondary)
                                 ActionButton(title: "Try again") { attempt += 1 }
-                            }.frame(maxWidth: 420).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }.multilineTextAlignment(.center).padding(.horizontal, 32).frame(maxWidth: 420).frame(maxWidth: .infinity, maxHeight: .infinity)
                         @unknown default: EmptyView()
                         }
                     }.id(attempt)
                 }
             }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }
-        .driveScreenBackground()
+        .glamoScreenBackground(.black).foregroundStyle(.white).preferredColorScheme(.dark)
         .onChange(of: api.session?.userId.value) { _, value in if value != owner { dismiss() } }
     }
 }
@@ -150,7 +152,7 @@ struct CloudMediaHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            IconButton(symbol: .back, label: "Back", glass: true) { dismiss() }
+            IconButton(symbol: .back, label: "Back", tint: .primary, glass: true) { dismiss() }
             Text(verbatim: title).driveFont(17, relativeTo: .headline, weight: .semibold)
                 .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
         }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 6)
@@ -162,6 +164,8 @@ struct CloudMediaStatus: View {
     let loading: String
     let error: String?
     let retry: (() -> Void)?
+    var progress: Double? = nil
+    var cancel: (() -> Void)? = nil
 
     var body: some View {
         GeometryReader { container in
@@ -170,10 +174,18 @@ struct CloudMediaStatus: View {
                 ScrollView {
                     VStack(spacing: 12) {
                         if let error {
-                            ErrorNote(message: error)
+                            Image("DriveConnectionArtwork").resizable().scaledToFit().frame(height: 120).accessibilityHidden(true)
+                            LocalizedText(cancel == nil ? "Couldn’t load files" : "Download failed").font(.glam(.headline))
+                            LocalizedText(UserFacingErrorMapper.clean(error)).foregroundStyle(DriveStyle.secondary)
                             if let retry { ActionButton(title: "Try again", action: retry) }
+                        } else if let progress {
+                            LocalizedText(loading)
+                            ProgressView(value: progress)
+                            Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
                         } else { AccountLoadingIndicator(title: loading) }
-                    }.padding(20).frame(maxWidth: 460).frame(maxWidth: .infinity)
+                        if let cancel { ActionButton(title: "Cancel", primary: false, action: cancel) }
+                    }.multilineTextAlignment(.center).padding(20).frame(maxWidth: 420, minHeight: max(180, container.size.height - 110))
+                    .frame(maxWidth: .infinity)
                 }
             }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }.driveScreenBackground()
@@ -193,6 +205,7 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
     @State private var interacting = false
     @State private var documentArea = CGRect.zero
     @GestureState private var drag: CGFloat = 0
+    @State private var showHint = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var index: Int { items.firstIndex { $0.id == (current ?? selected) } ?? 0 }
@@ -203,6 +216,17 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
                 let item = items[index]
                 page(item)
                     .id(item.id)
+                    .overlay(alignment: .bottom) {
+                        if showHint && items.count > 1 && documentArea.isEmpty && !interacting {
+                            LocalizedText("Swipe up or down for another file").font(.glam(.footnote))
+                                .foregroundStyle(.white).padding(12).background(.black.opacity(0.72), in: Capsule())
+                                .padding(24).allowsHitTesting(false)
+                        }
+                    }
+                    .task {
+                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                        showHint = false
+                    }
                     .onPreferenceChange(PreviewInteraction.self) { interacting = $0 }
                     .onPreferenceChange(DocumentPreviewArea.self) { documentArea = $0 }
                     .offset(y: reduceMotion || interacting ? 0 : drag)
@@ -233,6 +257,7 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
     private func move(_ offset: Int) {
         let target = index + offset
         guard !interacting, items.indices.contains(target) else { return }
+        showHint = false
         current = items[target].id
     }
 }
