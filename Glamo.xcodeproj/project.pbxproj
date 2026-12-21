@@ -30,6 +30,7 @@
 		A09B10000000000000000001 /* Glamo/Resources/LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = A09B10000000000000000002 /* Glamo/Resources/LaunchScreen.storyboard */; };
 		A44A83298DFF881F87AA0F94 /* Glamo/Core/VideoEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A756C8C59952EE6C3FB7A7E /* Glamo/Core/VideoEditor.swift */; };
 		ACCE55100000000000000001 /* Glamo/Features/AccountAccessViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACCE55100000000000000002 /* Glamo/Features/AccountAccessViews.swift */; };
+		4E2B4AAF20784E6BB9400081 /* Glamo/Features/EmailAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2B4AAF20784E6BB9400082 /* Glamo/Features/EmailAccount.swift */; };
 		C4B12C6070147384E1CF7737 /* Glamo/Features/SavedLibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C547C971F4D1137C2614471 /* Glamo/Features/SavedLibraryViews.swift */; };
 		C68F5643B660D6177C54038C /* Glamo/Core/LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1983D2A3DA5E7E885A18C42A /* Glamo/Core/LibraryStore.swift */; };
 		C71000000000000000000001 /* Glamo/App/GlamTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71000000000000000000002 /* Glamo/App/GlamTypography.swift */; };
@@ -79,6 +80,7 @@
 		A09B10000000000000000002 /* Glamo/Resources/LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = Glamo/Resources/LaunchScreen.storyboard; sourceTree = SOURCE_ROOT; };
 		A8792157CB4F27FB949C035F /* Glamo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Glamo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ACCE55100000000000000002 /* Glamo/Features/AccountAccessViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/AccountAccessViews.swift; sourceTree = SOURCE_ROOT; };
+		4E2B4AAF20784E6BB9400082 /* Glamo/Features/EmailAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Features/EmailAccount.swift; sourceTree = SOURCE_ROOT; };
 		B01A9BEACE5275588553E5AD /* Glamo/Resources/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Glamo/Resources/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
 		B2E822DCE2A437F4FCB346A9 /* Glamo/Core/QuotaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/Core/QuotaStore.swift; sourceTree = SOURCE_ROOT; };
 		C71000000000000000000002 /* Glamo/App/GlamTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glamo/App/GlamTypography.swift; sourceTree = SOURCE_ROOT; };
@@ -150,6 +152,7 @@
 				D71000000000000000000004 /* Glamo/Features/DrivePlayer.swift */,
 				EC62DF084BD6179B0CD0BFAA /* Glamo/Features/MembershipView.swift */,
 				ACCE55100000000000000002 /* Glamo/Features/AccountAccessViews.swift */,
+				4E2B4AAF20784E6BB9400082 /* Glamo/Features/EmailAccount.swift */,
 				DA9E5989BDC13ED7092818B0 /* Glamo/Core/DriveCollections.swift */,
 				4C547C971F4D1137C2614471 /* Glamo/Features/SavedLibraryViews.swift */,
 				E9FAF94BF00712214ACC6040 /* Glamo/Core/OfflineVideoCache.swift */,
@@ -276,6 +279,7 @@
 				D71000000000000000000003 /* Glamo/Features/DrivePlayer.swift in Sources */,
 				8CBAB9F374786F17F0527D7A /* Glamo/Features/MembershipView.swift in Sources */,
 				ACCE55100000000000000001 /* Glamo/Features/AccountAccessViews.swift in Sources */,
+				4E2B4AAF20784E6BB9400081 /* Glamo/Features/EmailAccount.swift in Sources */,
 				16FB4E207EA5E0304203D3EF /* Glamo/Core/DriveCollections.swift in Sources */,
 				C4B12C6070147384E1CF7737 /* Glamo/Features/SavedLibraryViews.swift in Sources */,
 				DBFC1BC81DFCBBAB5115204A /* Glamo/Core/OfflineVideoCache.swift in Sources */,
