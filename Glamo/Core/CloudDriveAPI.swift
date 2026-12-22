@@ -1,6 +1,16 @@
 import Foundation
 import UniformTypeIdentifiers
 
+extension String {
+    var cloudFileBytes: Int64? {
+        let raw = trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = raw.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let first = parts.first, let bytes = Int64(first), bytes >= 0,
+              parts.count == 1 || (!parts[1].isEmpty && parts[1].allSatisfy({ $0 == "0" })) else { return nil }
+        return bytes
+    }
+}
+
 struct CloudDriveNode: Decodable, Hashable, Identifiable {
     let id: Int64
     let parentId: Int64
@@ -27,7 +37,10 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     private let timestamp: ServiceID?
     private(set) var flowDetail: DriveCollection? = nil
 
-    var flowNetDiskId: String? { sourceID?.value }
+    var flowNetDiskId: String? {
+        guard let id = sourceID?.value.nilIfBlank, id != "0" else { return nil }
+        return id
+    }
     var createTime: String? { timestamp?.value }
     var name: String {
         if let customName = customName?.nilIfBlank { return customName }
@@ -101,8 +114,14 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         }
         isFolder = folder
         externalLinks = try fields.decodeIfPresent(String.self, forKey: .externalLinks)
-        childrenSyncStatus = try integer(.childrenSyncStatus).flatMap { Int(exactly: $0) }
-        fileSize = try? integer(.fileSize)
+        childrenSyncStatus = try? integer(.childrenSyncStatus).flatMap { Int(exactly: $0) }
+        let direct = (try? fields.decode(ServiceID.self, forKey: .fileSize))?.value.cloudFileBytes
+        if let direct, direct > 0 {
+            fileSize = direct
+        } else {
+            let detail = try? fields.nestedContainer(keyedBy: CodingKeys.self, forKey: .netDiskInfo)
+            fileSize = (try? detail?.decode(ServiceID.self, forKey: .fileSize))?.value.cloudFileBytes ?? direct
+        }
         sourceName = try fields.decodeIfPresent(String.self, forKey: .sourceName)
         sourceID = try fields.decodeIfPresent(ServiceID.self, forKey: .sourceID)
         timestamp = try fields.decodeIfPresent(ServiceID.self, forKey: .timestamp)
@@ -122,7 +141,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentId, customName, isFolder, externalLinks, childrenSyncStatus, fileSize
+        case id, parentId, customName, isFolder, externalLinks, childrenSyncStatus, fileSize, netDiskInfo
         case sourceName = "name"
         case sourceID = "flowNetDiskId"
         case timestamp = "createTime"
@@ -210,9 +229,12 @@ final class ConfirmedCloudSizes {
         defaults.set(try? JSONEncoder().encode(entries), forKey: key(owner))
     }
 
-    func awaitingGlobalListing(owner: ServiceID, listed: Set<Int64>) -> [Int64: Int64] {
+    func pendingWrites(owner: ServiceID) -> [Int64: Int64] {
+        pendingParents[owner] ?? [:]
+    }
+
+    func confirmListing(owner: ServiceID, listed: Set<Int64>) {
         pendingParents[owner] = pendingParents[owner]?.filter { !listed.contains($0.key) }
-        return pendingParents[owner] ?? [:]
     }
 
     func clear(owner: ServiceID) {

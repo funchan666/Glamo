@@ -213,7 +213,7 @@ struct LandingResource: Decodable {
         let original = WebAddress.media(disk["originUrl"]?.text)
         let stream = WebAddress.media(disk["m3u8Url"]?.text)
         let preview = WebAddress.media(disk["previewUrl"]?.text)
-        let bytes = disk["fileSize"].flatMap { Int64($0.text) }.flatMap { $0 >= 0 ? $0 : nil }
+        let bytes = disk["fileSize"]?.text.cloudFileBytes ?? fields["fileSize"]?.text.cloudFileBytes
         let movie = ["1", "2", "4"].contains(disk["videoType"]?.text ?? "") || disk["videoId"] != nil
         let kind = Self.mediaKind(mime: disk["mimeType"]?.text ?? fields["mimeType"]?.text, name: name,
                                   file: file ?? original, stream: stream, preview: preview) ?? (movie ? .video : nil)
