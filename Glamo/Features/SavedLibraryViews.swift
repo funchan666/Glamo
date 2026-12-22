@@ -1488,6 +1488,7 @@ struct DriveCollectionBrowser: View {
 struct IncomingSharedResourceView: View {
     let link: String
     let back: () -> Void
+    @EnvironmentObject private var safety: ShareSafety
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var library: LibraryStore
     @State private var resource: DriveCollection?
@@ -1496,7 +1497,13 @@ struct IncomingSharedResourceView: View {
     @State private var retry = UUID()
     var body: some View {
         Group {
-            if let resource, resource.isFolder, let resourceOwner, api.session?.userId.value == resourceOwner {
+            if safety.isBlocked(link) || resource.map({ !safety.allows($0) }) == true {
+                VStack {
+                    AppNavigationHeader(title: "Shared files", back: back)
+                    LocalizedText("This share is hidden.").padding()
+                    Spacer()
+                }.driveScreenBackground()
+            } else if let resource, resource.isFolder, let resourceOwner, api.session?.userId.value == resourceOwner {
                 DriveCollectionContents(collection: resource, trail: [resource.title], openFolder: nil, back: back)
                     .environment(\.sharedPreviewOwner, resourceOwner)
                     .id(resourceOwner)
@@ -1505,7 +1512,7 @@ struct IncomingSharedResourceView: View {
             }
         }
         .task(id: "\(api.session?.userId.value ?? ""):\(retry.uuidString)") {
-            guard let owner = api.session?.userId.value, owner != resourceOwner || resource == nil else { return }
+            guard !safety.isBlocked(link), let owner = api.session?.userId.value, owner != resourceOwner || resource == nil else { return }
             error = nil
             do {
                 var item = try await api.sharedResource(link: link, owner: ServiceID(owner))
@@ -1514,7 +1521,7 @@ struct IncomingSharedResourceView: View {
                 if item.isFolder { item.openingLink = link }
                 resource = item
                 resourceOwner = owner
-                library.record(link: link, title: item.title)
+                if safety.allows(item) { library.record(link: link, title: item.title) }
             } catch is CancellationError { }
             catch {
                 if !Task.isCancelled, owner == api.session?.userId.value {
@@ -1563,6 +1570,8 @@ struct IncomingSharedResourceView: View {
 }
 
 private struct DriveCollectionContents: View {
+    @EnvironmentObject private var safety: ShareSafety
+    @State private var reporting = false
     let collection: DriveCollection
     let trail: [String]
     let openFolder: ((DriveCollection) -> Void)?
@@ -1580,9 +1589,10 @@ private struct DriveCollectionContents: View {
                             .multilineTextAlignment(.center).lineLimit(2).truncationMode(.middle)
                             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity)
-                        Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                        IconButton(symbol: .driveMore, label: "Report or block", glass: true) { reporting = true }
+                            .disabled(!safety.allows(collection))
                     }
-                    if !trail.isEmpty {
+                    if !trail.isEmpty && safety.allows(collection) {
                         Text(verbatim: trail.joined(separator: " / "))
                             .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
                             .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
@@ -1592,7 +1602,9 @@ private struct DriveCollectionContents: View {
                 .padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
                 Group {
-                    if !store.items.isEmpty {
+                    if !safety.allows(collection) {
+                        LocalizedText("This share is hidden.").padding().frame(maxHeight: .infinity, alignment: .top)
+                    } else if !store.items.isEmpty {
                         DriveCollectionRows(collections: store.items, openFolder: openFolder,
                                             parent: collection, nextPage: store.page, hasMore: store.hasMore,
                                             pageFooter: AnyView(paging))
@@ -1619,10 +1631,13 @@ private struct DriveCollectionContents: View {
                             }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 28)
                         }
                     }
-                }.refreshable { await store.load(collection, api: api, refresh: true) }
+                }.refreshable { if safety.allows(collection) { await store.load(collection, api: api, refresh: true) } }
             }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }.driveScreenBackground()
-            .task { await store.load(collection, api: api) }
+            .task { if safety.allows(collection) { await store.load(collection, api: api) } }
+            .driveDialog(isPresented: $reporting, maxWidth: 440) {
+                ShareSafetyDialog(item: collection, source: collection.shareChannel)
+            }
     }
     @ViewBuilder private var paging: some View {
         if store.loading { AccountLoadingIndicator(title: "Loading files…") }

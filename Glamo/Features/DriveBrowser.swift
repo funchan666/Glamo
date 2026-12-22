@@ -1204,6 +1204,7 @@ private struct DriveImportActions: View {
 }
 
 private struct HomeHistory: View {
+    @EnvironmentObject private var safety: ShareSafety
     let play: (PracticeRecording, [PracticeRecording]) -> Void
     let search: () -> Void
     let browse: () -> Void
@@ -1225,7 +1226,8 @@ private struct HomeHistory: View {
             return space.historyNode(id, owner: owner)
         }
         let shared = records.filter {
-            $0.owner != nil && $0.owner == owner?.value && $0.owned != true && commerce.hasVerifiedMembership
+            $0.owner != nil && $0.owner == owner?.value && $0.owned != true
+                && commerce.hasVerifiedMembership && safety.allowsClip($0.clip)
         }.map(\.clip)
         VStack(alignment: .leading, spacing: 12) {
             heading("Saved History")

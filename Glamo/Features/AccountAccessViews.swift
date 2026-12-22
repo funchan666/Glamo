@@ -690,6 +690,8 @@ private enum ProfileCache {
 
 private struct AccountHelpView: View {
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var safety: ShareSafety
+    @State private var confirmReset = false
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var expanded: String? = "Add files"
@@ -737,6 +739,20 @@ private struct AccountHelpView: View {
                 }.accessibilityIdentifier("account.officialWebsite")
             }
             if let websiteError { ErrorNote(message: websiteError) }
+            LocalizedText("Report or block").font(.glam(.headline))
+            LocalizedText("Use the menu on a shared file to report it or hide it on this device.")
+                .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+            Text(verbatim: ShareSafety.contact).textSelection(.enabled).font(.glam(.subheadline))
+            if !safety.blocked.isEmpty {
+                ActionButton(title: "Unblock all shares", primary: false) { confirmReset = true }
+                    .fullScreenCover(isPresented: $confirmReset) {
+                        AccountDecisionDialog(title: "Unblock all shares", message: "Hidden shares and sources will be visible again.",
+                                              confirmTitle: "Unblock all shares", cancel: { confirmReset = false }) {
+                            confirmReset = false
+                            safety.reset()
+                        }
+                    }
+            }
         }
         .foregroundStyle(DriveStyle.ink)
 
