@@ -134,9 +134,6 @@ struct MembershipView: View {
             benefit("Ad-free", symbol: .adFree)
             benefit("Faster transfers with Plus", symbol: .driveActivity)
             benefit("Preview supported shared files before saving", symbol: .eye)
-            benefit("MP4 and M4A export", symbol: .exportFile)
-            benefit("Larger uploads", symbol: .upload)
-            benefit("No daily save limit", symbol: .bookmark)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .driveGlassCard()
