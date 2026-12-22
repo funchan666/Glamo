@@ -161,7 +161,7 @@ final class ConfirmedUploadSizes {
     private let defaults: UserDefaults
     private var loadedOwner: ServiceID?
     private var entries: [Entry] = []
-    private var pendingIDs: [ServiceID: Set<Int64>] = [:]
+    private var pendingParents: [ServiceID: [Int64: Int64]] = [:]
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -180,22 +180,22 @@ final class ConfirmedUploadSizes {
         return entry.bytes
     }
 
-    func record(owner: ServiceID, id: Int64, flowID: String?, bytes: Int64) {
+    func record(owner: ServiceID, id: Int64, parentID: Int64, flowID: String?, bytes: Int64) {
         load(owner)
         entries.removeAll { $0.nodeID == id }
         entries.append(Entry(nodeID: id, flowID: flowID, bytes: bytes))
         if entries.count > 512 { entries.removeFirst(entries.count - 512) }
         defaults.set(try? JSONEncoder().encode(entries), forKey: key(owner))
-        pendingIDs[owner, default: []].insert(id)
+        pendingParents[owner, default: [:]][id] = parentID
     }
 
-    func awaitingGlobalListing(owner: ServiceID, listed: Set<Int64>) -> Set<Int64> {
-        pendingIDs[owner]?.subtract(listed)
-        return pendingIDs[owner] ?? []
+    func awaitingGlobalListing(owner: ServiceID, listed: Set<Int64>) -> [Int64: Int64] {
+        pendingParents[owner] = pendingParents[owner]?.filter { !listed.contains($0.key) }
+        return pendingParents[owner] ?? [:]
     }
 
     func remove(owner: ServiceID, id: Int64) {
-        pendingIDs[owner]?.remove(id)
+        pendingParents[owner]?.removeValue(forKey: id)
         load(owner)
         guard let index = entries.firstIndex(where: { $0.nodeID == id }) else { return }
         entries.remove(at: index)
