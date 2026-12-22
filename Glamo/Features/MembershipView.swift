@@ -25,7 +25,9 @@ struct MembershipView: View {
     @State private var managingSubscriptions = false
     @State private var purchaseTask: Task<Void, Never>?
 
-    private var plans: [CommerceConfiguration.Product] { commerce.policy?.products ?? [] }
+    private var plans: [CommerceConfiguration.Product] {
+        (commerce.policy?.products ?? []).sorted { $0.period == .year && $1.period != .year }
+    }
     private var selectedPlan: CommerceConfiguration.Product? {
         let available = plans.filter { appleProduct(for: $0) != nil }
         return available.first(where: { $0.id == selectedID }) ?? available.first(where: { $0.period == .year }) ?? available.first
@@ -35,7 +37,7 @@ struct MembershipView: View {
     }
     private var purchasing: Bool { commerce.preparingPurchase || commerce.busy || purchaseTask != nil }
     private var interactionLocked: Bool { purchasing || ads.busy || ads.isPresenting }
-    private var canSubscribe: Bool { api.session != nil && selectedPlan != nil && !pricesPending && !interactionLocked }
+    private var canSubscribe: Bool { !commerce.hasPaidAccess && api.session != nil && selectedPlan != nil && !pricesPending && !interactionLocked }
 
     var body: some View {
         GeometryReader { container in
@@ -65,7 +67,7 @@ struct MembershipView: View {
                                 offerContent(compact: compact)
                             }
                             VStack(alignment: .leading, spacing: 8) {
-                                if !commerce.premium, !pricesPending, selectedPlan != nil { renewalDisclosure }
+                                if !commerce.hasPaidAccess, !pricesPending, selectedPlan != nil { renewalDisclosure }
                                 purchaseFeedback
                                     .id("membership.purchaseFeedback")
                                 supportLinks
@@ -103,7 +105,7 @@ struct MembershipView: View {
             loadingPrices = true
             if api.session != nil {
                 await commerce.refresh()
-                if !commerce.premium { await commerce.loadSubscriptionPrices() }
+                if !commerce.hasPaidAccess { await commerce.loadSubscriptionPrices() }
             }
             if !Task.isCancelled { loadingPrices = false }
         }
@@ -163,7 +165,8 @@ struct MembershipView: View {
         VStack(alignment: .leading, spacing: 8) {
             if commerce.premium {
                 activeMembership
-            } else {
+            }
+            if !commerce.hasPaidAccess {
                 if api.session == nil { ConnectionPanel() }
                 if !pricesPending { planPicker(compact: compact) }
                 if pricesPending {
@@ -232,13 +235,18 @@ struct MembershipView: View {
             LocalizedText(commerce.hasPaidAccess ? "Plus is active" : "Email reward · Ecloud Plus")
                 .font(.glam(.title3, weight: .semibold))
                 .foregroundStyle(GlamoStyle.accent).accessibilityAddTraits(.isHeader)
-            if let expiration = commerce.expiration {
+            if let details = commerce.subscriptionDetails {
+                LocalizedText(details.annual ? "Annual plan" : "Monthly plan").font(.glam(.headline))
+                let date = details.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))
+                LocalizedText(details.renewal == true ? "Renews %@" : details.renewal == false ? "Expires %@" : "Access through %@", date)
+                    .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
+            } else if let expiration = commerce.expiration {
                 let date = expiration.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))
                 LocalizedText("Access through %@", date)
                     .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
             }
             if commerce.hasReservedBonus {
-                LocalizedText("Your email reward will apply after your paid access ends.")
+                LocalizedText("Your free day starts after your paid access ends.")
                     .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -339,7 +347,7 @@ struct MembershipView: View {
                 Button { managingSubscriptions = true } label: {
                     LocalizedText("Manage subscription")
                 }.buttonStyle(DrivePrimaryButtonStyle()).disabled(interactionLocked)
-            } else if !commerce.premium {
+            } else {
                 purchaseAction
             }
         }
@@ -416,6 +424,33 @@ struct AccountView: View {
                 .frame(maxWidth: 680, alignment: .leading)
                 .frame(maxWidth: .infinity)
 
+            if api.needsNewVisitor {
+                ScrollView {
+                    NewVisitorButton()
+                        .frame(maxWidth: 420)
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 24)
+                        .containerRelativeFrame(.vertical) { height, _ in max(0, height - bottomOverlayInset) }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            } else {
+                profileContent
+            }
+        }
+        .driveScreenBackground()
+        .onChange(of: api.needsNewVisitor) { _, deleted in
+            if deleted {
+                copiedAccountID = false
+                cacheMessage = nil
+                paywall = false
+                cloudSpacePresented = false
+                storagePresented = false
+            }
+        }
+    }
+
+    private var profileContent: some View {
+        VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     identity
@@ -697,7 +732,7 @@ struct CloudSpaceNotice: View {
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 if awardedGB == nil {
-                    IconButton(symbol: .close, label: "Close") {
+                    ModalCloseButton {
                         pendingTask?.cancel()
                         dismiss()
                     }
@@ -889,12 +924,12 @@ struct WatchLimitPrompt: View {
 
     private func choice(_ title: String, detail: String, primary: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(spacing: 4) {
                 LocalizedText(title).font(.glam(.subheadline, weight: .semibold))
-                LocalizedText(detail).font(.glam(.footnote))
+                if !primary { LocalizedText(detail).font(.glam(.footnote)) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
         }
         .buttonStyle(GlamoActionStyle(primary: primary))
@@ -947,7 +982,7 @@ enum DailyOffer {
 extension View {
     func interstitialGuide(isPresented: Binding<Bool>, ads: RewardedAds) -> some View {
         driveDialog(isPresented: isPresented, onDismiss: { ads.finishGuide() }) {
-            PlusInvitation(title: "Ecloud Plus", message: "Get up to 10 TB and faster transfers with Ecloud Plus.")
+            PlusInvitation(title: "Enjoy Ecloud ad-free", message: "Remove ads and get up to 10 TB of cloud storage with Plus.", beforeAd: true)
         }
     }
 }
@@ -955,6 +990,7 @@ extension View {
 struct PlusInvitation: View {
     let title: String
     let message: String
+    var beforeAd = false
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var commerce: CommerceStore
     @State private var plans = false
@@ -964,10 +1000,11 @@ struct PlusInvitation: View {
             LocalizedText(title).font(.glam(.title2, weight: .semibold)).accessibilityAddTraits(.isHeader)
             LocalizedText(message).font(.glam(.body)).foregroundStyle(DriveStyle.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            LocalizedText("Ecloud Plus includes up to 10 TB, ad-free playback, previews and MP4 or M4A export.")
-                .font(.glam(.subheadline)).fixedSize(horizontal: false, vertical: true)
+            if !beforeAd {
+                LocalizedText("Larger uploads").font(.glam(.subheadline))
+            }
             Button { plans = true } label: { LocalizedText("Get Plus") }.buttonStyle(DriveDialogButtonStyle(primary: true))
-            Button { dismiss() } label: { LocalizedText("Maybe Later") }.buttonStyle(DriveDialogButtonStyle())
+            Button { dismiss() } label: { LocalizedText(beforeAd ? "Continue with ad" : "Maybe Later") }.buttonStyle(DriveDialogButtonStyle())
         }
         .padding(20).foregroundStyle(DriveStyle.ink)
         .fullScreenCover(isPresented: $plans, onDismiss: { dismiss() }) {

@@ -253,6 +253,7 @@ struct GlamoStartupView: View {
                 Image("GlamoLaunchMark")
                     .resizable().scaledToFit()
                     .frame(width: iconSize, height: iconSize)
+                    .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.215, style: .continuous))
                     .accessibilityHidden(true)
                 Text(verbatim: "Ecloud").font(.glam(.title, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.7)

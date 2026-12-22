@@ -32,6 +32,8 @@ final class CommerceStore: NSObject, ObservableObject {
     private struct RestoredAccess {
         let owner: String
         let originalID: String
+        let productID: String
+        let autoRenews: Bool?
         let expires: Date
     }
     private var restoreOwner: String?
@@ -101,6 +103,13 @@ final class CommerceStore: NSObject, ObservableObject {
         if let paid = accountExpiration, paid > Date() { return paid }
         return accountBonus?.isActive == true ? accountBonus?.expires : nil
     }
+    var subscriptionDetails: (annual: Bool, renewal: Bool?, date: Date)? {
+        guard let access = restoredAccess, restoredExpiration != nil,
+              let product = policy?.products.first(where: { $0.id == access.productID }),
+              product.period == .month || product.period == .year else { return nil }
+        return (product.period == .year, access.autoRenews, access.expires)
+    }
+
     var hasPaidAccess: Bool { accountExpiration.map { $0 > Date() } ?? false }
     var premium: Bool { expiration.map { $0 > Date() } ?? false }
 
@@ -242,8 +251,15 @@ final class CommerceStore: NSObject, ObservableObject {
                   transaction.revocationDate == nil, !transaction.isUpgraded,
                   originalIDs?.contains(String(transaction.originalID)) ?? true,
                   var expires = transaction.expirationDate else { continue }
+            var renews: Bool?
+            let subscription = await transaction.subscriptionStatus
+            if let status = subscription, status.state == .subscribed,
+               case .verified(let current) = status.transaction, current.id == transaction.id,
+               case .verified(let renewal) = status.renewalInfo, renewal.originalTransactionID == transaction.originalID {
+                renews = renewal.willAutoRenew
+            }
             if expires <= Date() {
-                guard let status = await transaction.subscriptionStatus,
+                guard let status = subscription,
                       case .verified(let current) = status.transaction, current.id == transaction.id,
                       case .verified(let renewal) = status.renewalInfo,
                       renewal.originalTransactionID == transaction.originalID else {
@@ -255,7 +271,8 @@ final class CommerceStore: NSObject, ObservableObject {
                 expires = graceEnd
             }
             guard expires > (best?.expires ?? .distantPast) else { continue }
-            best = RestoredAccess(owner: owner, originalID: String(transaction.originalID), expires: expires)
+            best = RestoredAccess(owner: owner, originalID: String(transaction.originalID),
+                                  productID: transaction.productID, autoRenews: renews, expires: expires)
         }
         guard !Task.isCancelled, accessCheck == check, owner == api.session?.userId.value else { return false }
         if best != nil || !unverified { restoredAccess = best }
@@ -384,7 +401,7 @@ final class CommerceStore: NSObject, ObservableObject {
         guard !busy, !preparingPurchase, !loadingProducts, let plans = policy?.products else { return }
         products.removeAll()
         for plan in plans {
-            guard !Task.isCancelled, !premium, !preparingPurchase, !busy else { return }
+            guard !Task.isCancelled, !hasPaidAccess, !preparingPurchase, !busy else { return }
             guard let product = try? await requestProduct(plan.id), !Task.isCancelled,
                   let period = product.subscriptionPeriod, matches(period, plan.period) else { continue }
             products.append(product)
@@ -420,7 +437,7 @@ final class CommerceStore: NSObject, ObservableObject {
             await refresh()
             try Task.checkCancellation()
             guard api.session?.userId.value == owner.userId.value else { throw GlamoError.unauthorized }
-            guard !premium else { message = "Plus is already active."; return }
+            guard !hasPaidAccess else { message = "Plus is already active."; return }
             await buy(product)
         } catch is CancellationError {
         } catch { self.error = error.localizedDescription }

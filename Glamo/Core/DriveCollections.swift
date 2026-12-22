@@ -7,6 +7,7 @@ import CryptoKit
 final class ShareSafety: ObservableObject {
     static let contact = "LinnenSteenland6370@outlook.com"
     @Published private(set) var blocked = Set<String>()
+    @Published private(set) var blockCount = 0
     private var owner: ServiceID?
     private func key(_ owner: ServiceID) -> String { "Ecloud.blockedShares.v1." + owner.value }
 
@@ -17,11 +18,16 @@ final class ShareSafety: ObservableObject {
     }
 
     func reloadBlocks() {
+        blockCount = owner.map { UserDefaults.standard.integer(forKey: key($0) + ".count") } ?? 0
         blocked = owner.map { Set(UserDefaults.standard.stringArray(forKey: key($0)) ?? []) } ?? []
     }
 
     func reset() {
-        if let owner { UserDefaults.standard.removeObject(forKey: key(owner)) }
+        if let owner {
+            UserDefaults.standard.removeObject(forKey: key(owner))
+            UserDefaults.standard.removeObject(forKey: key(owner) + ".count")
+        }
+        blockCount = 0
         blocked.removeAll()
     }
 
@@ -38,7 +44,11 @@ final class ShareSafety: ObservableObject {
         guard let owner else { return }
         let links = [item.id, item.externalLinks, item.openingLink, channel].compactMap { $0?.nilIfBlank }
         let saved = Set(UserDefaults.standard.stringArray(forKey: key(owner)) ?? [])
-        UserDefaults.standard.set(Array(saved.union(links.map { token($0) })), forKey: key(owner))
+        let updated = saved.union(links.map { token($0) })
+        guard updated != saved else { return }
+        UserDefaults.standard.set(Array(updated), forKey: key(owner))
+        let countKey = key(owner) + ".count"
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: countKey) + 1, forKey: countKey)
     }
 
     func isBlocked(_ reference: String?) -> Bool {

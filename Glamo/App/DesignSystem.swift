@@ -102,11 +102,6 @@ struct DriveFloatingDialog<Content: View>: View {
             let inset = title == nil ? 0 : DriveStyle.dialogInset
             let shape = RoundedRectangle(cornerRadius: DriveStyle.dialogRadius)
             ZStack {
-                Color.black.opacity(0.42)
-                    .ignoresSafeArea(.container, edges: .all)
-                    .contentShape(Rectangle())
-                    .onTapGesture { close?() }
-                    .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     if title != nil && !scrollHeading { heading }
                     ScrollView {
@@ -138,6 +133,13 @@ struct DriveFloatingDialog<Content: View>: View {
                 .padding(margins)
             }
         }
+        .background {
+            Color.black.opacity(0.42)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { close?() }
+                .accessibilityHidden(true)
+        }
         .presentationBackground(.clear)
         .opacity(host.activeModal == modalID ? 1 : 0)
         .accessibilityHidden(host.activeModal != modalID)
@@ -167,6 +169,33 @@ struct DriveSettingLabel<Label: View, Value: View>: View {
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct FittedSheet<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var measured: CGFloat = 0
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        GeometryReader { container in
+            let margins = drivePaneMargins(in: container, includesHorizontalFold: true)
+            ScrollView {
+                content()
+                    .frame(maxWidth: 520).frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
+                        measured = $0
+                    }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .padding(margins)
+        }
+        .environment(\.layoutDirection, AppLanguage.from(locale).direction)
+        .driveScreenBackground()
+        .presentationDetents(measured > 0 ? [.height(measured)] : [.large])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -218,6 +247,11 @@ struct DrivePrimaryButtonStyle: ButtonStyle {
             .glamoGlass(in: RoundedRectangle(cornerRadius: radius),
                         tint: isEnabled ? DriveStyle.link : GlamoStyle.raised,
                         interactive: isEnabled, prominent: isEnabled)
+            .overlay {
+                if !isEnabled && fillsWidth {
+                    RoundedRectangle(cornerRadius: radius).fill(Color.black.opacity(0.085)).allowsHitTesting(false)
+                }
+            }
             .opacity(isEnabled && configuration.isPressed ? 0.8 : 1)
             .contentShape(Rectangle())
     }
@@ -537,6 +571,7 @@ extension View {
         fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
             DriveFloatingDialog(maxWidth: maxWidth, title: title, content: content)
         }
+        .transaction(value: isPresented.wrappedValue) { $0.disablesAnimations = true }
     }
 
     func driveDialog<Item: Identifiable, Content: View>(item: Binding<Item?>, maxWidth: CGFloat = DriveStyle.dialogWidth,
@@ -545,6 +580,7 @@ extension View {
         fullScreenCover(item: item, onDismiss: onDismiss) { value in
             DriveFloatingDialog(maxWidth: maxWidth) { content(value) }
         }
+        .transaction(value: item.wrappedValue?.id) { $0.disablesAnimations = true }
     }
 
     func driveGlassCard(radius: CGFloat = DriveStyle.cardRadius) -> some View {
@@ -602,6 +638,22 @@ extension View {
         }
     }
 }
+struct ModalCloseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Glyph(symbol: .close, size: 15, tint: DriveStyle.secondary)
+                .frame(width: 36, height: 36)
+                .background(Color.black.opacity(0.07), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Close")
+    }
+}
+
 struct SheetHeading: View {
     var title: String? = nil
     var inset = true
@@ -623,11 +675,7 @@ struct SheetHeading: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
-            Button(action: close) {
-                Glyph(symbol: .close, size: 16, tint: DriveStyle.secondary)
-                    .frame(width: 36, height: 36).background(Color.black.opacity(0.06), in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(PressStyle()).accessibilityLabel("Close")
+            ModalCloseButton(action: close)
         }
     }
 }
@@ -780,8 +828,8 @@ struct ToastOverlay: ViewModifier {
                     LocalizedText(message).font(.glam(.footnote, weight: .medium)).foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                 }.padding(.vertical, 12).padding(.horizontal, 20)
-                    .background(Color.black.opacity(0.86), in: Capsule())
-                    .padding(.horizontal, 16).padding(.bottom, max(16, inset - 8))
+                    .background(Color(white: 0.14), in: Capsule())
+                    .padding(.horizontal, 16).padding(.bottom, inset > 0 ? inset + 12 : 16)
                     .allowsHitTesting(false)
             }
         }
@@ -822,6 +870,6 @@ struct FileNameField: View {
 }
 
 func driveBytes(_ size: Int64) -> String {
-    if size == 0 { return "0 MB" }
+    if size == 0 { return "0 B" }
     return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
 }

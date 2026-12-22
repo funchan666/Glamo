@@ -617,14 +617,17 @@ struct CloudSharePanel: View {
     @State private var restricted = false
     @State private var plans = false
     @State private var toast: String?
+    @State private var managementToast: String?
     @State private var manageLinks = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SheetHeading(title: restricted ? "Share link limit reached" : link == nil ? "Share link" : "Share link ready", inset: false) { dismiss() }
             Text(verbatim: node.name).font(.glam(.headline)).lineLimit(3).truncationMode(.middle)
-            LocalizedText(node.isFolder ? "Anyone with this link can access the shared files." : "Anyone with this link can access this file.")
-                .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+            if !restricted {
+                LocalizedText(node.isFolder ? "Anyone with this link can access the shared files." : "Anyone with this link can access this file.")
+                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+            }
             if let error { ErrorNote(message: error) }
             if restricted {
                 LocalizedText("You’ve reached the free plan’s active link limit.")
@@ -661,7 +664,8 @@ struct CloudSharePanel: View {
         .fullScreenCover(isPresented: $manageLinks) {
             VStack {
                 AppNavigationHeader(title: "My shares") { manageLinks = false }
-                ScrollView { ActiveShareRows(showEmpty: true).glamoPage() }
+                ScrollView { ActiveShareRows(showEmpty: true, toast: $managementToast).glamoPage() }
+                    .modifier(ToastOverlay(message: $managementToast))
             }.driveScreenBackground()
         }
         .fullScreenCover(isPresented: $plans, onDismiss: { restricted = false }) { MembershipView() }
@@ -706,7 +710,7 @@ struct ActiveShareRows: View {
     @State private var loading = true
     @State private var failure: String?
     @State private var attempt = 0
-    @State private var toast: String?
+    @Binding var toast: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -717,21 +721,22 @@ struct ActiveShareRows: View {
                     .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
                     .frame(maxWidth: .infinity)
             } else if rows.isEmpty && showEmpty {
-                DriveEmptyHint(artwork: "DriveSharedArtwork", title: "No sharing history yet",
-                               message: "Files you share will appear here.")
+                DriveWorkspaceEmpty(artwork: "DriveLinkEmptyArtwork", artworkWidth: 136,
+                                    title: "No sharing history yet", message: "Files you share will appear here.") { EmptyView() }
+                    .containerRelativeFrame(.vertical) { height, _ in max(0, height - 40) }
             } else {
                 ForEach(rows.indices, id: \.self) { index in
                     if index > 0 { DriveRowSeparator() }
                     row(rows[index])
                 }
             }
-        }.modifier(ToastOverlay(message: $toast))
+        }
         .driveDialog(item: $removal, maxWidth: 420) { target in
             VStack(alignment: .leading, spacing: 12) {
-                LocalizedText("Stop sharing?").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
+                LocalizedText(removalFailed ? "Couldn’t stop sharing" : "Stop sharing?").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
                 Text(verbatim: target.title).lineLimit(3).truncationMode(.middle)
                 if let code = target.item.fields["externalLinks"]?.text.nilIfBlank {
-                    Text(verbatim: code).font(.glam(.footnote)).lineLimit(2).truncationMode(.middle).privacySensitive()
+                    LocalizedText("Share code: %@", code).font(.glam(.footnote)).lineLimit(2).truncationMode(.middle).privacySensitive()
                 }
                 LocalizedText("This link will stop working. Your original files will stay in your cloud drive.")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)

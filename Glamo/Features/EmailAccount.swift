@@ -148,17 +148,29 @@ struct EmailAccountSheet: View {
                 SheetHeading(title: "Account email", inset: false) { dismiss() }.disabled(submitting)
             }
             if let result {
-                Glyph(symbol: .check, size: 34, tint: .green).frame(maxWidth: .infinity)
-                LocalizedText(result)
-                    .font(.glam(.headline))
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 12) {
+                    if retryBonusFor != nil {
+                        Text(verbatim: "!").font(.glam(.title, weight: .bold)).foregroundStyle(.orange)
+                            .frame(width: 46, height: 46).background(.orange.opacity(0.13), in: Circle())
+                            .accessibilityHidden(true)
+                    } else {
+                        Glyph(symbol: .check, size: 34, tint: .green)
+                    }
+                    Text(verbatim: L10n.text(result).trimmingCharacters(in: CharacterSet(charactersIn: ".。")))
+                        .font(.glam(.title3, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    if let linked { maskedLabel(linked).foregroundStyle(DriveStyle.secondary) }
+                    if retryBonusFor != nil {
+                        LocalizedText("Your email is linked. Try again to activate your free day.")
+                            .font(.glam(.subheadline))
+                    }
+                }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
                 if let owner = retryBonusFor {
-                    ErrorNote(message: "Your email is linked. Try again to activate your free day.")
                     Button { activateBonus(for: owner) } label: { LocalizedText("Try again") }
-                        .buttonStyle(DriveDialogButtonStyle())
+                        .buttonStyle(DriveDialogButtonStyle(primary: true))
                 }
-                if let linked { maskedLabel(linked) }
-                Button { dismiss() } label: { LocalizedText("Done") }.buttonStyle(DrivePrimaryButtonStyle())
+                Button { dismiss() } label: { LocalizedText("Done") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: retryBonusFor == nil))
             } else if invitation != nil && !editing && ready && linked == nil {
                 invitationContent
             } else if account.status == .checking || retryingLookup {

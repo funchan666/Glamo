@@ -1603,6 +1603,7 @@ struct DriveSharedFilesView: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
+    @State private var toast: String?
     @State private var options: DriveItem?
     let play: (PracticeRecording, [PracticeRecording]) -> Void
     let pausePlayback: () -> Void
@@ -1618,7 +1619,7 @@ struct DriveSharedFilesView: View {
                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
 
                 ScrollView {
-                    ActiveShareRows(showEmpty: files.isEmpty).padding(.horizontal, DriveStyle.pageInset)
+                    ActiveShareRows(showEmpty: files.isEmpty, toast: $toast).padding(.horizontal, DriveStyle.pageInset)
                     if !files.isEmpty {
                         LazyVStack(spacing: 10) {
                             ForEach(files) { file in
@@ -1639,6 +1640,7 @@ struct DriveSharedFilesView: View {
             }
         }
         .driveScreenBackground()
+        .modifier(ToastOverlay(message: $toast))
         .driveDialog(item: $options) { DriveItemSheet(item: $0, pausePlayback: pausePlayback) }
     }
 }

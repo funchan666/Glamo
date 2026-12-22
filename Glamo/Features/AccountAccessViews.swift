@@ -178,19 +178,8 @@ private struct AccountSettingsPage<Content: View>: View {
 
 struct AccountEmailPage: View {
     var invitation: EmailInvite? = nil
-    @Environment(\.locale) private var locale
     var body: some View {
-        GeometryReader { container in
-            ScrollView {
-                EmailAccountSheet(invitation: invitation)
-                    .frame(maxWidth: 520).frame(maxWidth: .infinity).padding(.bottom, 28)
-            }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
-                .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
-        }
-        .environment(\.layoutDirection, AppLanguage.from(locale).direction)
-        .driveScreenBackground()
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        FittedSheet { EmailAccountSheet(invitation: invitation) }
     }
 }
 
@@ -421,11 +410,7 @@ struct AccountSettingsSection: View {
                 rowDivider
                 Button(action: showShares) { AccountMenuRow(title: "My shares", symbol: .driveShare) }
                 rowDivider
-                if api.needsNewVisitor {
-                    NewVisitorButton().padding(12)
-                } else {
-                    AccountEmailEntry().disabled(unavailable || clearingCache)
-                }
+                AccountEmailEntry().disabled(unavailable || clearingCache)
                 rowDivider
                 Button { Task { await clearCache() } } label: {
                     AccountMenuRow(title: clearingCache ? "Clearing cache…" : "Clear cache",
@@ -483,7 +468,7 @@ struct AccountSettingsSection: View {
         do {
             let scan = try await Task.detached(priority: .utility) { try ProfileCache.scan() }.value
             guard !Task.isCancelled, cacheRequestID == request else { return }
-            cacheBytes = scan.bytes + Int64(URLCache.shared.currentDiskUsage) + Int64(URLCache.shared.currentMemoryUsage)
+            cacheBytes = scan.bytes
         } catch {
             if cacheRequestID == request { cacheError = error.localizedDescription }
         }
@@ -495,11 +480,12 @@ struct AccountSettingsSection: View {
         cacheMessage = nil
         cacheError = nil
         defer { clearingCache = false }
+        cacheRequestID = UUID()
         URLCache.shared.removeAllCachedResponses()
         do {
             try await Task.detached(priority: .utility) { try ProfileCache.clearExpiredCopies() }.value
             await refreshCache()
-            if cacheError == nil { cacheMessage = "Cache cleared. Your videos and folders are unchanged." }
+            if cacheError == nil { cacheMessage = "Cache cleared" }
         } catch {
             await refreshCache()
             cacheError = error.localizedDescription
@@ -520,7 +506,9 @@ struct NewVisitorButton: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            LocalizedText("Account deleted").font(.glam(.headline))
+            Image("DriveAllClearArtwork").resizable().scaledToFit()
+                .frame(width: 132, height: 108).accessibilityHidden(true)
+            LocalizedText("Account deleted").font(.glam(.title2, weight: .semibold)).padding(.bottom, 12)
             if let error { ErrorNote(message: error) }
             ActionButton(title: "Create a new guest account", busy: working) {
                 guard !working, api.needsNewVisitor, api.session == nil else { return }
@@ -556,7 +544,7 @@ private struct DeleteAccountDialog: View {
             LocalizedText("You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links.")
             LocalizedText("Apple subscriptions continue until you cancel them.")
             Button { managing = true } label: { LocalizedText("Manage subscription") }
-                .buttonStyle(DriveEmptyActionStyle())
+                .buttonStyle(DriveDialogButtonStyle())
             if let error { ErrorNote(message: error) }
             if api.needsNewVisitor {
                 Button { dismiss() } label: { LocalizedText("OK") }
@@ -564,7 +552,7 @@ private struct DeleteAccountDialog: View {
             } else {
                 VStack(spacing: 8) {
                     Button(action: delete) {
-                        if working { ProgressView() } else { LocalizedText("Delete account") }
+                        if working { ProgressView() } else { LocalizedText(error == nil ? "Delete account" : "Try again") }
                     }.buttonStyle(DriveDialogButtonStyle(destructive: true))
                     Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
                 }
@@ -746,12 +734,21 @@ private struct AccountHelpView: View {
             LocalizedText("Report or block").font(.glam(.headline))
             LocalizedText("Use the menu on a shared file to report it or hide it on this device.")
                 .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-            Text(verbatim: ShareSafety.contact).textSelection(.enabled).font(.glam(.subheadline))
+            ActionButton(title: "Contact Ecloud support", primary: false) {
+                guard let address = URL(string: "mailto:" + ShareSafety.contact) else { return }
+                openURL(address) { opened in
+                    if !opened { websiteError = "No email app is available. Use the support website." }
+                }
+            }
             if !safety.blocked.isEmpty {
+                if safety.blockCount > 0 {
+                    LocalizedText("Blocked: %@", safety.blockCount.formatted(.number.locale(AppLanguage.current.locale)))
+                        .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                }
                 ActionButton(title: "Unblock all shares", primary: false) { confirmReset = true }
                     .fullScreenCover(isPresented: $confirmReset) {
-                        AccountDecisionDialog(title: "Unblock all shares", message: "Hidden shares and sources will be visible again.",
-                                              confirmTitle: "Unblock all shares", cancel: { confirmReset = false }) {
+                        AccountDecisionDialog(title: "Unblock all shares?", message: "Hidden shares and sources will be visible again.",
+                                              confirmTitle: "Unblock all", cancel: { confirmReset = false }) {
                             confirmReset = false
                             safety.reset()
                         }

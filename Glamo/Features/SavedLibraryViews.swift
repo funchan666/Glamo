@@ -66,15 +66,13 @@ private struct CloudSaveConfirmation: View {
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
 
                         action("Open in Files", primary: true) { showingFolder = true }
                             .accessibilityIdentifier("save.openFolder")
                         action("Done", primary: false) { dismiss() }
                             .accessibilityIdentifier("save.cancel")
                     }
-                    .padding(16)
-                    .background(GlamoStyle.surface)
+                    .padding(DriveStyle.dialogInset)
                 }
             }
         }
@@ -85,22 +83,13 @@ private struct CloudSaveConfirmation: View {
     }
 
     private func action(_ title: String, primary: Bool, perform: @escaping () -> Void) -> some View {
-        let blue = contrast == .increased ? DriveStyle.link : DriveStyle.accent
         return Button {
             guard outcome == .saved else { perform(); return }
             ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner, showGuide: { adGuide = true }, then: perform)
         } label: {
             LocalizedText(title)
-                .driveFont(20, relativeTo: .body, weight: .semibold)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundStyle(primary ? GlamoStyle.onAccent : DriveStyle.ink)
-                .background(primary ? blue : GlamoStyle.raised, in: Capsule())
-                .contentShape(Capsule())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(DriveDialogButtonStyle(primary: primary))
     }
 }
 
@@ -464,7 +453,7 @@ struct DriveRemoteVideoRows: View {
         }
         .foregroundStyle(DriveStyle.ink)
         .interstitialGuide(isPresented: $adGuide, ads: ads)
-        .driveDialog(item: $reporting, maxWidth: 440) { item in
+        .sheet(item: $reporting) { item in
             ShareSafetyDialog(item: item, source: item.shareChannel)
         }
         .fullScreenCover(item: $playing) { request in
@@ -698,7 +687,7 @@ struct DriveRemoteVideoActions: View {
             DriveRemoteDownloadOption(clipID: clip.id, record: library.savedVideo(clip.id),
                                       saved: saved, cache: library.offline) { save(moveAfter: false, download: true) }
             if let record = library.savedVideo(clip.id), record.state == .failed {
-                ErrorNote(message: record.failure ?? "Download failed").padding(.horizontal, 8)
+                ErrorNote(message: record.failure ?? "Download failed").padding(.leading, 44)
             }
             DriveRemoteMenuOption(title: "Export video", hint: "MP4 and M4A export", glyph: .exportFile,
                                   tint: Color(red: 0.16, green: 0.72, blue: 0.90)) { exporting = true }
@@ -916,11 +905,11 @@ private struct ShareSafetyDialog: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        FittedSheet {
             if sent {
                 VStack(spacing: 14) {
                     Glyph(symbol: .check, size: 34, tint: .green)
-                    LocalizedText("Report sent to Ecloud.").font(.glam(.headline))
+                    LocalizedText("Report sent to Ecloud").font(.glam(.headline))
                         .accessibilityAddTraits(.isHeader)
                     LocalizedText("This share is hidden.").font(.glam(.subheadline))
                         .foregroundStyle(DriveStyle.secondary)
@@ -938,13 +927,12 @@ private struct ShareSafetyDialog: View {
                 failed = result == .failed
             }
         }
-        .onDisappear { if sent { safety.reloadBlocks() } }
         .onChange(of: api.session?.userId) { _, _ in composing = false; dismiss() }
     }
 
     private func reportSent() {
         guard let reporter, reporter == api.session?.userId, !sent else { return }
-        safety.saveBlock(item)
+        safety.block(item)
         sent = true
     }
 
@@ -954,6 +942,7 @@ private struct ShareSafetyDialog: View {
             Text(verbatim: item.title).font(.glam(.headline)).lineLimit(2).truncationMode(.middle)
             VStack(spacing: 0) {
                 ForEach(reasons, id: \.self) { choice in
+                    if choice != reasons.first { Divider().overlay(DriveStyle.separator) }
                     Button {
                         reason = choice
                         copied = false
@@ -968,19 +957,23 @@ private struct ShareSafetyDialog: View {
                     }.buttonStyle(PressStyle()).accessibilityAddTraits(choice == reason ? .isSelected : [])
                 }
             }
-            LocalizedText("Sending a report hides this share on this device. Review the reason and share codes before sending to")
+            .padding(.horizontal, 14)
+            .background(GlamoStyle.paper, in: RoundedRectangle(cornerRadius: 16))
+            LocalizedText("Review the reason and share codes before sending. Reporting hides this share on this device.")
                 .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
-            Text(verbatim: ShareSafety.contact).textSelection(.enabled).font(.glam(.footnote, weight: .medium))
             if failed { ErrorNote(message: "Couldn’t send the report. Please try again.") }
-            Button(action: email) { LocalizedText("Report by email") }
-                .buttonStyle(DriveDialogButtonStyle(primary: true))
-            if unavailable {
-                LocalizedText("No email app opened. Copy the report and send it to the address above.")
+            if !unavailable {
+                Button(action: email) { LocalizedText("Contact Ecloud support") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true))
+            } else {
+                LocalizedText("No email app is available. Copy the report to share with Ecloud support.")
                     .font(.glam(.footnote))
                 Button {
                     UIPasteboard.general.string = report
                     copied = true
                 } label: { LocalizedText(copied ? "Copied" : "Copy report") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true))
+                Button(action: email) { LocalizedText("Contact Ecloud support") }
                     .buttonStyle(DriveDialogButtonStyle())
             }
             if externalMail || copied {
@@ -1118,7 +1111,7 @@ private struct SharedDriveList: View {
             }
         }
         .disabled(working)
-        .driveDialog(item: $reporting, maxWidth: 440) { item in
+        .sheet(item: $reporting) { item in
             ShareSafetyDialog(item: item, source: item.shareChannel ?? parent?.shareChannel ?? parent?.listingLink)
         }
         .driveDialog(isPresented: $choosingDestination) {
@@ -1540,10 +1533,9 @@ private struct SharedDriveList: View {
                 let result = try await space.saveSelection(files, api: api, owner: ServiceID(owner), parentID: parentID, repeatSaved: repeatSaved)
                 guard activeSave == request, api.session?.userId.value == owner else { return }
                 if let failure = result.failure {
-                    remainingFiles = files.filter { !result.confirmed.contains($0.externalLinks ?? "") }
-                    for item in collections where result.confirmed.contains(item.externalLinks ?? "") {
-                        if selectByDefault { exceptions.insert(item.id) } else { exceptions.remove(item.id) }
-                    }
+                    remainingFiles = files.filter { !result.confirmed.contains($0.externalLinks ?? "") && !isSaved($0) }
+                    selectByDefault = false
+                    exceptions = Set(remainingFiles.map(\.id))
                     handle(failure)
                     return
                 }
