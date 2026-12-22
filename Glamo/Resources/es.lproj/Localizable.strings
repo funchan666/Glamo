@@ -944,5 +944,5 @@
 "Save here" = "Guardar aquí";
 "This file format isn’t supported." = "Este formato de archivo no es compatible.";
 "Your 1 free day of Plus starts when your paid access ends." = "Tu día gratis de Plus comienza cuando termina el periodo de pago.";
-"You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "Perderás el acceso a la cuenta de forma permanente. Se conservarán los archivos en la nube y los pedidos. Para desactivar los enlaces, deja de compartir antes de eliminar la cuenta.";
+"Cloud files, orders and active share links will remain after you permanently delete your account." = "Al eliminar tu cuenta de forma permanente, se conservan los archivos en la nube, los pedidos y los enlaces compartidos activos.";
 "This link will stop working. The original file will stay in your cloud drive." = "El enlace dejará de funcionar. El archivo original seguirá en tu unidad en la nube.";

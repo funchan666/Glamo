@@ -944,5 +944,5 @@
 "Save here" = "حفظ هنا";
 "This file format isn’t supported." = "تنسيق الملف هذا غير مدعوم.";
 "Your 1 free day of Plus starts when your paid access ends." = "يبدأ يومك المجاني في Plus عند انتهاء مدة الاشتراك المدفوع.";
-"You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "ستفقد الوصول إلى هذا الحساب نهائيًا. ستظل الملفات السحابية وسجلات الطلبات محفوظة. لإيقاف الروابط النشطة، أوقف المشاركة قبل حذف الحساب.";
+"Cloud files, orders and active share links will remain after you permanently delete your account." = "بعد حذف الحساب نهائيًا، ستبقى الملفات السحابية والطلبات وروابط المشاركة النشطة.";
 "This link will stop working. The original file will stay in your cloud drive." = "سيتوقف هذا الرابط عن العمل. سيبقى الملف الأصلي في مساحة التخزين السحابية.";

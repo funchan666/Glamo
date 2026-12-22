@@ -944,5 +944,5 @@
 "Save here" = "여기에 저장";
 "This file format isn’t supported." = "지원되지 않는 파일 형식입니다.";
 "Your 1 free day of Plus starts when your paid access ends." = "유료 이용 기간이 끝나면 Plus 무료 1일이 시작됩니다.";
-"You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "이 계정에 영구적으로 접근할 수 없게 됩니다. 클라우드 파일과 주문 내역은 남습니다. 활성 링크를 해제하려면 계정을 삭제하기 전에 공유를 중지하세요.";
+"Cloud files, orders and active share links will remain after you permanently delete your account." = "계정을 영구 삭제해도 클라우드 파일과 주문 내역은 남고 공유 링크는 계속 유효합니다.";
 "This link will stop working. The original file will stay in your cloud drive." = "이 링크는 더 이상 사용할 수 없습니다. 원본 파일은 클라우드 드라이브에 남습니다.";

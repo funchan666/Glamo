@@ -944,5 +944,5 @@
 "Save here" = "Save here";
 "This file format isn’t supported." = "This file format isn’t supported.";
 "Your 1 free day of Plus starts when your paid access ends." = "Your 1 free day of Plus starts when your paid access ends.";
-"You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links.";
+"Cloud files, orders and active share links will remain after you permanently delete your account." = "Cloud files, orders and active share links will remain after you permanently delete your account.";
 "This link will stop working. The original file will stay in your cloud drive." = "This link will stop working. The original file will stay in your cloud drive.";

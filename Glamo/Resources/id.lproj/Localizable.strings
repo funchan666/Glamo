@@ -944,5 +944,5 @@
 "Save here" = "Simpan di sini";
 "This file format isn’t supported." = "Format file ini tidak didukung.";
 "Your 1 free day of Plus starts when your paid access ends." = "Masa gratis Plus selama 1 hari dimulai saat akses berbayar berakhir.";
-"You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "Anda akan kehilangan akses ke akun ini secara permanen. File cloud dan riwayat pesanan tetap tersimpan. Hentikan berbagi sebelum menghapus akun agar tautan aktif dinonaktifkan.";
+"Cloud files, orders and active share links will remain after you permanently delete your account." = "Setelah akun dihapus permanen, file di cloud, pesanan, dan tautan berbagi yang aktif tetap ada.";
 "This link will stop working. The original file will stay in your cloud drive." = "Tautan ini tidak akan berfungsi lagi. File asli tetap tersimpan di drive cloud.";

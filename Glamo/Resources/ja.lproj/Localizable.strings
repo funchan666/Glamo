@@ -944,5 +944,5 @@
 "Save here" = "ここに保存";
 "This file format isn’t supported." = "このファイル形式はサポートされていません。";
 "Your 1 free day of Plus starts when your paid access ends." = "有料期間の終了後にPlusを1日無料で利用できます。";
-"You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "このアカウントは今後利用できなくなります。クラウド上のファイルと注文履歴は残ります。リンクを無効にするには、削除前に共有を停止してください。";
+"Cloud files, orders and active share links will remain after you permanently delete your account." = "アカウントを完全に削除しても、クラウドのファイルと注文履歴は残り、共有リンクは引き続き有効です。";
 "This link will stop working. The original file will stay in your cloud drive." = "このリンクは使えなくなります。元のファイルはクラウドドライブに残ります。";
