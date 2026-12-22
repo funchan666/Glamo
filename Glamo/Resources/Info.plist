@@ -44,6 +44,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GADApplicationIdentifier</key>
 	<string>$(GLAMO_GOOGLE_ADS_APP_ID)</string>
+	<key>GADDelayAppMeasurementInit</key>
+	<true/>
 	<key>GlamoAPIHost</key>
 	<string>$(GLAMO_API_HOST)</string>
 	<key>GlamoUploadHost</key>

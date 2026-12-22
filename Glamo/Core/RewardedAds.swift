@@ -418,9 +418,6 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             defer {
                 self.privacyOptionsRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
                 self.consentTask = nil
-                if self.canRequestAds {
-                    Task { [weak self] in try? await self?.prepareSDK() }
-                }
             }
             do {
                 if !self.consentInfoUpdated {
@@ -458,13 +455,16 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                     self?.sdkInitialization = nil
                     throw CancellationError()
                 }
-                MobileAds.shared.requestConfiguration.publisherPrivacyPersonalizationState = .disabled
+                let ads = MobileAds.shared
+                ads.disableSDKCrashReporting()
+                ads.requestConfiguration.setPublisherFirstPartyIDEnabled(false)
+                ads.requestConfiguration.publisherPrivacyPersonalizationState = .disabled
                 GADMediationAdapterPangle.setPAConsent(PAGPAConsentType.noConsent.rawValue)
                 VunglePrivacySettings.setCCPAStatus(false)
                 UnityAds.setUserOptOut(true)
                 UnityAds.setNonBehavioral(true)
 
-                _ = await MobileAds.shared.start()
+                _ = await ads.start()
             }
         }
         try await sdkInitialization?.value
