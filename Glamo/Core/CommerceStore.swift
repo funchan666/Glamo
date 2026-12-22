@@ -45,7 +45,7 @@ final class CommerceStore: NSObject, ObservableObject {
         static let key = "Ecloud.emailBonus.v1"
         let owner: String
         let expires: Date
-        var remaining: TimeInterval?
+        var remaining: TimeInterval? = nil
         var starts: Date { expires.addingTimeInterval(-86_400) }
 
         var isActive: Bool {
@@ -87,9 +87,7 @@ final class CommerceStore: NSObject, ObservableObject {
         return emailBonus
     }
     var hasReservedBonus: Bool { accountBonus?.remaining != nil }
-    var nextAccessChange: Date? {
-        expiration.flatMap { $0 > Date() ? $0 : nil }
-    }
+    var nextAccessChange: Date? { expiration }
     private var accountExpiration: Date? {
         guard let current = api.session?.userId.value else { return nil }
         return [ownerID == current ? serverExpiration : nil, restoredExpiration].compactMap { $0 }.max()
@@ -100,7 +98,7 @@ final class CommerceStore: NSObject, ObservableObject {
         return restoredAccess.expires
     }
     var expiration: Date? {
-        if hasPaidAccess { return accountExpiration }
+        if let paid = accountExpiration, paid > Date() { return paid }
         return accountBonus?.isActive == true ? accountBonus?.expires : nil
     }
     var hasPaidAccess: Bool { accountExpiration.map { $0 > Date() } ?? false }
@@ -154,6 +152,18 @@ final class CommerceStore: NSObject, ObservableObject {
             self.error = "Couldn’t update your Plus reward. Please try again."
         }
     }
+
+    private func applyRights(_ rights: UserRights) throws {
+        let expiration = rights.expiration
+        if rights.rightExpireTime?.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank != nil,
+           expiration == nil {
+            throw GlamoError.invalidResponse
+        }
+        serverExpiration = expiration
+        storageProfileOwner = ownerID
+        rightsVerified = true
+    }
+
     var hasVerifiedRightsForCurrentAccount: Bool {
         (rightsVerified && ownerID != nil && ownerID == api.session?.userId.value)
             || accountBonus?.isActive == true || restoredExpiration != nil
@@ -361,9 +371,7 @@ final class CommerceStore: NSObject, ObservableObject {
         do {
             let rights = try await rightsRequest
             guard refreshID == id, api.session?.userId.value == userID else { return }
-            serverExpiration = rights.expiration
-            storageProfileOwner = ownerID
-            rightsVerified = true
+            try applyRights(rights)
         } catch {
             guard refreshID == id, api.session?.userId.value == userID else { return }
             storageProfileOwner = nil
@@ -650,9 +658,7 @@ final class CommerceStore: NSObject, ObservableObject {
         do {
             let rights = try await api.rights()
             guard api.session?.userId == owner, ownerID == owner.value else { return }
-            serverExpiration = rights.expiration
-            storageProfileOwner = ownerID
-            rightsVerified = true
+            try applyRights(rights)
             error = nil
             message = hasPaidAccess ? "Purchase confirmed." : "Purchase confirmed. Plus access has not updated yet."
             reconcileBonus(canResume: appleVerified)
