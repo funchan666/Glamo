@@ -563,7 +563,7 @@ private struct CloudUploadForm: View {
                 guard owner == api.session?.userId else { throw GlamoError.unauthorized }
                 if !commerce.hasVerifiedRightsForCurrentAccount { await commerce.refresh() }
                 guard commerce.hasVerifiedRightsForCurrentAccount else { throw CloudSpaceError.unavailable }
-                try await capacity.refresh(api: api, owner: owner)
+                try await capacity.prepareForWrite(api: api, owner: owner)
                 guard let available = capacity.remainingBytes else { throw CloudSpaceError.unavailable }
                 let index = current
                 let url = files[index]
@@ -575,7 +575,7 @@ private struct CloudUploadForm: View {
                 try await api.uploadCloudFile(file: url, name: url.lastPathComponent, owner: owner, parentID: destination?.id ?? 0,
                                               limits: limits, available: available, checkpoint: checkpoint,
                                               remember: { checkpoint = $0 }, preflight: { size in
-                    try await capacity.refresh(api: api, owner: owner)
+                    try await capacity.prepareForWrite(api: api, owner: owner)
                     guard commerce.hasVerifiedRightsForCurrentAccount, let free = capacity.remainingBytes else {
                         throw CloudSpaceError.unavailable
                     }

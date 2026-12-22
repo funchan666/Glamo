@@ -227,7 +227,8 @@ final class CloudSpaceStore: ObservableObject {
             return
         }
         if !force, let inventory = currentInventory, !inventory.needsLookup(link) { return }
-        let previous = currentInventory
+        let reloadNodes = force || currentInventory == nil
+        let previous = inventory
         loading?.task.cancel()
         let ticket = UUID()
         generation = ticket
@@ -242,7 +243,7 @@ final class CloudSpaceStore: ObservableObject {
             }
             do {
                 let updated = try await CloudSpaceInventory.load(api: api, owner: owner, resolving: link,
-                                                                previous: previous, reloadNodes: force)
+                                                                previous: previous, reloadNodes: reloadNodes)
                 try Task.checkCancellation()
                 guard self.generation == ticket, self.owner == owner, api.session?.userId == owner,
                       api.cloudDriveRevision == revision else { throw CancellationError() }
@@ -460,7 +461,8 @@ final class CloudSpaceStore: ObservableObject {
 
     func prepareForWrite(api: APIClient, owner: ServiceID) async throws {
         guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
-        try await refresh(api: api, owner: owner, force: hasCurrentInventory && usedBytes == nil)
+        let needsRetry = hasCurrentInventory && (usedBytes == nil || refreshError != nil)
+        try await refresh(api: api, owner: owner, force: needsRetry)
         guard self.owner == owner, api.session?.userId == owner, usedBytes != nil else {
             throw CloudSpaceError.unavailable
         }
@@ -535,16 +537,18 @@ private struct CloudSpaceInventory {
         else { initial = try await allPages(parentID: nil) }
         var nodes = Dictionary(uniqueKeysWithValues: initial.map { ($0.id, $0) })
         var expanded = Set<Int64>()
-        if let link, !initial.contains(where: { $0.externalLinks == link }) {
-            var pending = initial
-            while let folder = pending.popLast() {
-                guard folder.isBoundFolder, folder.childrenSyncStatus != 2,
-                      expanded.insert(folder.id).inserted else { continue }
-                let children = try await allPages(parentID: folder.id)
-                for child in children { nodes[child.id] = child }
-                pending.append(contentsOf: children)
-            }
+        let locatingLink = link.map { target in !initial.contains { $0.externalLinks == target } } ?? false
+        var pending = initial
+        while let folder = pending.popLast() {
+            guard folder.isBoundFolder, folder.childrenSyncStatus != 2,
+                  locatingLink || ((folder.fileSize ?? 0) <= 0 && folder.externalLinks?.nilIfBlank == nil),
+                  !expanded.contains(folder.id) else { continue }
+            let children = try await allPages(parentID: folder.id)
+            expanded.insert(folder.id)
+            for child in children { nodes[child.id] = child }
+            pending.append(contentsOf: children)
         }
+        try Task.checkCancellation()
         var parents = Set(nodes.values.compactMap { node -> Int64? in
             guard !node.isFolder, node.externalLinks?.nilIfBlank == nil,
                   node.fileSize == nil || (node.isUploadedMovie && node.fileSize == 0) else { return nil }
@@ -634,6 +638,15 @@ private struct CloudSpaceInventory {
         for (source, ids) in missingSizes {
             guard let bytes = shareSizes[source]?.bytes else { continue }
             for id in ids { recoveredSizes[id] = bytes }
+        }
+        if let previous {
+            for node in nodes.values where !node.isFolder && (node.fileSize ?? 0) <= 0 && recoveredSizes[node.id] == nil {
+                guard let old = previous.nodes[node.id], !old.isFolder,
+                      let flowID = node.flowNetDiskId, old.flowNetDiskId == flowID,
+                      old.externalLinks == node.externalLinks,
+                      let bytes = previous.subtreeBytes[node.id], bytes > 0 else { continue }
+                recoveredSizes[node.id] = bytes
+            }
         }
         return try Self(nodes: nodes, recoveredSizes: recoveredSizes, shareSizes: shareSizes, expanded: expanded)
     }

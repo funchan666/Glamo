@@ -770,7 +770,9 @@ struct CloudSpaceNotice: View {
 
     @ViewBuilder private var balance: some View {
         CloudSpaceUsageSummary()
-        if insufficient { CloudSpaceBalance() }
+        if insufficient && (capacity.remainingBytes != nil || capacity.displayedUsage == nil) {
+            CloudSpaceBalance()
+        }
     }
 
     private func reload() async {
