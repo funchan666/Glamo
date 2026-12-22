@@ -280,6 +280,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         }
     }
 
+    func canOfferQuotaReward(commerce: CommerceStore) -> Bool {
+        guard commerce.hasVerifiedRightsForCurrentAccount, !commerce.premium, canRequestAds,
+              !isPreparingAppOpen, let type = commerce.policy?.rewardedAdType else { return false }
+        return GoogleAdPlacement.resolve(for: type, packagedAppID: packagedAppID, release: commerce.release) != nil
+    }
+
     func canOfferStorageReward(commerce: CommerceStore) -> Bool {
         commerce.hasVerifiedRightsForCurrentAccount && !commerce.premium && canRequestAds && !isPreparingAppOpen
             && GoogleAdPlacement.resolve(for: 5, packagedAppID: packagedAppID, release: commerce.release) != nil

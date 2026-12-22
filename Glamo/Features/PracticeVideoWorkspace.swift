@@ -1,4 +1,5 @@
 import SwiftUI
+import LinkPresentation
 import PhotosUI
 import UniformTypeIdentifiers
 import AVFoundation
@@ -124,7 +125,7 @@ struct EditorSheet: View {
                 SheetHeading(title: exportOnly ? "Export video" : initialTool == .studio ? "Video editor" : initialTool.title, inset: false) {
                     departure.request { dismiss() }
                 }
-                .pageHorizontalMargins().padding(.top, 8)
+                .pageHorizontalMargins().padding(.vertical, 8).background(.bar)
                 .disabled(library.importingVideo)
                 EditorWorkspace(initialMovie: initialMovie, initialTool: initialTool, exportOnly: exportOnly)
             }
@@ -204,10 +205,14 @@ struct EditorWorkspace: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         if let selected {
+                            let resultFirst = exportOnly && !wide && showsExportResult
+                            if resultFirst {
+                                exportFeedback(selected).id(ExportScrollTarget.result)
+                            }
                             layout {
                                 previewPanel(selected, aspect: previewAspect)
                                     .frame(maxWidth: wide ? 580 : .infinity)
-                                editingPanel(selected)
+                                editingPanel(selected, resultFirst: resultFirst)
                                     .frame(maxWidth: wide ? 440 : .infinity)
                             }
                         } else {
@@ -234,16 +239,15 @@ struct EditorWorkspace: View {
                                     }
                                 }
                                 .padding(.vertical, 4)
-                                .driveGlassCard(radius: 20)
                             }
                         }
                     }
-                    .pageHorizontalMargins().padding(.top, 12).padding(.bottom, 24)
+                    .pageHorizontalMargins().padding(.top, 12).padding(.bottom, 28)
                     .frame(maxWidth: wide && selected != nil ? 1060 : 680).frame(maxWidth: .infinity, alignment: .top)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: exportScrollTarget) { _, target in
-                    if let target { scroll.scrollTo(target, anchor: .top) }
+                    if let target { scroll.scrollTo(target, anchor: target == .result ? .top : .center) }
                 }
             }
         }.glamoScreenBackground()
@@ -310,10 +314,12 @@ struct EditorWorkspace: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
 
-            Color.black.overlay {
+            GlamoStyle.paperMuted.overlay {
                 VideoSurface(player: editor.preview.player, fill: false)
             }
             .aspectRatio(aspect, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 12)
 
             VStack(alignment: .leading, spacing: 8) {
                 ViewThatFits(in: .horizontal) {
@@ -357,7 +363,7 @@ struct EditorWorkspace: View {
     private var previewPlaybackControls: some View {
         HStack(spacing: 8) {
             PreviewButton(playback: editor.preview)
-            DrivePlayerTimes(timeline: editor.preview.timeline, compact: true)
+            DrivePlayerTimes(timeline: editor.preview.timeline, compact: true, fallbackDuration: editor.duration)
         }
     }
 
@@ -368,7 +374,7 @@ struct EditorWorkspace: View {
         }
     }
 
-    private func editingPanel(_ movie: PracticeRecording) -> some View {
+    private func editingPanel(_ movie: PracticeRecording, resultFirst: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if !exportOnly, initialTool == .studio { toolbar }
             if !exportOnly, tool != "Export" {
@@ -378,7 +384,7 @@ struct EditorWorkspace: View {
                cancelledExportFormat == nil || error != Self.exportCancelledMessage {
                 ErrorNote(message: error)
             }
-            if showsExportResult {
+            if showsExportResult && !resultFirst {
                 exportFeedback(movie).id(ExportScrollTarget.result)
             }
             exportPanel(movie).id(ExportScrollTarget.export)
@@ -419,10 +425,11 @@ struct EditorWorkspace: View {
     }
 
     private func exportPanel(_ movie: PracticeRecording) -> some View {
-        let language = AppLanguage.from(locale)
         return VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title: "Export").accessibilityAddTraits(.isHeader)
-            if departure.running {
+            if departure.confirming {
+                EmptyView()
+            } else if departure.running {
                 exportProgress
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -445,11 +452,7 @@ struct EditorWorkspace: View {
                     }
                 }
             }
-            LocalizedText("Find exported files in %@ › %@.",
-                          L10n.text("Activity", language: language),
-                          L10n.text("Exports", language: language))
-                .font(.glam(.footnote)).foregroundStyle(GlamoStyle.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            ExportDestinationLabel()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -466,7 +469,7 @@ struct EditorWorkspace: View {
             layout {
                 VStack(alignment: .leading, spacing: 5) {
                     if let format = activeExport?.format {
-                        Text(verbatim: format.rawValue)
+                        Text(verbatim: format.rawValue == "MP4" ? "MP4 · " + editor.recipe.quality.rawValue : format.rawValue)
                             .font(.glam(.caption, weight: .semibold)).monospaced()
                             .foregroundStyle(GlamoStyle.accent)
                             .padding(.horizontal, 9).padding(.vertical, 4)
@@ -509,79 +512,19 @@ struct EditorWorkspace: View {
 
     private func exportRecoveryCard(_ format: ExportFormat, movie: PracticeRecording, title: String,
                                     reason: String? = nil) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
-        return VStack(alignment: .leading, spacing: 12) {
-            if let reason {
-                exportIssue(title: title, message: reason)
-                Divider().overlay(GlamoStyle.line)
-            } else {
-                LocalizedText(title)
-                    .font(.glam(.title3, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-            }
-
-            HStack(alignment: .top, spacing: 10) {
-                Glyph(symbol: .driveFolder, size: 18, tint: GlamoStyle.accent)
-                    .frame(width: 34, height: 34)
-                    .background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: 9))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: movie.displayName)
-                        .font(.glam(.subheadline, weight: .semibold))
-                    LocalizedText("Your original video is still in your library.")
-                        .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-
-            Divider().overlay(GlamoStyle.line)
-            Button {
-                export(audio: format == .m4a, title: movie.title)
-            } label: {
+        ExportResultStatusCard(title: title, file: movie, reason: reason) {
+            Button { export(audio: format == .m4a, title: movie.title) } label: {
                 LocalizedText("Export %@ again", format.rawValue)
             }
             .buttonStyle(GlamoActionStyle())
             .disabled(previewOrExportDisabled || exportShareTask != nil)
         }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .glamoGlass(in: shape, tint: reason == nil ? GlamoStyle.paperMuted : GlamoStyle.surface, mediaBackdrop: true)
-        .overlay {
-            if reason != nil {
-                shape.strokeBorder(GlamoStyle.danger.opacity(0.36)).allowsHitTesting(false)
-            }
-        }
     }
 
     private func exportResultCard(_ file: PracticeRecording) -> some View {
-        let detailsLayout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-                                                 : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-        let size = file.byteCount?.formatted(.byteCount(style: .file).locale(locale))
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Glyph(symbol: file.isAudio ? .sound : .feed, size: 19, tint: GlamoStyle.accent)
-                    .frame(width: 38, height: 38)
-                    .background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: 9))
-                VStack(alignment: .leading, spacing: 4) {
-                    LocalizedText("Export complete")
-                        .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(GlamoStyle.accent)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: file.displayName)
-                        .font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            detailsLayout {
-                exportDetail("Format", value: file.fileExtension.uppercased().nilIfBlank)
-                exportDetail("File size", value: size)
-            }
-            Divider().overlay(GlamoStyle.line)
+        ExportResultStatusCard(title: "Export complete", file: file, completed: true) {
             exportShareControls(file)
         }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .glamoGlass(in: RoundedRectangle(cornerRadius: 20), tint: GlamoStyle.paperMuted, mediaBackdrop: true)
     }
 
     @ViewBuilder private func exportShareControls(_ file: PracticeRecording) -> some View {
@@ -651,20 +594,6 @@ struct EditorWorkspace: View {
         }
     }
 
-    private func exportDetail(_ title: String, value: String?) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            LocalizedText(title).font(.glam(.caption, weight: .medium)).foregroundStyle(GlamoStyle.secondary)
-            Group {
-                if let value { Text(verbatim: value) }
-                else { LocalizedText("Unavailable") }
-            }
-            .font(.glam(.subheadline, weight: .semibold)).monospacedDigit()
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
     private func exportIssue(title: String, message: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             LocalizedText(title)
@@ -692,33 +621,8 @@ struct EditorWorkspace: View {
     }
 
     private func exportOption(audio: Bool, title: String) -> some View {
-        let primary = !audio || initialTool == .audio
-        let format = audio ? "M4A" : "MP4"
-        let detail = audio ? "Keep just the soundtrack as an M4A file." : "Save a separate MP4 copy of your edits."
-        return Button {
-            export(audio: audio, title: title)
-        } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: format).font(.glam(.headline)).monospaced()
-                        .foregroundStyle(GlamoStyle.accent)
-                    LocalizedText(detail).font(.glam(.footnote)).foregroundStyle(GlamoStyle.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Glyph(symbol: .back, size: 14, tint: primary ? GlamoStyle.onAccent : GlamoStyle.accent)
-                    .rotationEffect(.degrees(layoutDirection == .leftToRight ? 180 : 0))
-                    .frame(width: 38, height: 38)
-                    .background(primary ? GlamoStyle.accent : GlamoStyle.surface, in: Circle())
-            }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(minHeight: 58)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .disabled(previewOrExportDisabled || exportShareTask != nil)
-        .accessibilityLabel(Text(LocalizedStringKey(audio ? "Export M4A" : "Export MP4")))
-        .accessibilityHint(Text(LocalizedStringKey(detail)))
+        ExportFormatRow(audio: audio) { export(audio: audio, title: title) }
+            .disabled(previewOrExportDisabled || exportShareTask != nil)
     }
     @ViewBuilder private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -927,6 +831,7 @@ struct EditorWorkspace: View {
 
 struct LocalMediaLabel: View {
     let movie: PracticeRecording
+    @Environment(\.locale) private var locale
 
     var body: some View {
         HStack(spacing: 12) {
@@ -934,24 +839,25 @@ struct LocalMediaLabel: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(verbatim: movie.title).font(.glam(.subheadline, weight: .semibold))
                     .lineLimit(2)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { metadata }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 3) { metadata }
-                }
+                Text(verbatim: metadata)
+                    .fixedSize(horizontal: false, vertical: true)
                 .font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary)
                 .accessibilityElement(children: .combine)
             }.fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary).rotationEffect(.degrees(180))
         }
         .foregroundStyle(GlamoStyle.ink)
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder private var metadata: some View {
-        if !movie.fileExtension.isEmpty {
-            Text(verbatim: movie.fileExtension.uppercased()).monospaced()
-        }
-        LocalizedDateText(date: movie.date)
+    private var metadata: String {
+        var parts = [movie.fileExtension.uppercased()]
+        if let duration = movie.duration, duration > 0 { parts.append(durationLabel(duration)) }
+        if let bytes = movie.byteCount { parts.append(driveBytes(bytes)) }
+        parts.append(movie.date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)))
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -1021,7 +927,11 @@ struct ShareSheet: UIViewControllerRepresentable {
     var onCompletion: (@MainActor @Sendable (Outcome) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let sources: [Any] = items.map { item -> Any in
+            guard let url = item as? URL, url.isFileURL else { return item }
+            return SharedMediaSource(url: url)
+        }
+        let controller = UIActivityViewController(activityItems: sources, applicationActivities: nil)
         if let onCompletion {
             controller.completionWithItemsHandler = { @Sendable _, completed, _, error in
                 let outcome: Outcome
@@ -1066,7 +976,6 @@ final class ExportDeparture: ObservableObject {
 struct ExportDepartureProtection: ViewModifier {
     @ObservedObject var departure: ExportDeparture
     var additionalDismissalLock = false
-    @AccessibilityFocusState private var confirmationFocused: Bool
 
     func body(content: Content) -> some View {
         content.interactiveDismissDisabled(departure.running || additionalDismissalLock)
@@ -1074,34 +983,123 @@ struct ExportDepartureProtection: ViewModifier {
             .accessibilityHidden(departure.confirming)
             .overlay {
                 if departure.confirming {
-                    DriveFloatingDialog { confirmationCard }
+                    StopExportConfirmDialog(resume: departure.keepWorking, stop: departure.stop)
                     .accessibilityElement(children: .contain)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape) { departure.keepWorking() }
-                    .onAppear { confirmationFocused = true }
+                    .onAppear { UIAccessibility.post(notification: .screenChanged, argument: L10n.text("Stop export?")) }
                 }
             }
     }
 
-    private var confirmationCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                LocalizedText("Stop this export?")
-                    .font(.glam(.title3, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                    .accessibilityFocused($confirmationFocused)
-                LocalizedText("Your original video will stay in your library.")
-                    .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
-            }
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+}
 
-            DriveDialogActions {
-                Button(action: departure.keepWorking) { LocalizedText("Keep exporting") }
-                    .buttonStyle(DriveDialogButtonStyle(primary: true))
-                Button(role: .destructive, action: departure.stop) { LocalizedText("Stop export") }
-                    .buttonStyle(DriveDialogButtonStyle(destructive: true))
+struct ExportResultStatusCard<Actions: View>: View {
+    let title: String
+    var file: PracticeRecording? = nil
+    var source: LessonClip? = nil
+    var completed = false
+    var reason: String? = nil
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Glyph(symbol: completed ? .check : reason == nil ? .close : .retry,
+                      size: 24, tint: completed ? .green : reason == nil ? DriveStyle.secondary : GlamoStyle.danger)
+                LocalizedText(title).font(.glam(.title3, weight: .semibold)).accessibilityAddTraits(.isHeader)
             }
+            HStack(spacing: 12) {
+                Group {
+                    if let file, !file.isAudio { DriveThumbnail(movie: file) }
+                    else if let file { FileThumbnailOrIconView(name: file.displayName, hint: .music) }
+                    else if let source { FileThumbnailOrIconView(name: source.title, url: source.coverURL, hint: .film) }
+                }.frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: file?.displayName ?? source?.title ?? "").lineLimit(3).truncationMode(.middle)
+                        .font(.glam(.subheadline, weight: .semibold))
+                    if let file {
+                        let detail = [file.fileExtension.uppercased(), file.byteCount.map(driveBytes)].compactMap { $0 }
+                        Text(verbatim: detail.joined(separator: " · ")).font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let reason {
+                ErrorNote(message: UserFacingErrorMapper.clean(reason))
+            } else if !completed {
+                LocalizedText("Your original video will stay available.").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            }
+            if completed { ExportDestinationLabel() }
+            Divider()
+            actions()
         }
-        .padding(20).frame(maxWidth: 360)
-        .foregroundStyle(GlamoStyle.ink)
+        .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(16)
+        .glamoGlass(in: RoundedRectangle(cornerRadius: 20), tint: GlamoStyle.surface, mediaBackdrop: true)
+    }
+}
+
+struct ExportFormatRow: View {
+    let audio: Bool
+    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 12))
+        Button(action: action) {
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: audio ? "M4A" : "MP4").font(.glam(.headline))
+                    LocalizedText(audio ? "Keep just the soundtrack as an M4A file." : "Save a standalone MP4 video copy.")
+                        .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                LocalizedText("Export").font(.glam(.subheadline, weight: .semibold))
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .foregroundStyle(.white).background(DriveStyle.link, in: Capsule())
+            }.multilineTextAlignment(.leading).padding(14).contentShape(Rectangle())
+        }.buttonStyle(PressStyle())
+    }
+}
+
+struct ExportDestinationLabel: View {
+    var body: some View {
+        Text(verbatim: ["Profile", "Transfers", "Exports"].map { L10n.text($0) }.joined(separator: " › "))
+            .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct StopExportConfirmDialog: View {
+    let resume: () -> Void
+    let stop: () -> Void
+    var body: some View {
+        DriveFloatingDialog {
+            VStack(alignment: .leading, spacing: 16) {
+                LocalizedText("Stop export?").font(.glam(.title3, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                LocalizedText("Your original video will stay available.").font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+                DriveDialogActions {
+                    Button(action: resume) { LocalizedText("Continue") }
+                        .buttonStyle(DriveDialogButtonStyle(primary: true))
+                    Button(role: .destructive, action: stop) { LocalizedText("Stop export") }
+                        .buttonStyle(DriveDialogButtonStyle(destructive: true))
+                }
+            }
+            .padding(20).frame(maxWidth: 360)
+            .foregroundStyle(DriveStyle.ink)
+        }
+    }
+}
+
+private final class SharedMediaSource: NSObject, UIActivityItemSource {
+    let url: URL
+    init(url: URL) { self.url = url }
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any { url }
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                itemForActivityType activityType: UIActivity.ActivityType?) -> Any? { url }
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = url.lastPathComponent
+        metadata.originalURL = url
+        metadata.url = url
+        return metadata
     }
 }

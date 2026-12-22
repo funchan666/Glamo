@@ -33,9 +33,12 @@ struct VideoImportBatch {
         let name: String
         let message: String
     }
+    let id = UUID()
     let total: Int
     let folderID: UUID?
+    var fromPhotos = false
     var processed = 0
+    var removedFailures = 0
     var currentName = ""
     var failures: [Failure] = []
 }
@@ -50,6 +53,52 @@ final class LibraryStore: ObservableObject {
     private let snapshotURL: URL
     private var readable = true
     var packageCollectionRequest = UUID()
+
+    private var importTask: Task<Void, Never>?
+
+    func startFileImport(_ urls: [URL], folderID: UUID?) {
+        guard importTask == nil, !importingVideo else { return }
+        importTask = Task {
+            defer { importTask = nil }
+            await importFiles(urls, into: folderID)
+        }
+    }
+
+    func startPhotoImport(folderID: UUID?, work: @escaping @MainActor () async throws -> Void) {
+        guard importTask == nil, beginVideoImport() else { return }
+        importTask = Task {
+            defer { finishVideoImport(); importTask = nil }
+            var batch = VideoImportBatch(total: 1, folderID: folderID, fromPhotos: true)
+            fileImport = batch
+            do { try await work() }
+            catch is CancellationError { fileImport = nil; return }
+            catch {
+                guard !Task.isCancelled else { fileImport = nil; return }
+                batch.failures = [.init(name: L10n.text("Import from Photos"), message: DeviceSpaceFailure.description(for: error))]
+            }
+            batch.processed = 1
+            fileImport = batch
+        }
+    }
+
+    func cancelImport() { importTask?.cancel() }
+
+    func removeFailure(_ id: UUID) {
+        guard !importingVideo, fileImport?.failures.contains(where: { $0.id == id }) == true else { return }
+        fileImport?.removedFailures += 1
+        fileImport?.failures.removeAll { $0.id == id }
+        if fileImport?.failures.isEmpty == true { fileImport = nil }
+    }
+
+    func hideTransfers(_ ids: Set<String>) {
+        do {
+            try updateLibrary { next in
+                var hidden = next.hiddenTransfers ?? []
+                hidden.formUnion(ids)
+                next.hiddenTransfers = hidden
+            }
+        } catch { self.error = UserFacingErrorMapper.message(error) }
+    }
 
     func beginVideoImport() -> Bool {
         guard !importingVideo else { return false }
@@ -147,7 +196,7 @@ final class LibraryStore: ObservableObject {
     }
     func importFiles(_ sources: [URL], into folderID: UUID?) async {
         guard !sources.isEmpty, beginVideoImport() else { return }
-        defer { finishVideoImport() }
+        defer { if Task.isCancelled { fileImport = nil }; finishVideoImport() }
         var batch = VideoImportBatch(total: sources.count, folderID: folderID)
         for source in sources {
             guard !Task.isCancelled else { break }
@@ -370,17 +419,17 @@ struct ImportedMovie: Transferable {
     }
 
     private static func stage(_ received: ReceivedTransferredFile, fallback: String) throws -> ImportedMovie {
-            let ext = received.file.pathExtension.nilIfBlank ?? fallback
-            let directory = FileManager.default.temporaryDirectory
-                .appendingPathComponent("GlamoImport-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let copy = directory.appendingPathComponent(received.file.deletingPathExtension().lastPathComponent)
-                .appendingPathExtension(ext)
-            do { try FileManager.default.copyItem(at: received.file, to: copy) }
-            catch {
-                try? FileManager.default.removeItem(at: directory)
-                throw error
-            }
-            return ImportedMovie(url: copy)
+        let ext = received.file.pathExtension.nilIfBlank ?? fallback
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GlamoImport-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let copy = directory.appendingPathComponent(received.file.deletingPathExtension().lastPathComponent)
+            .appendingPathExtension(ext)
+        do { try FileManager.default.copyItem(at: received.file, to: copy) }
+        catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+        return ImportedMovie(url: copy)
     }
 }

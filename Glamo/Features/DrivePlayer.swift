@@ -151,6 +151,7 @@ struct DrivePlayerView: View {
         .glamoScreenBackground(cinema ? .black : GlamoStyle.background)
         .foregroundStyle(GlamoStyle.ink)
         .preferredColorScheme(cinema ? .dark : .light)
+        .statusBarHidden(cinema)
         .presentationBackground(cinema ? .black : GlamoStyle.background)
         .driveDialog(item: $fileOptions) { movie in
             DriveItemSheet(item: .file(movie), pausePlayback: session.pause)
@@ -164,8 +165,9 @@ struct DrivePlayerView: View {
         let titleInHeader = width >= 560 && typeSize < .xxLarge
         let railWidth: CGFloat? = controlsBesideVideo ? min(340, width * 0.43) : nil
         let availableHeight = max(0, height - headerHeight - 28)
+        let stackedQueue = showingQueue && !queueBesideVideo && files.count > 1
         let stageHeight = controlsBesideVideo ? max(128, availableHeight)
-            : max(128, min(availableHeight * 0.58, width * (queueBesideVideo ? 0.42 : 0.68)))
+            : max(128, min(availableHeight * (stackedQueue ? 0.32 : 0.58), width * (queueBesideVideo ? 0.42 : 0.68)))
         let layout = queueBesideVideo ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
                                       : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
 
@@ -304,7 +306,8 @@ struct DrivePlayerView: View {
                                        bottomClearance: scrollTransport ? 0 : videoTransportHeight) {
                     showingVideoRates = false
                 }
-                    .transition(.opacity)
+                .background(Color.black.opacity(0.45).ignoresSafeArea())
+                .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showingOverlay)
@@ -575,7 +578,7 @@ private struct DrivePlayerPicture: View {
     var immersive = false
 
     var body: some View {
-        Color.black.overlay {
+        (immersive || isAudio ? Color.black : GlamoStyle.paperMuted).overlay {
             if isAudio {
                 Glyph(symbol: .sound, size: 50, tint: GlamoStyle.paperMuted)
             } else {
@@ -590,6 +593,22 @@ private struct DrivePlayerPicture: View {
     private func gravity(in canvas: CGSize) -> AVLayerVideoGravity? {
         guard immersive, canvas.width > 0, canvas.height > 0 else { return nil }
         return canvas.width > canvas.height ? .resizeAspect : .resizeAspectFill
+    }
+}
+
+struct FullScreenPlayerControlsView: View {
+    @ObservedObject var playback: PlaybackController
+    let title: String
+    let buffering: Bool
+    let compact: Bool
+    var firstFrameReady = true
+
+    var body: some View {
+        if playback.isLoading || !firstFrameReady {
+            DrivePlaybackActivityNotice(title: title, buffering: buffering)
+        } else {
+            DrivePlaybackControls(playback: playback, overVideo: true, compact: compact)
+        }
     }
 }
 
@@ -611,14 +630,12 @@ private struct DrivePlaybackFeedback: View {
                 playback.seek(0)
                 playback.play()
             }
-        } else {
-            VStack(spacing: 8) {
-                if playback.isLoading {
-                    DrivePlaybackActivityNotice(title: movie.displayName,
-                                                buffering: playback.player.currentItem?.status == .readyToPlay)
-                }
-                if overVideo && !playback.isLoading { DrivePlaybackControls(playback: playback, overVideo: true, compact: compact) }
-            }
+        } else if overVideo {
+            FullScreenPlayerControlsView(playback: playback, title: movie.displayName,
+                                         buffering: playback.player.currentItem?.status == .readyToPlay, compact: compact)
+        } else if playback.isLoading {
+            DrivePlaybackActivityNotice(title: movie.displayName,
+                                        buffering: playback.player.currentItem?.status == .readyToPlay)
         }
     }
 
@@ -669,14 +686,29 @@ struct DrivePlaybackEndNotice: View {
     let playNext: (() -> Void)?
     let replay: () -> Void
 
+    @EnvironmentObject private var modalHost: AppModalHost
     @State private var requestingReview = false
 
     private var canRequestReview: Bool {
-        allowsReview && phase == .active && ads.canPresentGuide && !commerce.busy &&
+        allowsReview && modalHost.activeModal == nil && phase == .active && ads.canPresentGuide && !commerce.busy &&
             !commerce.preparingPurchase && !accountAccess.isBusy && !capacity.isSaving
     }
 
     var body: some View {
+        Group {
+            if playback.requestedReviewAtEnd {
+                Button(action: replay) {
+                    Glyph(symbol: .play, size: 23, tint: .white)
+                }
+                .buttonStyle(DriveVideoButtonStyle(diameter: 60))
+                .accessibilityLabel("Play again")
+            } else {
+                endCard
+            }
+        }
+    }
+
+    private var endCard: some View {
         let replayButton = Button(action: replay) {
             actionLabel("Play again", primary: playNext == nil)
         }
@@ -739,13 +771,12 @@ struct DrivePlaybackEndNotice: View {
         .task { @MainActor in
             guard let id = playback.reviewOpportunity, canRequestReview else { return }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            guard !Task.isCancelled, canRequestReview, playback.claimReviewOpportunity(id) else { return }
+            guard !Task.isCancelled, canRequestReview, playback.reviewOpportunity == id, !playback.hasRequestedReview else { return }
             requestingReview = true
             defer { requestingReview = false }
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            guard canRequestReview else { return }
+            guard canRequestReview, playback.claimReviewOpportunity(id) else { return }
             requestReview()
-            try? await Task.sleep(for: .seconds(2))
         }
     }
 
@@ -768,22 +799,12 @@ struct DrivePlaybackActivityNotice: View {
     let title: String
     let buffering: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var phase
     @State private var revealed = false
 
     var body: some View {
-        let animates = !reduceMotion && phase == .active
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                AssetMask(name: "GlamoLoadingMark", tint: .white)
-                    .frame(width: 28, height: 10)
-                    .phaseAnimator([false, true]) { content, dimmed in
-                        content.opacity(animates && dimmed ? 0.45 : 1)
-                    } animation: { _ in
-                        animates ? .easeInOut(duration: 0.6) : nil
-                    }
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                ProgressView().tint(.white).accessibilityHidden(true)
                 LocalizedText(buffering ? "Buffering…" : "Loading…")
                     .font(.glam(.footnote, weight: .semibold)).foregroundStyle(.white)
             }
@@ -1000,16 +1021,22 @@ struct DrivePlaybackControls: View {
         let button = Button { playback.seek(playback.timeline.displayedElapsed + seconds) } label: {
             Group {
                 if overVideo {
-                    AssetMask(name: "PlayerRewind", tint: .white)
-                        .frame(width: 24, height: 24)
-                        .rotationEffect(.degrees(seconds > 0 ? 180 : 0))
+                    VStack(spacing: 1) {
+                        AssetMask(name: "PlayerRewind", tint: .white)
+                            .frame(width: 18, height: 18)
+                            .rotationEffect(.degrees(seconds > 0 ? 180 : 0))
+                        Text(verbatim: seconds < 0 ? "−10" : "+10")
+                            .font(.glam(.caption2, weight: .semibold)).monospacedDigit()
+                            .environment(\.layoutDirection, .leftToRight)
+                    }
                 } else {
                     Text(verbatim: seconds < 0 ? "−10" : "+10")
                         .font(.glam(.caption, weight: .semibold)).monospacedDigit().fixedSize()
                 }
             }
             .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            .foregroundStyle(overVideo ? .white : GlamoStyle.secondary)
+            .foregroundStyle(overVideo ? .white : DriveStyle.link)
+            .background(overVideo ? Color.clear : DriveStyle.link.opacity(0.09), in: Circle())
         }
         return Group {
             if let diameter { button.buttonStyle(DriveVideoButtonStyle(diameter: diameter)) }
@@ -1180,14 +1207,7 @@ struct DriveSpeedButton: View {
     }
 
     private var speedPicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: driveRateText(playback.speed, locale: locale))
-                .font(.glam(.title2, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(DriveStyle.link)
-                .environment(\.layoutDirection, .leftToRight)
-            Divider().overlay(GlamoStyle.line).allowsHitTesting(false)
-            DriveSpeedChoices(playback: playback) { showingRates = false }
-        }
+        DriveSpeedChoices(playback: playback) { showingRates = false }
     }
 }
 
@@ -1195,12 +1215,13 @@ struct DriveVideoSpeedOverlay: View {
     @ObservedObject var playback: PlaybackController
     let landscape: Bool
     let bottomClearance: CGFloat
+    var back: (() -> Void)? = nil
     let close: () -> Void
 
     var body: some View {
         ScrollViewReader { scroll in
             DriveVideoBottomOverlay(title: "Playback speed", landscape: landscape,
-                                    bottomClearance: bottomClearance, close: close) {
+                                    bottomClearance: bottomClearance, back: back, close: close) {
                 DriveSpeedChoices(playback: playback, overVideo: true, close: close)
                     .onAppear { scroll.scrollTo(playback.speed, anchor: .center) }
             }
@@ -1217,6 +1238,7 @@ struct DriveVideoBottomOverlay<Content: View>: View {
     let landscape: Bool
     var bottomClearance: CGFloat = 0
     var centered = false
+    var back: (() -> Void)? = nil
     let close: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -1236,7 +1258,7 @@ struct DriveVideoBottomOverlay<Content: View>: View {
                     ScrollView {
                         content()
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8).padding(.bottom, 8)
+                            .padding(.horizontal, 8).padding(.bottom, 28)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -1259,6 +1281,12 @@ struct DriveVideoBottomOverlay<Content: View>: View {
 
     private var header: some View {
         HStack(spacing: 8) {
+            if let back {
+                Button(action: back) {
+                    Glyph(symbol: .back, size: 16, tint: .white)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(PressStyle()).accessibilityLabel("Back")
+            }
             LocalizedText(title).driveFont(16, relativeTo: .headline, weight: .semibold)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1278,68 +1306,42 @@ struct DriveVideoBottomOverlay<Content: View>: View {
 private struct DriveSpeedChoices: View {
     @ObservedObject var playback: PlaybackController
     @Environment(\.locale) private var locale
-    @Environment(\.dynamicTypeSize) private var typeSize
     var overVideo = false
     let close: () -> Void
     private let rates = PlaybackPreferences.rates
 
     var body: some View {
-        let columns = [GridItem(overVideo || typeSize >= .xxLarge ? .flexible() : .adaptive(minimum: 104), spacing: 8)]
-        LazyVGrid(columns: columns, spacing: overVideo ? 2 : 8) {
+        VStack(spacing: 2) {
             ForEach(rates, id: \.self) { speed in
                 let selected = speed == playback.speed
-                let title = driveRateText(speed, locale: locale)
                 Button {
                     playback.setSpeed(speed)
                     close()
                 } label: {
-                    if overVideo {
-                        videoChoice(title, selected: selected)
-                    } else {
-                        standardChoice(title, selected: selected)
+                    HStack(spacing: 12) {
+                        Text(verbatim: driveRateText(speed, locale: locale))
+                            .driveFont(16, relativeTo: .subheadline, weight: selected ? .semibold : .regular)
+                            .monospacedDigit().environment(\.layoutDirection, .leftToRight)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if overVideo {
+                            DriveVideoSelectionIndicator(selected: selected)
+                        } else if selected {
+                            Glyph(symbol: .check, size: 17, tint: DriveStyle.link)
+                        }
                     }
-                }
-                .buttonStyle(PressStyle())
+                    .foregroundStyle(overVideo ? (selected ? Color(red: 0.50, green: 0.80, blue: 1) : Color.white)
+                                               : (selected ? DriveStyle.link : GlamoStyle.ink))
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(!overVideo && selected ? DriveStyle.link.opacity(0.08) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+                }.buttonStyle(PressStyle())
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .id(speed)
             }
         }
     }
-
-    private func standardChoice(_ title: String, selected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: title)
-                .font(.glam(.subheadline, weight: .semibold)).monospacedDigit()
-                .environment(\.layoutDirection, .leftToRight)
-            if selected {
-                LocalizedText("Selected").font(.glam(.caption, weight: .medium))
-                    .accessibilityHidden(true)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .multilineTextAlignment(.leading)
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
-        .foregroundStyle(selected ? GlamoStyle.onAccent : GlamoStyle.ink)
-        .background(selected ? GlamoStyle.accent : GlamoStyle.paper,
-                    in: RoundedRectangle(cornerRadius: 12))
-        .contentShape(Rectangle())
-    }
-
-    private func videoChoice(_ title: String, selected: Bool) -> some View {
-        HStack(spacing: 12) {
-            Text(verbatim: title).driveFont(16, relativeTo: .subheadline, weight: selected ? .semibold : .regular)
-                .monospacedDigit().environment(\.layoutDirection, .leftToRight)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            DriveVideoSelectionIndicator(selected: selected)
-        }
-        .foregroundStyle(selected ? Color(red: 0.50, green: 0.80, blue: 1) : .white)
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
 }
 
 struct DriveVideoSelectionIndicator: View {
@@ -1360,10 +1362,12 @@ func driveRateText(_ speed: Float, locale: Locale) -> String {
 struct DrivePlayerTimes: View {
     @ObservedObject var timeline: PlaybackTimeline
     var compact = false
+    var fallbackDuration: Double = 0
 
     var body: some View {
         let elapsed = durationLabel(timeline.displayedElapsed)
-        let total = durationLabel(timeline.duration)
+        let duration = timeline.duration > 0 ? timeline.duration : fallbackDuration
+        let total = duration > 0 ? durationLabel(duration) : "–:––"
         Group {
             if compact {
                 Text(verbatim: "\(elapsed) / \(total)")
@@ -1383,162 +1387,95 @@ struct DrivePlayerTimes: View {
     }
 }
 
-struct DriveVideoWindow: View {
+struct DriveMiniPlayer: View {
     @ObservedObject var playback: PlaybackController
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
-    @Environment(\.locale) private var locale
-    @State private var scrubbing = false
-    @State private var showingRates = false
     @State private var showingQueue = false
-
+    @State private var scrubbing = false
     let movie: PracticeRecording
     let files: [PracticeRecording]
     let select: (PracticeRecording) -> Void
     let expand: () -> Void
     let close: () -> Void
 
-    private var nextFile: PracticeRecording? {
+    private var next: PracticeRecording? {
         guard let index = files.firstIndex(where: { $0.id == movie.id }),
               files.indices.contains(index + 1) else { return nil }
         return files[index + 1]
     }
 
-    private var resolution: String? {
-        guard let size = playback.player.currentItem?.presentationSize else { return nil }
-        let shortSide = Double(min(size.width, size.height))
-        guard shortSide.isFinite, shortSide > 0 else { return nil }
-        let format = FloatingPointFormatStyle<Double>(locale: locale)
-            .grouping(.never).precision(.fractionLength(0))
-        return format.format(shortSide) + "p"
-    }
-
     var body: some View {
-        let pictureShape = RoundedRectangle(cornerRadius: 23)
-        Color.black
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .frame(minHeight: 168)
-            .overlay {
-                DrivePlayerPicture(playback: playback, isAudio: movie.isAudio)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+        VStack(spacing: 2) {
+            HStack(spacing: 6) {
+                Button(action: expand) {
+                    HStack(spacing: 8) {
+                        if !typeSize.isAccessibilitySize { preview }
+                        Text(verbatim: movie.displayName).font(.glam(.subheadline, weight: .semibold))
+                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).truncationMode(.middle)
+                            .foregroundStyle(DriveStyle.ink).frame(maxWidth: .infinity, alignment: .leading)
+                        Glyph(symbol: .driveExpand, size: 17, tint: DriveStyle.link)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(PressStyle()).accessibilityHint("Open player")
+                IconButton(symbol: .close, label: "Close player", tint: DriveStyle.secondary, glyphSize: 16, action: close)
             }
-            .overlay {
-                VStack(spacing: 0) {
-                    titleBar
-                    Spacer(minLength: 0)
-                    playbackStatus
-                    Spacer(minLength: 0)
-                    transport
+            HStack(spacing: 2) {
+                if playback.error != nil {
+                    IconButton(symbol: .retry, label: "Retry", tint: DriveStyle.link) { select(movie) }
+                } else {
+                    DrivePlayButton(playback: playback).fixedSize()
                 }
+                if let next, !typeSize.isAccessibilitySize {
+                    IconButton(symbol: .back, label: "Next file", tint: DriveStyle.link, glyphSize: 14) { select(next) }
+                        .rotationEffect(.degrees(180))
+                }
+                Spacer(minLength: 0)
+                DriveSpeedButton(playback: playback, compact: true)
+                IconButton(symbol: .driveList, label: "Play queue", tint: DriveStyle.link, glyphSize: 17) {
+                    showingQueue = true
+                }.disabled(files.isEmpty)
             }
-            .clipShape(pictureShape)
-            .padding(4)
-            .glamoGlass(in: RoundedRectangle(cornerRadius: 27), tint: .white, mediaBackdrop: true)
-            .frame(maxWidth: 440)
-            .driveDialog(isPresented: $showingRates, title: "Playback speed") {
-                DriveSpeedChoices(playback: playback) { showingRates = false }
-            }
-            .fullScreenCover(isPresented: $showingQueue) { queuePicker }
-    }
-
-    private var titleBar: some View {
-        HStack(spacing: 6) {
-            Text(verbatim: movie.displayName)
-                .font(.glam(.subheadline, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 12)
-            windowButton(.close, label: "Close player", action: close)
-        }
-        .padding(.trailing, 3)
-        .background {
-            LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.55), .clear],
-                           startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false).accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder
-    private var playbackStatus: some View {
-        if playback.error != nil || playback.isLoading {
-            let status = playback.error != nil ? "Playback failed"
-                : playback.player.currentItem?.status == .readyToPlay ? "Buffering…" : "Loading…"
-            LocalizedText(status)
-                .font(.glam(.caption, weight: .semibold)).foregroundStyle(.white)
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .modifier(DriveVideoGlass(shape: Capsule(), shade: 0.65, regular: true))
-                .padding(.horizontal, 12)
-        }
-    }
-
-    private var transport: some View {
-        VStack(spacing: 0) {
-            PlayerProgressControl(playback: playback, timeline: playback.timeline, enabled: !playback.isLoading,
-                                  canResume: phase == .active, scrubbing: $scrubbing, overVideo: true)
+            PlayerProgressControl(playback: playback, timeline: playback.timeline,
+                                  enabled: !playback.isLoading && playback.error == nil, canResume: phase == .active,
+                                  scrubbing: $scrubbing, tint: DriveStyle.link)
                 .id(movie.id)
-                .padding(.horizontal, 9)
-            DriveVideoControlGroup {
-                ViewThatFits(in: .horizontal) {
-                    transportButtons(showsResolution: true)
-                    transportButtons(showsResolution: false)
-                    transportButtons(showsResolution: false, showsRateText: false)
-                }
-            }
         }
-        .padding(.horizontal, 4).padding(.bottom, 3)
-        .background {
-            LinearGradient(colors: [.black.opacity(0.58), .black.opacity(0.86)],
-                           startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false).accessibilityHidden(true)
-        }
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .frame(maxWidth: 560)
+        .glamoGlass(in: RoundedRectangle(cornerRadius: 20), tint: GlamoStyle.paper, mediaBackdrop: true)
         .onChange(of: movie.id) { _, _ in scrubbing = false }
+        .fullScreenCover(isPresented: $showingQueue) { queuePicker }
     }
 
-    private func transportButtons(showsResolution: Bool, showsRateText: Bool = true) -> some View {
-        HStack(spacing: 2) {
-            if playback.error != nil {
-                windowButton(.play, label: "Retry") { select(movie) }
+    private var preview: some View {
+        Group {
+            if movie.isAudio {
+                Glyph(symbol: .sound, size: 18, tint: GlamoStyle.accent)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(GlamoStyle.paperMuted)
             } else {
-                DrivePlayButton(playback: playback, videoDiameter: 40).fixedSize()
+                VideoSurface(player: playback.player, fill: false).background(.black)
             }
-            windowButton(.back, label: "Next file", pointsForward: true) {
-                if let nextFile { select(nextFile) }
-            }
-            .disabled(nextFile == nil)
-            Spacer(minLength: 2)
-            if showsResolution, let resolution {
-                Text(verbatim: resolution)
-                    .font(.glam(.caption2, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(.white).fixedSize()
-            }
-            if showsRateText {
-                DriveSpeedButton(playback: playback, compact: true, showingVideoRates: $showingRates).fixedSize()
-            } else {
-                windowButton(.driveSettings, label: "Playback speed") { showingRates = true }
-                    .accessibilityValue(Text(verbatim: driveRateText(playback.speed, locale: locale)))
-            }
-            windowButton(.driveList, label: "Play queue") { showingQueue = true }
-                .disabled(files.isEmpty)
-            windowButton(.driveExpand, label: "Full screen", action: expand)
         }
-    }
-
-    private func windowButton(_ symbol: GlamoGlyph, label: String, pointsForward: Bool = false,
-                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Glyph(symbol: symbol, size: 16, tint: .white)
-                .rotationEffect(.degrees(pointsForward ? 180 : 0))
-        }
-        .buttonStyle(DriveVideoButtonStyle(diameter: 34))
-        .accessibilityLabel(LocalizedStringKey(label))
-        .fixedSize()
+        .frame(width: 48, height: 36)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private var queuePicker: some View {
         ScrollViewReader { proxy in
             DriveFloatingDialog(title: "Play queue") {
                 let status = playback.isPlaying ? "Now playing" : "Current file"
+                if let index = files.firstIndex(where: { $0.id == movie.id }) {
+                    HStack(spacing: 8) {
+                        LocalizedText("File %@ of %@", (index + 1).formatted(), files.count.formatted())
+                            .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                        Spacer(minLength: 0)
+                        Button { proxy.scrollTo(movie.id, anchor: .center) } label: {
+                            LocalizedText("Locate current file")
+                        }.buttonStyle(CompactActionStyle())
+                    }
+                }
                 LazyVStack(spacing: 4) {
                     ForEach(files) { file in
                         let active = file.id == movie.id
@@ -1560,123 +1497,6 @@ struct DriveVideoWindow: View {
             }
         }
         .foregroundStyle(GlamoStyle.ink)
-    }
-}
-
-struct DriveMiniPlayer: View {
-    @ObservedObject var playback: PlaybackController
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .footnote) private var inlineWidth: CGFloat = 408
-    @ScaledMetric(relativeTo: .footnote) private var rateLabelWidth: CGFloat = 42
-    @State private var width: CGFloat = 0
-    let movie: PracticeRecording
-    let expand: () -> Void
-    let close: () -> Void
-
-    var body: some View {
-        let inline = width >= inlineWidth && typeSize < .xxLarge
-        let showsPreview = !typeSize.isAccessibilitySize && width >= (inline ? 480 : 272)
-        let showsExpandTitle = !inline && width >= 300 && typeSize < .xxLarge
-        let layout = inline ? AnyLayout(HStackLayout(spacing: 12))
-                            : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-        return layout {
-            VStack(alignment: .leading, spacing: 5) {
-                expandButton(showsPreview: showsPreview, showsTitle: showsExpandTitle)
-                DriveMiniProgress(timeline: playback.timeline)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            controls(inline: inline).layoutPriority(1)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(maxWidth: 560)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .glamoGlass(in: RoundedRectangle(cornerRadius: 18), tint: GlamoStyle.paper, mediaBackdrop: true)
-    }
-
-    private func expandButton(showsPreview: Bool, showsTitle: Bool) -> some View {
-        Button(action: expand) {
-            HStack(spacing: 8) {
-                if showsPreview { preview }
-                Text(verbatim: movie.displayName)
-                    .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(GlamoStyle.ink)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2).truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                VStack(spacing: 3) {
-                    Glyph(symbol: .driveExpand, size: 18, tint: GlamoStyle.accent)
-                    if showsTitle {
-                        LocalizedText("Full screen").font(.glam(.caption2, weight: .semibold))
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 84)
-                    }
-                }
-                .foregroundStyle(GlamoStyle.accent)
-                .padding(.horizontal, 7).padding(.vertical, 4)
-                .frame(minWidth: 44, minHeight: 44)
-                .background(GlamoStyle.paperMuted.opacity(0.66), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
-            }
-            .frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(Text(verbatim: movie.displayName))
-        .accessibilityHint("Open player")
-    }
-
-    private var preview: some View {
-        Group {
-            if movie.isAudio {
-                Glyph(symbol: .sound, size: 18, tint: GlamoStyle.accent)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(GlamoStyle.paperMuted)
-            } else {
-                VideoSurface(player: playback.player, fill: false).background(.black)
-            }
-        }
-        .frame(width: 48, height: 36)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .allowsHitTesting(false).accessibilityHidden(true)
-    }
-
-    private func controls(inline: Bool) -> some View {
-        let fitsHorizontally = width == 0 || width >= 142 + rateLabelWidth
-        let layout = fitsHorizontally ? AnyLayout(HStackLayout(spacing: 6))
-                                     : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-        return layout {
-            DrivePlayButton(playback: playback).fixedSize()
-            DriveSpeedButton(playback: playback, compact: true).fixedSize()
-            if !inline && fitsHorizontally { Spacer(minLength: 0) }
-            IconButton(symbol: .close, label: "Close player", tint: GlamoStyle.secondary, action: close).fixedSize()
-        }
-        .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
-    }
-}
-
-private struct DriveMiniProgress: View {
-    @ObservedObject var timeline: PlaybackTimeline
-
-    var body: some View {
-        let position = "\(durationLabel(timeline.displayedElapsed)) / \(durationLabel(timeline.duration))"
-        return VStack(spacing: 4) {
-            ViewThatFits(in: .horizontal) {
-                DrivePlayerTimes(timeline: timeline)
-                Text(verbatim: position)
-                    .font(.glam(.footnote, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(GlamoStyle.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .environment(\.layoutDirection, .leftToRight)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            DriveMeter(value: timeline.duration > 0 ? timeline.displayedElapsed / timeline.duration : 0,
-                       tint: GlamoStyle.playbackProgress, thickness: 4)
-                .environment(\.layoutDirection, .leftToRight)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Playback position")
-        .accessibilityValue(Text(verbatim: position))
     }
 }
 

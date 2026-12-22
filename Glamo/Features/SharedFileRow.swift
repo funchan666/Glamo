@@ -63,6 +63,7 @@ struct CloudResourcePreview: View {
                                 retry: resolved == nil ? { attempt += 1 } : nil)
             }
         }
+        .environment(\.previewActions, .shared(item.byteCount))
         .task(id: PreviewRequest(attempt: attempt, locked: locked, capacity: space.capacityBytes, revision: api.cloudDriveRevision)) {
             guard allowed else { dismiss(); return }
             error = nil
@@ -101,13 +102,14 @@ struct CloudPhotoPreview: View {
     @EnvironmentObject private var api: APIClient
     @Environment(\.dismiss) private var dismiss
     @State private var attempt = 0
+    @State private var loaded = false
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
 
     var body: some View {
         GeometryReader { container in
             VStack(spacing: 8) {
-                CloudMediaHeader(title: title)
+                CloudMediaHeader(title: title, showsActions: true)
                 if owner == api.session?.userId.value {
                     AsyncImage(url: url) { phase in
                         switch phase {
@@ -128,33 +130,86 @@ struct CloudPhotoPreview: View {
                                     .onEnded { zoom = min(4, max(1, zoom * $0.magnification)) })
                                 .onTapGesture(count: 2) { zoom = zoom == 1 ? 2 : 1 }
                             }
+                            .onAppear { loaded = true }
                         case .failure:
                             VStack(spacing: 12) {
                                 Glyph(symbol: .photo, size: 52, tint: DriveStyle.link)
                                 LocalizedText("Couldn’t load image").font(.glam(.headline))
-                                LocalizedText("Check your connection and try again.").foregroundStyle(DriveStyle.secondary)
+                                LocalizedText("Check your connection and try again.").foregroundStyle(.white.opacity(0.78))
                                 ActionButton(title: "Try again") { attempt += 1 }
                             }.multilineTextAlignment(.center).padding(.horizontal, 32).frame(maxWidth: 420).frame(maxWidth: .infinity, maxHeight: .infinity)
                         @unknown default: EmptyView()
                         }
                     }.id(attempt)
+                    Button {
+                        zoom = zoom == 1 ? 2 : 1
+                    } label: {
+                        HStack(spacing: 10) {
+                            Glyph(symbol: .driveExpand, size: 16, tint: .white)
+                            Text(zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                        }.padding(.horizontal, 18).frame(minHeight: 44).background(.white.opacity(0.16), in: Capsule())
+                    }.buttonStyle(PressStyle()).accessibilityLabel("Zoom")
+                        .opacity(loaded ? 1 : 0).disabled(!loaded).accessibilityHidden(!loaded)
                 }
             }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }
         .glamoScreenBackground(.black).foregroundStyle(.white).preferredColorScheme(.dark)
+        .onChange(of: url) { _, _ in loaded = false; zoom = 1 }
         .onChange(of: api.session?.userId.value) { _, value in if value != owner { dismiss() } }
+    }
+}
+
+private enum PreviewActions {
+    case owned(CloudDriveNode, ServiceID)
+    case shared(Int64?)
+}
+
+private enum PreviewActionsKey: EnvironmentKey {
+    static let defaultValue: PreviewActions? = nil
+}
+
+private extension EnvironmentValues {
+    var previewActions: PreviewActions? {
+        get { self[PreviewActionsKey.self] }
+        set { self[PreviewActionsKey.self] = newValue }
     }
 }
 
 struct CloudMediaHeader: View {
     let title: String
+    var showsActions = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.previewActions) private var actions
+    @State private var options = false
+    @State private var toast: String?
 
     var body: some View {
         HStack(spacing: 12) {
             IconButton(symbol: .back, label: "Back", tint: .primary, glass: true) { dismiss() }
-            Text(verbatim: title).driveFont(17, relativeTo: .headline, weight: .semibold)
-                .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: title).driveFont(18, relativeTo: .headline, weight: .semibold)
+                .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            if showsActions, let actions {
+                IconButton(symbol: .driveMore, label: "File options", tint: .primary, glass: true) { options = true }
+                    .driveDialog(isPresented: $options) {
+                        switch actions {
+                        case let .owned(node, owner):
+                            CloudDriveEditor(owner: owner, parentID: node.parentId, node: node)
+                        case .shared(let bytes):
+                            VStack(alignment: .leading, spacing: 14) {
+                                SheetHeading(title: "File details", inset: false) { options = false }
+                                Text(verbatim: title).font(.glam(.headline))
+                                if let bytes, bytes > 0 { Text(verbatim: driveBytes(bytes)).foregroundStyle(DriveStyle.secondary) }
+                                Button {
+                                    UIPasteboard.general.string = title
+                                    toast = "File name copied"
+                                } label: { LocalizedText("Copy file name") }
+                                .buttonStyle(DriveDialogButtonStyle(primary: true))
+                            }.padding(20).modifier(ToastOverlay(message: $toast))
+                        }
+                    }
+            } else {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            }
         }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 6)
     }
 }
@@ -203,7 +258,7 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
     @ViewBuilder let page: (Item) -> Page
     @State private var current: Item.ID?
     @State private var interacting = false
-    @State private var documentArea = CGRect.zero
+    @Environment(\.layoutDirection) private var direction
     @GestureState private var drag: CGFloat = 0
     @State private var showHint = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -217,10 +272,10 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
                 page(item)
                     .id(item.id)
                     .overlay(alignment: .bottom) {
-                        if showHint && items.count > 1 && documentArea.isEmpty && !interacting {
-                            LocalizedText("Swipe up or down for another file").font(.glam(.footnote))
+                        if showHint && items.count > 1 && !interacting {
+                            LocalizedText("Swipe left or right for another file").font(.glam(.footnote))
                                 .foregroundStyle(.white).padding(12).background(.black.opacity(0.72), in: Capsule())
-                                .padding(24).allowsHitTesting(false)
+                                .padding(.bottom, 66).padding(.horizontal, 20).allowsHitTesting(false)
                         }
                     }
                     .task {
@@ -228,30 +283,29 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
                         showHint = false
                     }
                     .onPreferenceChange(PreviewInteraction.self) { interacting = $0 }
-                    .onPreferenceChange(DocumentPreviewArea.self) { documentArea = $0 }
-                    .offset(y: reduceMotion || interacting ? 0 : drag)
+                    .offset(x: reduceMotion || interacting ? 0 : drag)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: drag == 0)
                     .simultaneousGesture(DragGesture(minimumDistance: 25)
                         .updating($drag) { gesture, offset, _ in
-                            guard !interacting, !documentArea.contains(gesture.startLocation), abs(gesture.translation.height) > abs(gesture.translation.width) * 1.5 else { return }
-                            offset = max(-88, min(88, gesture.translation.height * 0.4))
+                            guard !interacting, abs(gesture.translation.width) > abs(gesture.translation.height) * 1.8 else { return }
+                            offset = max(-88, min(88, gesture.translation.width * 0.4))
                         }
                         .onEnded { gesture in
-                            let distance = gesture.translation.height
-                            guard !interacting, !documentArea.contains(gesture.startLocation), abs(distance) > abs(gesture.translation.width) * 1.5,
-                                  abs(distance) >= min(90, geometry.size.height * 0.15)
-                                  || abs(gesture.predictedEndTranslation.height) >= 190 else { return }
-                            move(distance < 0 ? 1 : -1)
+                            let distance = gesture.translation.width
+                            guard !interacting, abs(distance) > abs(gesture.translation.height) * 1.8,
+                                  abs(distance) >= min(90, geometry.size.width * 0.24)
+                                    || abs(gesture.predictedEndTranslation.width) >= 190 else { return }
+                            move((distance < 0) == (direction == .leftToRight) ? 1 : -1)
                         })
-                    .accessibilityScrollAction { direction in
-                        switch direction {
-                        case .bottom: move(1)
-                        case .top: move(-1)
+                    .accessibilityScrollAction { edge in
+                        switch edge {
+                        case .trailing: move(1)
+                        case .leading: move(-1)
                         default: break
                         }
                     }
             }
-        }.coordinateSpace(name: "file-preview").glamoScreenBackground(.black)
+        }.glamoScreenBackground(.black)
     }
 
     private func move(_ offset: Int) {
@@ -294,6 +348,7 @@ struct OwnedPreviewPage: View {
                 CloudMediaStatus(title: node.name, loading: "Preparing file…", error: error, retry: { attempt += 1 })
             }
         }
+        .environment(\.previewActions, verified.map { PreviewActions.owned($0, owner) })
         .task(id: [String(api.cloudDriveRevision), String(attempt), capacity.capacityBytes.map { String($0) } ?? "unknown"]) {
             verified = nil
             error = nil

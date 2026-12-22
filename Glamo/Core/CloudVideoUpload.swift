@@ -53,9 +53,10 @@ struct CloudUploadCheckpoint {
 }
 
 extension APIClient {
-    func uploadCloudFile(file: URL, name: String, owner: ServiceID, limits: TransferLimits, available: Int64,
+    func uploadCloudFile(file: URL, name: String, owner: ServiceID, parentID: Int64 = 0, limits: TransferLimits, available: Int64,
                          checkpoint: CloudUploadCheckpoint?, remember: (CloudUploadCheckpoint) -> Void,
                          preflight: (Int64) async throws -> Void,
+                         transferred: @escaping @MainActor @Sendable (Int64) -> Void,
                          progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
         guard session?.userId == owner else { throw GlamoError.unauthorized }
         guard let name = name.nilIfBlank else { throw CloudVideoUploadError.invalidFile }
@@ -80,7 +81,7 @@ extension APIClient {
                     throw CloudVideoUploadError.invalidStorageResponse
                 }
                 try await putCloudParts(input, md5: md5, key: key, url: url, owner: owner,
-                                        rate: limits.rate, progress: progress)
+                                        rate: limits.rate, transferred: transferred, progress: progress)
             }
             state = CloudUploadCheckpoint(owner: owner, name: name, md5: md5, sessionID: sessionID,
                                           fileKey: key, confirmed: initial.instantUpload)
@@ -98,14 +99,14 @@ extension APIClient {
         try await preflight(size)
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
-        let payload: [String: Any] = ["parentId": 0, "sessionId": state.sessionID, "url": state.fileKey,
+        let payload: [String: Any] = ["parentId": parentID, "sessionId": state.sessionID, "url": state.fileKey,
                                       "fileName": name, "coverFile": false]
         let body = try JSONSerialization.data(withJSONObject: payload)
         do {
             let record: CloudUploadRecord = try await cloudUploadRequest("/net-disk/createFile", owner: owner,
                                                                         method: "POST", body: body)
             guard session?.userId == owner, let id = Int64(record.ecloudId.value), id > 0, record.exist != false,
-                  Int64(record.parentId.value) == 0, Int64(record.fileSize.value) == size else {
+                  Int64(record.parentId.value) == parentID, Int64(record.fileSize.value) == size else {
                 throw CloudVideoUploadError.confirmationUncertain
             }
             uploadSizes.record(owner: owner, id: id, flowID: record.id?.value, bytes: size)
@@ -120,7 +121,7 @@ extension APIClient {
     }
 
     private func putCloudParts(_ input: CloudUploadFile, md5: String, key: String, url: String,
-                               owner: ServiceID, rate: Int?,
+                               owner: ServiceID, rate: Int?, transferred: @escaping @MainActor @Sendable (Int64) -> Void,
                                progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
         try Task.checkCancellation()
         let size = input.size
@@ -146,10 +147,12 @@ extension APIClient {
             let bytes = try await input.readPart(min(CloudUploadFile.partSize, Int(size - uploaded)))
             let base = uploaded
             let tag = try await storage.upload(bytes, to: part.url) { sent in
+                transferred(min(base + sent, size))
                 progress(0.20 + 0.77 * Double(base + sent) / Double(size))
             }
             tags.append(tag)
             uploaded += Int64(bytes.count)
+            transferred(uploaded)
             progress(0.20 + 0.77 * Double(uploaded) / Double(size))
         }
         try await input.verifyUploadedBytes(md5: md5)

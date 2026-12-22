@@ -197,7 +197,6 @@ struct VideoSearchResultsView: View {
         GeometryReader { container in
             VStack(spacing: 0) {
                 header
-                    .padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
                     .frame(maxWidth: 680).frame(maxWidth: .infinity)
                 GeometryReader { contentSpace in
                     Group {
@@ -257,33 +256,9 @@ struct VideoSearchResultsView: View {
     }
 
     private var header: some View {
-        let hasResults = !results.entries.isEmpty || !results.resources.isEmpty
-        return HStack(spacing: 10) {
-            IconButton(symbol: .back, label: "Back", glass: true, action: goBack)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    resultTitle.fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
-                    if hasResults { resultCount.fixedSize() }
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    resultTitle
-                    if hasResults { resultCount }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .foregroundStyle(DriveStyle.ink)
-    }
-
-    private var resultTitle: some View {
-        LocalizedText("Search results").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-    private var resultCount: some View {
         let count = max(results.resources.count, results.entries.count)
-        return LocalizedText(count == 1 ? "%@ item" : "%@ items", count.formatted(.number.locale(locale)))
-            .font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary).monospacedDigit()
+        let subtitle = count == 0 ? nil : L10n.format(count == 1 ? "%@ item" : "%@ items", [count.formatted(.number.locale(locale))])
+        return AppNavigationHeader(title: "Search results", subtitle: subtitle, back: goBack)
     }
 
     @ViewBuilder private func emptyResults(in space: CGSize) -> some View {
@@ -294,7 +269,7 @@ struct VideoSearchResultsView: View {
             DriveWorkspaceEmpty(artwork: "DriveConnectionArtwork", artworkWidth: artworkWidth,
                                 title: "Couldn’t load files", message: error) {
                 Button(action: refresh) { LocalizedText("Try again") }
-                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false, radius: 8))
+                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
             }
         } else {
             DriveWorkspaceEmpty(artwork: "DriveSearchEmptyArtwork", artworkWidth: artworkWidth,
@@ -303,7 +278,7 @@ struct VideoSearchResultsView: View {
                     returnToSearch(true)
                     dismiss()
                 } label: { LocalizedText("Clear search") }
-                    .buttonStyle(DriveEmptyActionStyle())
+                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
                 Button {
                     if let url = BrowserLessonSearch(query: search).url { browserSearch = PolicyDocument(title: "Web search", url: url) }
                 } label: { LocalizedText("Search the web") }
@@ -441,6 +416,7 @@ struct LinkedVideoView: View {
         }.glamoScreenBackground(showingClips ? .black : GlamoStyle.background)
             .foregroundStyle(showingClips ? .white : GlamoStyle.ink)
             .preferredColorScheme(showingClips ? .dark : .light)
+            .statusBarHidden(showingClips)
             .modifier(PlayerPagingAccess(entries: feed.entries, selectedID: $activeID,
                                          watchOptionsPresented: $watchOptionsPresented, tailID: morePageID, players: players))
             .onAppear {
@@ -870,6 +846,7 @@ private struct ClipPage: View {
     @State private var resumeAfterInterruption = false
     @State private var options = false
     @State private var optionsPage = OptionsPage.actions
+    @State private var fromPlaybackOptions = false
     @State private var footerHeight: CGFloat = 88
     @State private var fitsVideo: Bool? = nil
     @State private var preferredResolution = CGSize.zero
@@ -1071,17 +1048,20 @@ private struct ClipPage: View {
                             }
                         }
                     }
-                    .allowsHitTesting(!options)
-                    .accessibilityHidden(options)
-
-                    if options {
-                        playerOptions(landscape: landscape, bottomClearance: scrollControls ? 0 : footerHeight)
-                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, compact ? 4 : 8).padding(.bottom, 4)
             .padding(insets)
+            .allowsHitTesting(!options).accessibilityHidden(options)
+            .overlay {
+                if options {
+                    Color.black.opacity(0.45).ignoresSafeArea().onTapGesture(perform: closeOptions)
+                        .accessibilityHidden(true)
+                    playerOptions(landscape: landscape, bottomClearance: scrollControls ? 0 : footerHeight)
+                        .padding(insets)
+                }
+            }
         }
     }
 
@@ -1124,9 +1104,11 @@ private struct ClipPage: View {
     private func playerCenter(compact: Bool) -> some View {
         if active, visible, !pagingGate, !editor {
             VStack(spacing: 16) {
-                if accessChecked, !allowed {
+                if !accessChecked {
+                    ProgressView().tint(.white).padding(20).background(.black.opacity(0.52), in: Circle())
+                } else if !allowed {
                     playerNotice(title: quota.canRequestReward(for: .watch, premium: commerce.premium)
-                                 ? "Daily viewing limit reached" : "Playback unavailable",
+                                 ? "Daily preview limit reached" : "Playback unavailable",
                                  actionTitle: "Get more views", action: showWatchOptions)
                 } else if let error = playback.error {
                     playerNotice(title: "Couldn’t play this video", message: error, actionTitle: "Retry") {
@@ -1142,12 +1124,9 @@ private struct ClipPage: View {
                         playback.play()
                     }
                 } else {
-                    if allowed, playback.isLoading || !firstFrameReady {
-                        DrivePlaybackActivityNotice(title: currentClip.title, buffering: firstFrameReady)
-                    } else if allowed && firstFrameReady {
-                        DrivePlaybackControls(playback: playback, overVideo: true, compact: compact)
-                            .disabled(!canControlPlayback)
-                    }
+                    FullScreenPlayerControlsView(playback: playback, title: currentClip.title, buffering: firstFrameReady,
+                                                 compact: compact, firstFrameReady: firstFrameReady)
+                        .disabled(!canControlPlayback)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -1245,18 +1224,23 @@ private struct ClipPage: View {
         .accessibilityAddTraits(fitting ? .isSelected : [])
     }
 
+    private var backToPlaybackOptions: (() -> Void)? {
+        guard fromPlaybackOptions else { return nil }
+        return { openOptions(.actions) }
+    }
+
     @ViewBuilder
     private func playerOptions(landscape: Bool, bottomClearance: CGFloat) -> some View {
         switch optionsPage {
         case .speed:
             DriveVideoSpeedOverlay(playback: playback, landscape: landscape,
-                                   bottomClearance: bottomClearance, close: closeOptions)
+                                   bottomClearance: bottomClearance, back: backToPlaybackOptions, close: closeOptions)
         case .quality:
             LinkedVideoQualityPicker(playback: playback, selected: $preferredResolution, landscape: landscape,
-                                     bottomClearance: bottomClearance, close: closeOptions)
+                                     bottomClearance: bottomClearance, back: backToPlaybackOptions, close: closeOptions)
         case .queue:
             LinkedVideoQueue(entries: queue, currentID: queueEntryID, currentDuration: playback.timeline.duration,
-                             close: closeOptions, select: selectQueueEntry)
+                             back: backToPlaybackOptions, close: closeOptions, select: selectQueueEntry)
         case .actions:
             DriveVideoBottomOverlay(title: "Playback options", landscape: landscape,
                                     bottomClearance: bottomClearance, close: closeOptions) {
@@ -1271,9 +1255,9 @@ private struct ClipPage: View {
         let heightFormat = FloatingPointFormatStyle<Double>(locale: locale).precision(.fractionLength(0))
         let quality = height.isFinite && height > 0
             ? heightFormat.format(height) + "p"
-            : nil
+            : L10n.text((playback.player.currentItem?.asset as? AVURLAsset)?.url.pathExtension.lowercased() == "m3u8" ? "Auto" : "Original")
         return VStack(spacing: 0) {
-            optionButton("Playback speed", symbol: .driveSettings, color: Color(red: 0.0, green: 0.52, blue: 0.26),
+            optionButton("Playback speed", symbol: .speed, color: Color(red: 0.0, green: 0.52, blue: 0.26),
                          value: driveRateText(playback.speed, locale: locale)) { openOptions(.speed) }
             Divider().overlay(.white.opacity(0.18)).padding(.leading, 42)
             optionButton("Resolution", symbol: .feed, color: Color(red: 0.82, green: 0.19, blue: 0.25),
@@ -1376,6 +1360,7 @@ private struct ClipPage: View {
             resumeAfterSheet = playback.intendsPlayback
             playback.pause()
         }
+        fromPlaybackOptions = options && optionsPage == .actions && page != .actions
         optionsPage = page
         options = true
     }
@@ -1524,6 +1509,7 @@ private struct LinkedVideoQueue: View {
     let entries: [PlaybackQueueEntry]
     let currentID: String
     let currentDuration: Double
+    let back: (() -> Void)?
     let close: () -> Void
     let select: (String) -> Void
     @EnvironmentObject private var library: LibraryStore
@@ -1533,7 +1519,7 @@ private struct LinkedVideoQueue: View {
 
     var body: some View {
         ScrollViewReader { scroll in
-            DriveVideoBottomOverlay(title: "Play queue", landscape: false, centered: true, close: close) {
+            DriveVideoBottomOverlay(title: "Play queue", landscape: false, centered: true, back: back, close: close) {
                 VStack(alignment: .leading, spacing: 4) {
                     if let index = entries.firstIndex(where: { $0.id == currentID }) {
                         LocalizedText("File %@ of %@", (index + 1).formatted(.number.locale(locale)),
@@ -1611,6 +1597,7 @@ private struct LinkedVideoQualityPicker: View {
     @Binding var selected: CGSize
     let landscape: Bool
     let bottomClearance: CGFloat
+    let back: (() -> Void)?
     let close: () -> Void
     @State private var resolutions: [Resolution] = []
     @State private var checking = true
@@ -1618,7 +1605,7 @@ private struct LinkedVideoQualityPicker: View {
     @State private var refreshID = UUID()
     var body: some View {
         DriveVideoBottomOverlay(title: "Resolution", landscape: landscape,
-                                bottomClearance: bottomClearance, close: close) {
+                                bottomClearance: bottomClearance, back: back, close: close) {
             choices
         }
         .task(id: refreshID) { await inspectVideo() }
@@ -1758,7 +1745,11 @@ struct PlayerProgressControl: View {
     private var displayedPosition: Double { scrubbing ? scrubPosition : timeline.displayedElapsed }
 
     var body: some View {
-        if overVideo {
+        if timeline.duration <= 0 && !scrubbing {
+            if !overVideo {
+                ProgressView().tint(tint).frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Loading…")
+            }
+        } else if overVideo {
             videoTimeline
         } else if showsInlineTimes {
             VStack(spacing: 0) {
@@ -1910,6 +1901,8 @@ struct GlamoScrubber: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(trackTint).frame(height: trackHeight)
                 Capsule().fill(tint).frame(width: geometry.size.width * fraction, height: trackHeight)
+                Circle().fill(tint).frame(width: 12, height: 12)
+                    .offset(x: max(0, geometry.size.width - 12) * fraction)
             }.frame(height: 44).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).updating($dragging) { _, state, _ in state = true }.onChanged { gesture in
                     if !editing { editing = true; onEditingChanged(true) }

@@ -142,6 +142,7 @@ struct LessonLibrarySnapshot: Codable {
     var remotePlayback: [RemotePlaybackRecord]? = nil
     var packageCollections: [DriveCollection]? = nil
     var playbackHistoryClearedAt: Date? = nil
+    var hiddenTransfers: Set<String>? = nil
 }
 struct PlaybackQueueEntry: Identifiable, Equatable {
     let id: String

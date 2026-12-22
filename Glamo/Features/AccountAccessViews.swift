@@ -45,7 +45,7 @@ struct AccountBusyModifier: ViewModifier {
             .overlay {
                 if let message = accountAccess.busyMessage {
                     ZStack {
-                        Color.black.opacity(0.18).ignoresSafeArea(.container, edges: .all)
+                        Color.black.opacity(0.42).ignoresSafeArea(.container, edges: .all)
                         AccountLoadingIndicator(title: message).padding(24)
                     }.accessibilityAddTraits(.isModal)
                 }
@@ -140,14 +140,87 @@ final class PolicyBrowserState: ObservableObject {
     func goBack() { webView?.goBack() }
 }
 
+struct AppNavigationHeader: View {
+    let title: String
+    var subtitle: String? = nil
+    let back: () -> Void
+
+    var body: some View {
+        HStack {
+            IconButton(symbol: .back, label: "Back", glass: true, glyphSize: 15, action: back)
+            VStack(spacing: 2) {
+                LocalizedText(title).driveFont(18, relativeTo: .headline, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle { Text(verbatim: subtitle).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary) }
+            }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+        }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8).background(.bar)
+    }
+}
+
+private struct AccountSettingsPage<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        GeometryReader { container in
+            VStack(spacing: 0) {
+                AppNavigationHeader(title: title) { dismiss() }
+                ScrollView {
+                    content().padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity).padding(.bottom, 28)
+                }.scrollBounceBehavior(.basedOnSize)
+            }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
+        }.driveScreenBackground().presentationDragIndicator(.visible)
+    }
+}
+
+struct AccountEmailPage: View {
+    var invitation: EmailInvite? = nil
+    @Environment(\.locale) private var locale
+    var body: some View {
+        GeometryReader { container in
+            ScrollView {
+                EmailAccountSheet(invitation: invitation)
+                    .frame(maxWidth: 520).frame(maxWidth: .infinity).padding(.bottom, 28)
+            }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
+                .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
+        }
+        .environment(\.layoutDirection, AppLanguage.from(locale).direction)
+        .driveScreenBackground()
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
 struct PolicyBrowser: View {
     let document: PolicyDocument
     var webSearch = false
     @Environment(\.dismiss) private var dismiss
     @StateObject private var state = PolicyBrowserState()
+    @EnvironmentObject private var api: APIClient
+
+    private var pageURL: URL {
+        let url = document.url
+        guard !webSearch, url == api.configuration.termsURL || url == api.configuration.privacyURL,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        var query = components.queryItems ?? []
+        if !query.contains(where: { $0.name == "embed" }) {
+            query.append(URLQueryItem(name: "embed", value: "1"))
+            components.queryItems = query
+        }
+        return components.url ?? url
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeading { dismiss() }
+            if webSearch {
+                SheetHeading { dismiss() }
+            } else {
+                AppNavigationHeader(title: document.title) {
+                    if state.canGoBack { state.goBack() } else { dismiss() }
+                }
+            }
             if webSearch {
                 HStack(spacing: 12) {
                     IconButton(symbol: .back, label: "Back") { state.goBack() }
@@ -162,7 +235,7 @@ struct PolicyBrowser: View {
                 .padding(.horizontal, 16).padding(.bottom, 8)
             }
             ZStack {
-                PolicyWebView(url: document.url, state: state, webSearch: webSearch)
+                PolicyWebView(url: pageURL, state: state, webSearch: webSearch)
                     .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
                     .accessibilityHidden(state.loading || state.error != nil)
                 if let error = state.error {
@@ -188,6 +261,29 @@ struct PolicyWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        if !webSearch, URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "embed", value: "1")) == true {
+            let style = """
+            if (location.hostname === "www.ecloud.website" && ["/terms.html", "/privacy.html"].includes(location.pathname)
+                && new URLSearchParams(location.search).get("embed") === "1") {
+                const css = document.createElement("style")
+                css.textContent = `
+                    h1, h2 { letter-spacing: normal !important; overflow-wrap: anywhere; }
+                    h1 { font-size: 1.85rem !important; line-height: 1.2 !important; }
+                    body { background: white !important; }
+                `
+                document.head.appendChild(css)
+                const links = [...document.querySelectorAll("a[href]")]
+                const home = links.find(link => link.textContent.includes("Back to Ecloud"))
+                const bar = home?.parentElement
+                if (bar && bar.querySelectorAll("a").length === 2 && !bar.querySelector("main, h1, p, article")) {
+                    bar.hidden = true
+                    bar.style.display = "none"
+                }
+            }
+            """
+            configuration.userContentController.addUserScript(WKUserScript(source: style, injectionTime: .atDocumentEnd,
+                                                                            forMainFrameOnly: true, in: .defaultClient))
+        }
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
@@ -290,6 +386,7 @@ struct PolicyWebView: UIViewRepresentable {
 
 struct AccountSettingsSection: View {
     let showActivity: () -> Void
+    let showShares: () -> Void
     @Environment(\.locale) private var locale
     @State private var helpPresented = false
     @State private var agreementsPresented = false
@@ -319,6 +416,8 @@ struct AccountSettingsSection: View {
                                    symbol: .driveActivity,
                                    tint: Color(red: 0.08, green: 0.79, blue: 0.91))
                 }.accessibilityIdentifier("account.transfers")
+                rowDivider
+                Button(action: showShares) { AccountMenuRow(title: "My shares", symbol: .driveShare) }
                 rowDivider
                 AccountEmailEntry().disabled(unavailable || clearingCache)
                 rowDivider
@@ -355,10 +454,10 @@ struct AccountSettingsSection: View {
         }
         .buttonStyle(PressStyle())
         .task { await refreshCache() }
-        .driveDialog(isPresented: $languagePicker, title: "Choose your language") { LanguagePicker() }
-        .driveDialog(isPresented: $playbackSettings, maxWidth: 420, title: "Playback settings") { PlaybackSettingsSheet() }
-        .driveDialog(isPresented: $helpPresented, maxWidth: 460, title: "Help & feedback") { AccountHelpView() }
-        .driveDialog(isPresented: $agreementsPresented, maxWidth: 460, title: "User Agreement") { AccountAgreementView() }
+        .sheet(isPresented: $languagePicker) { AccountSettingsPage(title: "Choose your language") { LanguagePicker() } }
+        .sheet(isPresented: $playbackSettings) { AccountSettingsPage(title: "Playback settings") { PlaybackSettingsSheet() } }
+        .sheet(isPresented: $helpPresented) { AccountSettingsPage(title: "Help & feedback") { AccountHelpView() } }
+        .sheet(isPresented: $agreementsPresented) { AccountSettingsPage(title: "User Agreement") { AccountAgreementView() } }
     }
 
     private func refreshCache() async {
@@ -559,7 +658,7 @@ private struct AccountEmailEntry: View {
                 .privacySensitive(maskedEmail != nil)
         }
         .accessibilityIdentifier("account.email")
-        .driveDialog(isPresented: $presented, maxWidth: 420) { EmailAccountSheet() }
+        .sheet(isPresented: $presented) { AccountEmailPage() }
     }
 }
 
@@ -573,10 +672,14 @@ private struct AccountMenuRow: View {
             .foregroundStyle(DriveStyle.ink)
             .fixedSize(horizontal: false, vertical: true)
         return HStack(spacing: 14) {
-            Glyph(symbol: symbol, size: 24, tint: DriveStyle.link).frame(width: 30, height: 32)
+            Glyph(symbol: symbol, size: 24, tint: tint).frame(width: 30, height: 32)
             if let detail {
-                let value = LocalizedText(detail).driveFont(14, relativeTo: .footnote)
-                    .foregroundStyle(DriveStyle.secondary).fixedSize(horizontal: false, vertical: true)
+                let reward = detail == "1 free day of Plus"
+                let value = LocalizedText(detail).driveFont(14, relativeTo: .footnote, weight: reward ? .semibold : .regular)
+                    .foregroundStyle(reward ? DriveStyle.link : DriveStyle.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, reward ? 8 : 0).padding(.vertical, reward ? 5 : 0)
+                    .background(DriveStyle.link.opacity(reward ? 0.09 : 0), in: Capsule())
                 DriveSettingLabel(label: rowTitle, value: value)
             } else {
                 rowTitle.frame(maxWidth: .infinity, alignment: .leading)

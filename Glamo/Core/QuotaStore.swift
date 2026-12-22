@@ -35,6 +35,14 @@ final class QuotaStore: ObservableObject {
     var unlimited: Bool { isUnlimited(.watch) }
     var watchesLeft: Int { max(0, (usage?.watchBaseForDay ?? 0) + (usage?.extraWatches ?? 0) - (usage?.watchSpend ?? usage?.watched.count ?? 0)) }
     var collectionsLeft: Int { max(0, (remote?.favoriteBaseLimit ?? 5) + (usage?.extraCollections ?? 0) - (usage?.collectSpend ?? 0)) }
+    func dailyAllowance(_ kind: AllowanceKind) -> Int? {
+        guard let usage else { return nil }
+        switch kind {
+        case .watch: return usage.watchBaseForDay.map { $0 + usage.extraWatches }
+        case .collect: return (remote?.favoriteBaseLimit ?? 5) + (usage.extraCollections ?? 0)
+        }
+    }
+
     func isUnlimited(_ kind: AllowanceKind) -> Bool { kind == .watch && completedAds(kind) >= 4 }
     func completedAds(_ kind: AllowanceKind) -> Int {
         kind == .watch ? usage?.completedRewardIDs.count ?? 0 : usage?.collectRewardIDs?.count ?? 0

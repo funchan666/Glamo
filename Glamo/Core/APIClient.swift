@@ -449,10 +449,10 @@ final class APIClient: ObservableObject {
 
     private static let cloudResourcePath = "/app-api/ecloud/resource"
 
-    private func activeShareCount(owner: ServiceID) async throws -> Int {
+    func activeShares(owner: ServiceID) async throws -> [LandingResource] {
         var page = 1
         var seen = Set<String>()
-        var active = 0
+        var active: [LandingResource] = []
         let now = Date()
         while true {
             let data: LandingResourcePage = try await perform("/app-api/ecloud/advertisement/page",
@@ -473,7 +473,7 @@ final class APIClient: ObservableObject {
                         if end <= now { continue }
                     }
                 }
-                active += 1
+                active.append(row)
             }
             if seen.count >= total { return active }
             guard seen.count > prior else { throw GlamoError.invalidResponse }
@@ -484,7 +484,7 @@ final class APIClient: ObservableObject {
     func createShare(node: CloudDriveNode, owner: ServiceID, freeLimit: Int?) async throws -> URL {
         guard node.id > 0 else { throw GlamoError.invalidResponse }
         if let freeLimit {
-            guard try await activeShareCount(owner: owner) < freeLimit else { throw TransferRestriction.sharing }
+            guard try await activeShares(owner: owner).count < freeLimit else { throw TransferRestriction.sharing }
         }
         let payload: [String: Any] = ["ecloudIds": [node.id], "packageName": configuration.servicePackageName]
         let body = try JSONSerialization.data(withJSONObject: payload)

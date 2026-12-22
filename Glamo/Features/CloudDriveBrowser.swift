@@ -98,6 +98,7 @@ struct CloudDriveListing: View {
     var canUseGrid = false
     var path: [String] = []
     var emptyAction: (() -> Void)? = nil
+    var folderUpload: (() -> Void)? = nil
     var browseDevice: (() -> Void)? = nil
     @AppStorage("drive.cloudGrid") private var useGrid = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -122,6 +123,7 @@ struct CloudDriveListing: View {
     @State private var media: Media?
     @State private var resolving: CloudDriveNode?
     @State private var unlock = false
+    @State private var storagePlans = false
     @State private var mediaError: String?
     @State private var guide = false
     @State private var played = false
@@ -142,17 +144,23 @@ struct CloudDriveListing: View {
     var body: some View {
         let nodes = displayNodes
         return VStack(alignment: .leading, spacing: 8) {
-            if history == nil, keyword == nil, let used = capacity.usedBytes, let limit = capacity.capacityBytes, used > limit {
-                Button { unlock = true } label: {
+            if history == nil, keyword == nil, let used = capacity.usedBytes, let limit = capacity.capacityBytes, used >= limit {
+                Button {
+                    if commerce.hasVerifiedMembership { unlock = true }
+                    else { storagePlans = true }
+                } label: {
                     HStack {
                         Glyph(symbol: .lock, size: 24, tint: GlamoStyle.danger)
                         VStack(alignment: .leading, spacing: 4) {
-                            LocalizedText("Not enough cloud space").font(.glam(.headline))
+                            LocalizedText("Cloud storage full").font(.glam(.headline))
                             Text(verbatim: "\(driveBytes(used)) / \(driveBytes(limit))").font(.glam(.footnote))
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         LocalizedText(commerce.hasVerifiedMembership ? "Cloud storage" : "Get Plus").font(.glam(.footnote, weight: .semibold))
+                            .multilineTextAlignment(.center).foregroundStyle(.white).padding(.horizontal, 12).frame(minHeight: 44)
+                            .background(DriveStyle.link, in: Capsule())
                     }.multilineTextAlignment(.leading).padding(12).foregroundStyle(GlamoStyle.danger)
                     .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(GlamoStyle.danger.opacity(0.26)) }
                 }.buttonStyle(PressStyle())
             }
             if let mediaError { ErrorNote(message: mediaError) }
@@ -184,8 +192,7 @@ struct CloudDriveListing: View {
                         }
                     }
                 } else {
-                    let isFolderListing = (parentID ?? 0) > 0
-                    DriveGroupedRows(items: nodes, hasCard: !isFolderListing) { node in
+                    DriveGroupedRows(items: nodes) { node in
                         HStack(spacing: 4) {
                             Button { open(node) } label: { nodeLabel(node, withCover: true) }
                                 .buttonStyle(PressStyle())
@@ -222,6 +229,7 @@ struct CloudDriveListing: View {
         }
         .onChange(of: incomingShareID) { _, _ in
             guide = false
+            storagePlans = false
             played = false
             resolving = nil
             media = nil
@@ -233,6 +241,7 @@ struct CloudDriveListing: View {
         .driveDialog(item: $options) { node in
             CloudDriveEditor(owner: owner, parentID: node.parentId, node: node)
         }
+        .fullScreenCover(isPresented: $storagePlans) { MembershipView() }
         .driveDialog(isPresented: $unlock) { CloudSpaceNotice(insufficient: true) }
         .interstitialGuide(isPresented: $guide, ads: ads)
         .fullScreenCover(item: $media, onDismiss: returnedFromMedia) { item in
@@ -296,22 +305,23 @@ struct CloudDriveListing: View {
                     if let position { DriveMeter(value: position.fraction, thickness: 4) }
                 }
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline)
-                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2, reservesSpace: true)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2, reservesSpace: !withCover)
                     .truncationMode(.middle)
-                Text(verbatim: detail.isEmpty ? " " : detail)
-                    .driveFont(12, relativeTo: .caption, weight: locked ? .semibold : .regular)
-                    .foregroundStyle(locked ? GlamoStyle.danger : DriveStyle.secondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
-                    .accessibilityHidden(detail.isEmpty)
+                if !detail.isEmpty {
+                    Text(verbatim: detail)
+                        .driveFont(12, relativeTo: .caption, weight: locked ? .semibold : .regular)
+                        .foregroundStyle(locked ? GlamoStyle.danger : DriveStyle.secondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if resolving?.id == node.id { ProgressView() }
         }
         .multilineTextAlignment(.leading).padding(.leading, withCover ? 5 : 0)
-        .padding(.vertical, 5).frame(minHeight: withCover ? 53 : 44)
+        .padding(.vertical, 5).frame(minHeight: withCover ? 60 : 64)
         .contentShape(Rectangle())
     }
 
@@ -330,6 +340,9 @@ struct CloudDriveListing: View {
         } else {
             DriveWorkspaceEmpty(artwork: "DriveFolderArtwork", artworkWidth: 140,
                                 title: "This folder is empty", message: nil) {
+                if let folderUpload {
+                    Button(action: folderUpload) { LocalizedText("Upload files") }.buttonStyle(DrivePrimaryButtonStyle())
+                }
                 if let emptyAction {
                     Button(action: emptyAction) { LocalizedText("New folder") }
                         .buttonStyle(DriveEmptyActionStyle())
@@ -537,21 +550,25 @@ struct CloudFolderPage: View {
     @EnvironmentObject private var capacity: CloudSpaceStore
     @Environment(\.dismiss) private var dismiss
     @State private var creating = false
+    @State private var picker = DriveMediaPicker()
+    @State private var adding = false
+    @State private var uploadPhotos: Bool?
+    @State private var createAfterClosing = false
     @State private var refresh = 0
     @State private var detail: DriveCollection?
 
     var body: some View {
         let folderID = node?.id ?? 0
-        let title = node?.withFlowDetail(detail).name ?? "Ecloud"
+        let title = node?.withFlowDetail(detail).name ?? L10n.text("Cloud drive")
         let locked = node.flatMap { capacity.isLocked($0) } == true
         return GeometryReader { container in
             VStack(spacing: 8) {
                 HStack {
                     IconButton(symbol: .back, label: node == nil ? "Back" : "Parent folder", glass: true) { dismiss() }
-                    Text(verbatim: title).driveFont(20, relativeTo: .headline, weight: .semibold)
+                    Text(verbatim: title).driveFont(18, relativeTo: .headline, weight: .semibold)
                         .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity)
                         .accessibilityAddTraits(.isHeader)
-                    IconButton(symbol: .driveAdd, label: "New folder", glass: true) { creating = true }
+                    IconButton(symbol: .driveAdd, label: "Add files", glass: true) { adding = true }
                         .disabled(locked)
                 }
                 if !parentPath.isEmpty {
@@ -565,8 +582,9 @@ struct CloudFolderPage: View {
                     CloudDriveListing(owner: owner, parentID: folderID, refresh: refresh,
                                       canUseGrid: width >= 300 && !driveHasReservedRegion(container),
                                       path: parentPath + [title],
-                                      emptyAction: locked ? nil : { creating = true })
-                        .padding(.vertical, 12)
+                                      emptyAction: locked ? nil : { if node == nil { adding = true } else { creating = true } },
+                                      folderUpload: locked ? nil : { adding = true })
+                        .padding(.top, 12).padding(.bottom, 28)
                 }
                 .refreshable {
                     refresh &+= 1
@@ -584,6 +602,24 @@ struct CloudFolderPage: View {
                   let value = try? await api.cloudResourceDetail(link: link, owner: owner),
                   !Task.isCancelled, api.session?.userId == owner else { return }
             detail = value
+        }
+        .modifier(DriveUploadPresenter(picker: $picker, destination: node))
+        .driveDialog(isPresented: $adding, title: "Add files", onDismiss: {
+            guard !locked, api.session?.userId == owner else { return }
+            if createAfterClosing { createAfterClosing = false; creating = true; return }
+            if let photos = uploadPhotos {
+                uploadPhotos = nil
+                picker.openUpload(owner: owner, photos: photos)
+            }
+        }) {
+            VStack(spacing: 8) {
+                Button { uploadPhotos = true; adding = false } label: { LocalizedText("Upload from Photos") }
+                    .buttonStyle(DriveDialogButtonStyle())
+                Button { uploadPhotos = false; adding = false } label: { LocalizedText("Upload from Files") }
+                    .buttonStyle(DriveDialogButtonStyle())
+                Button { createAfterClosing = true; adding = false } label: { LocalizedText("New folder") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }
         }
         .driveDialog(isPresented: $creating) {
             CloudDriveEditor(owner: owner, parentID: folderID, node: nil, parentNode: node)
@@ -692,11 +728,8 @@ struct CloudDriveEditor: View {
                     menuButton("Delete", glyph: .trash, tint: GlamoStyle.danger) { mode = .delete }
                 }
             case .name:
-                if let node {
-                    Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline).foregroundStyle(DriveStyle.secondary)
-                }
                 if itemLocked == nil { spaceCheckStatus }
-                FileNameField(title: node == nil ? "Folder name" : "New name", value: $name, suffix: suffix) {
+                FileNameField(title: node == nil ? "Enter folder name" : "New name", value: $name, suffix: suffix) {
                     if itemLocked == false, name.nilIfBlank != nil { saveName() }
                 }.onChange(of: name) { _, _ in error = nil }
                 if node?.customName?.nilIfBlank != nil, node?.flowNetDiskId != nil {

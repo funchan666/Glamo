@@ -46,7 +46,34 @@ extension EnvironmentValues {
     }
 }
 
+@MainActor
+final class AppModalHost: ObservableObject {
+    @Published private(set) var activeModal: UUID?
+    private var presented: [UUID] = []
+
+    func present(_ id: UUID) {
+        guard !presented.contains(id) else { return }
+        presented.append(id)
+        activeModal = id
+    }
+
+    func dismiss(_ id: UUID) {
+        presented.removeAll { $0 == id }
+        activeModal = presented.last
+    }
+}
+
+struct WindowModalHost: ViewModifier {
+    @StateObject private var host = AppModalHost()
+
+    func body(content: Content) -> some View {
+        content.environmentObject(host)
+    }
+}
+
 struct DriveFloatingDialog<Content: View>: View {
+    @EnvironmentObject private var host: AppModalHost
+    @State private var modalID = UUID()
     var maxWidth: CGFloat = DriveStyle.dialogWidth
     var title: String? = nil
     var overVideo = false
@@ -100,6 +127,8 @@ struct DriveFloatingDialog<Content: View>: View {
                     .frame(height: min(contentHeight ?? bodyLimit, bodyLimit))
                 }
                 .frame(width: width)
+                .environment(\.colorScheme, .light)
+                .foregroundStyle(DriveStyle.ink)
                 .clipShape(shape)
                 .background(.thickMaterial, in: shape)
                 .background(Color.white.opacity(0.94), in: shape)
@@ -110,7 +139,12 @@ struct DriveFloatingDialog<Content: View>: View {
             }
         }
         .presentationBackground(.clear)
+        .opacity(host.activeModal == modalID ? 1 : 0)
+        .accessibilityHidden(host.activeModal != modalID)
+        .allowsHitTesting(host.activeModal == modalID)
         .accessibilityAddTraits(.isModal)
+        .onAppear { host.present(modalID) }
+        .onDisappear { host.dismiss(modalID) }
     }
 }
 
@@ -142,16 +176,16 @@ struct DriveDialogButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let isPrimary = primary && !destructive
+        let isPrimary = primary && !destructive && enabled
         return configuration.label
             .driveFont(17, relativeTo: .body, weight: .semibold)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).padding(.vertical, 9)
             .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(destructive ? GlamoStyle.danger : isPrimary ? GlamoStyle.onAccent : GlamoStyle.ink)
+            .foregroundStyle(!enabled ? GlamoStyle.secondary : destructive ? GlamoStyle.danger : isPrimary ? GlamoStyle.onAccent : GlamoStyle.ink)
             .glamoGlass(in: Capsule(), tint: isPrimary ? DriveStyle.link : GlamoStyle.raised,
                         interactive: enabled, prominent: isPrimary)
-            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+            .opacity(enabled && configuration.isPressed ? 0.75 : 1)
             .contentShape(Capsule())
     }
 }
@@ -163,6 +197,8 @@ struct DriveDialogActions<Content: View>: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
                                                   : AnyLayout(HStackLayout(spacing: 16))
         layout { content() }
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .minimumScaleFactor(0.75)
     }
 }
 
@@ -182,7 +218,7 @@ struct DrivePrimaryButtonStyle: ButtonStyle {
             .glamoGlass(in: RoundedRectangle(cornerRadius: radius),
                         tint: isEnabled ? DriveStyle.link : GlamoStyle.raised,
                         interactive: isEnabled, prominent: isEnabled)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+            .opacity(isEnabled && configuration.isPressed ? 0.8 : 1)
             .contentShape(Rectangle())
     }
 }
@@ -723,10 +759,10 @@ enum UserFacingErrorMapper {
 
     static func clean(_ text: String) -> String {
         let value = text.lowercased()
-        if ["ssl", "tls", "nsurl", "certificate", "https://", "http://", "secure connection", "network connection"].contains(where: value.contains) {
+        if ["ssl", "tls", "nsurl", "certificate", "https://", "http://", "secure connection", "network connection"].contains(where: { value.contains($0) }) {
             return "Check your connection and try again."
         }
-        if ["decoding", "cocoa error", "the operation couldn", "error domain", "data couldn", "json", "null"].contains(where: value.contains) {
+        if ["decoding", "cocoa error", "the operation couldn", "error domain", "data couldn", "json", "null"].contains(where: { value.contains($0) }) {
             return "Couldn’t load files"
         }
         return text
@@ -739,8 +775,11 @@ struct ToastOverlay: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
             if let message {
-                LocalizedText(message).font(.glam(.footnote, weight: .medium)).foregroundStyle(.white)
-                    .multilineTextAlignment(.center).padding(.vertical, 12).padding(.horizontal, 20)
+                HStack(spacing: 8) {
+                    Glyph(symbol: .check, size: 17, tint: .green)
+                    LocalizedText(message).font(.glam(.footnote, weight: .medium)).foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                }.padding(.vertical, 12).padding(.horizontal, 20)
                     .background(Color.black.opacity(0.86), in: Capsule())
                     .padding(.horizontal, 16).padding(.bottom, max(16, inset - 8))
                     .allowsHitTesting(false)

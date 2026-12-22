@@ -22,6 +22,7 @@ final class PlaybackController: ObservableObject {
     var intendsPlayback: Bool { wantsPlayback }
     var onEnd: (() -> Void)?
     @Published private(set) var reviewOpportunity: UUID?
+    @Published private(set) var requestedReviewAtEnd = false
     private static let reviewRequestedKey = "Ecloud.review.requestedAfterVideo"
     private var watchedMilliseconds = IndexSet()
     private var segmentStart: Double?
@@ -80,6 +81,8 @@ final class PlaybackController: ObservableObject {
                 if observed.status == .failed {
                     self.fail(observed.error?.localizedDescription ?? "This clip could not be played.")
                 } else if observed.status == .readyToPlay {
+                    let duration = observed.duration.seconds
+                    if duration.isFinite, duration > 0 { self.timeline.duration = duration }
                     if self.pendingSeek != nil { self.performPendingSeek() }
                     else if self.wantsPlayback { self.play() }
                     else { self.prerollIfReady() }
@@ -202,6 +205,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func leaveEndState() {
+        if requestedReviewAtEnd { requestedReviewAtEnd = false }
         if timeline.showsEndPosition { timeline.showsEndPosition = false }
         discardReviewOpportunity()
     }
@@ -210,10 +214,13 @@ final class PlaybackController: ObservableObject {
         if reviewOpportunity != nil { reviewOpportunity = nil }
     }
 
+    var hasRequestedReview: Bool { UserDefaults.standard.bool(forKey: Self.reviewRequestedKey) }
+
     func claimReviewOpportunity(_ id: UUID) -> Bool {
         guard reviewOpportunity == id, !wantsPlayback, !isLoading, error == nil else { return false }
         discardReviewOpportunity()
-        guard !UserDefaults.standard.bool(forKey: Self.reviewRequestedKey) else { return false }
+        guard !hasRequestedReview else { return false }
+        requestedReviewAtEnd = true
         UserDefaults.standard.set(true, forKey: Self.reviewRequestedKey)
         return true
     }

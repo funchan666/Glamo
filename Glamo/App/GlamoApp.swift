@@ -29,13 +29,14 @@ struct GlamoApp: App {
         WindowGroup {
             GlamoStartupHost().environmentObject(api).environmentObject(library)
                 .modifier(CloudSpaceLifecycle(api: api, commerce: commerce, capacity: capacity))
+                .modifier(WindowModalHost())
                 .environmentObject(quota).environmentObject(commerce).environmentObject(ads)
                 .environmentObject(accountAccess).environmentObject(capacity).environmentObject(api.emailAccount)
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))
                 .preferredColorScheme(.light).tint(GlamoStyle.accent)
-                .task {
+                .task { [library, commerce, api] in
                     library.offline.accelerated = { [weak commerce] in commerce?.hasVerifiedMembership == true }
                     library.offline.resolveClip = { try await api.resolveSavedVideo($0) }
                     await library.offline.prepare()
@@ -220,7 +221,7 @@ struct GlamoStartupHost: View {
         .onChange(of: readyForLaunchPrompt, initial: true) { _, ready in
             if ready { presentLaunchPrompt() }
         }
-        .driveDialog(item: $emailInvite, maxWidth: 420) { EmailAccountSheet(invitation: $0) }
+        .sheet(item: $emailInvite) { AccountEmailPage(invitation: $0) }
         .fullScreenCover(isPresented: $intro) {
             DriveIntroduction { introComplete = true; intro = false }
         }
@@ -238,23 +239,18 @@ struct GlamoStartupView: View {
             let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
             let width = max(0, container.size.width - pane.leading - pane.trailing)
             let height = max(0, container.size.height - pane.top - pane.bottom)
-            let loadingSize: CGFloat = 68
-            let spacing: CGFloat = 18
-            let margin: CGFloat = 8
-            let iconSize = max(0, min(108, width - 2 * margin, height - 2 * margin - spacing - loadingSize))
-            let stackHeight = iconSize + spacing + loadingSize
-            let centerY = min(height / 2 + (spacing + loadingSize) / 2, height - margin - stackHeight / 2)
-
-            VStack(spacing: spacing) {
+            let iconSize = max(0, min(108, width - 16, (height - 108) / 2))
+            VStack(spacing: 18) {
                 Image("GlamoLaunchMark")
                     .resizable().scaledToFit()
                     .frame(width: iconSize, height: iconSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 24))
+                    .accessibilityHidden(true)
                 Text(verbatim: "Ecloud").font(.glam(.title, weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 ProgressView().tint(DriveStyle.accent)
             }
-            .position(x: width / 2, y: centerY)
-            .frame(width: width, height: height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .offset(y: min(45, max(0, (height - iconSize - 110) / 2)))
             .padding(pane)
         }
         .glamoScreenBackground(Color("LaunchBackground"))
@@ -294,6 +290,7 @@ struct GlamoRootView: View {
 
     let incoming: IncomingShareRequest?
     @State private var focusRequest = false
+    @State private var cloudRequest = false
 
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var ads: RewardedAds
@@ -301,7 +298,6 @@ struct GlamoRootView: View {
     @EnvironmentObject private var quota: QuotaStore
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dynamicTypeSize) private var typeSize
     @SceneStorage("drive.mainTab") private var tab: GlamoTab = .home
     @StateObject private var player = DrivePlaybackSession()
     @State private var adGuide = false
@@ -317,18 +313,15 @@ struct GlamoRootView: View {
     var body: some View {
         GeometryReader { container in
             let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
-            let paneWidth = container.size.width - pane.leading - pane.trailing
             let paneHeight = container.size.height - pane.top - pane.bottom
             let dockedMovie = player.expanded ? nil : library.movies.first { $0.id == player.currentID }
             let isMainPage = destinations.isEmpty && (tab != .files || !folderOpen)
             let editingSearch = isMainPage && tab == .home && searching
             let showsDock = isMainPage && !editingSearch
-            let showsVideoWindow = usesFilesVideoWindow && tab == .files && destinations.isEmpty
-                && paneWidth >= 320 && paneHeight >= 500 && !typeSize.isAccessibilitySize
-                && !driveHasReservedRegion(container)
             let footer = VStack(spacing: 5) {
                 if let movie = dockedMovie, !editingSearch {
-                    playbackFooter(movie, showsVideoWindow: showsVideoWindow)
+                    DriveMiniPlayer(playback: player.playback, movie: movie, files: player.files(in: library),
+                                    select: player.select, expand: { player.expanded = true }, close: stopPlayback)
                         .pageHorizontalMargins()
                 }
                 if showsDock {
@@ -355,9 +348,21 @@ struct GlamoRootView: View {
             }
             .overlay(alignment: .bottom) {
                 if showsDock {
-                    footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                        dockOverlayHeight = $0
-                    }
+                    footer
+                        .background {
+                            VStack(spacing: 0) {
+                                LinearGradient(colors: [DriveStyle.background.opacity(0), DriveStyle.background],
+                                               startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 20)
+                                DriveStyle.background
+                            }
+                            .padding(.top, -20)
+                            .ignoresSafeArea(edges: .bottom)
+                            .allowsHitTesting(false)
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            dockOverlayHeight = $0
+                        }
                 }
             }
             .padding(pane)
@@ -435,10 +440,10 @@ struct GlamoRootView: View {
                          isSearching: .constant(false), play: openFile, pausePlayback: player.pause,
                          showActivity: { openActivity(.imports) }, isActive: tab == .files && destinations.isEmpty,
                          folderVisibility: { folderOpen = $0 },
-                         usesVideoWindow: usesFilesVideoWindow, playVideos: playFilesVideos)
+                         usesVideoWindow: usesFilesVideoWindow, playVideos: playFilesVideos, cloudRequest: $cloudRequest)
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.files) }.tag(GlamoTab.files)
-            AccountView(showActivity: { openActivity(.all) })
+            AccountView(showActivity: { openActivity(.all) }, showShares: { destinations.append(.sharedFiles) })
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.profile) }.tag(GlamoTab.profile)
         }
@@ -454,7 +459,7 @@ struct GlamoRootView: View {
         switch destination {
         case .activity:
             DriveActivityView(filter: $activityFilter, play: open, browse: openFiles,
-                              search: openFileSearch, back: closeDestination)
+                              browseCloud: { cloudRequest = true; openFiles() }, back: closeDestination)
         case .sharedFiles:
             DriveSharedFilesView(play: open, pausePlayback: player.pause, browse: openFiles, back: closeDestination)
         case .incomingLink(_, let link):
@@ -502,17 +507,6 @@ struct GlamoRootView: View {
         guard !file.isAudio else { start(); return }
         player.pause()
         ads.atContentBreak(.playTap, commerce: commerce, owner: api.session?.userId.value, showGuide: { adGuide = true }, then: start)
-    }
-
-    @ViewBuilder
-    private func playbackFooter(_ movie: PracticeRecording, showsVideoWindow: Bool) -> some View {
-        if showsVideoWindow {
-            DriveVideoWindow(playback: player.playback, movie: movie, files: player.files(in: library),
-                             select: player.select, expand: { player.expanded = true }, close: stopPlayback)
-        } else {
-            DriveMiniPlayer(playback: player.playback, movie: movie,
-                            expand: { player.expanded = true }, close: stopPlayback)
-        }
     }
 
     private func stopPlayback() {
@@ -575,11 +569,13 @@ private struct GlamoTabDock: View {
                                   y: container.size.height / 2)
                         .animation(reduceMotion ? nil : .smooth(duration: slideDuration), value: selection)
                 }
+                .environment(\.layoutDirection, .leftToRight)
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
             .padding(4)
             .frame(maxWidth: DriveStyle.tabWidth)
             .background {
+                Capsule().fill(.regularMaterial)
                 dockOutline.allowsHitTesting(false).accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity)

@@ -115,10 +115,12 @@ struct EmailAccountSheet: View {
     @State private var sentTo: String?
     @State private var code = ""
     @State private var resent = false
+    @State private var confirming = false
     @State private var error: String?
     @State private var result: String?
     @State private var retryBonusFor: ServiceID?
     @State private var submitting = false
+    @State private var retryingLookup = false
     @FocusState private var focus: Field?
     private enum Field { case address, code }
 
@@ -128,6 +130,10 @@ struct EmailAccountSheet: View {
         return address
     }
     private var normalizedAddress: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var validAddress: Bool {
+        let parts = normalizedAddress.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && !parts.contains(where: { $0.isEmpty }) && !normalizedAddress.contains(where: \.isWhitespace)
+    }
     private var ready: Bool {
         guard let owner = api.session?.userId, owner == account.owner else { return false }
         return account.status == .unlinked || linked != nil
@@ -138,9 +144,9 @@ struct EmailAccountSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SheetHeading(title: invitation != nil && !editing ? "Link email" : "Account email", inset: false) {
-                dismiss()
-            }.disabled(submitting)
+            if result == nil && !confirming && (invitation == nil || editing || !ready) {
+                SheetHeading(title: "Account email", inset: false) { dismiss() }.disabled(submitting)
+            }
             if let result {
                 Glyph(symbol: .check, size: 34, tint: .green).frame(maxWidth: .infinity)
                 LocalizedText(result)
@@ -155,18 +161,46 @@ struct EmailAccountSheet: View {
                 Button { dismiss() } label: { LocalizedText("Done") }.buttonStyle(DrivePrimaryButtonStyle())
             } else if invitation != nil && !editing && ready && linked == nil {
                 invitationContent
-            } else if account.status == .checking {
+            } else if account.status == .checking || retryingLookup {
                 AccountLoadingIndicator(title: "Loading…").frame(maxWidth: .infinity)
+            } else if confirming, let sentTo {
+                LocalizedText(linked == nil ? "Link email" : "Change email").font(.glam(.headline))
+                Text(verbatim: sentTo).privacySensitive().fixedSize(horizontal: false, vertical: true)
+                LocalizedText("If this email is linked to another account, it will be moved here. Files and subscriptions stay with their accounts.")
+                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+                Button { submit(binding: true) } label: { LocalizedText(linked == nil ? "Link email" : "Change email") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(blocked)
+                Button {
+                    confirming = false
+                    self.sentTo = nil
+                    code = ""
+                    focus = .address
+                } label: { LocalizedText("Edit email") }
+                .buttonStyle(DriveDialogButtonStyle()).disabled(blocked)
             } else if ready {
                 form
             } else {
-                LocalizedText("Couldn’t load your account email.")
-                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if api.session != nil {
-                    Button { Task { _ = try? await api.rights() } } label: { LocalizedText("Try again") }
-                        .buttonStyle(DrivePrimaryButtonStyle())
+                VStack(spacing: 8) {
+                    Image("DriveConnectionArtwork").resizable().scaledToFit()
+                        .frame(width: 84, height: 72).accessibilityHidden(true)
+                    LocalizedText("Couldn’t load your account email.")
+                        .font(.glam(.headline))
+                    LocalizedText("Check your connection and try again.")
+                        .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                 }
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                Button {
+                    retryingLookup = true
+                    Task {
+                        defer { retryingLookup = false }
+                        do {
+                            try await api.prepareVisitor()
+                            _ = try await api.rights()
+                        } catch { return }
+                    }
+                } label: { LocalizedText("Try again") }
+                .buttonStyle(DrivePrimaryButtonStyle())
             }
         }
         .padding(20).foregroundStyle(DriveStyle.ink)
@@ -181,7 +215,8 @@ struct EmailAccountSheet: View {
                 account.markInviteShown(ownerID: invitation.ownerID)
             }
         }
-        .onChange(of: api.session?.userId) { _, _ in
+        .onChange(of: api.session?.userId) { old, new in
+            if old == nil, new != nil, invitation == nil { return }
             clearFields()
             dismiss()
         }
@@ -239,7 +274,7 @@ struct EmailAccountSheet: View {
                     LocalizedText("A new code was sent.")
                         .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(DriveStyle.link)
                 }
-                LocalizedText("Enter the 4–6 digit code sent to")
+                LocalizedText("Enter the code sent to")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                 Text(verbatim: sentTo).font(.glam(.body, weight: .semibold)).privacySensitive()
                     .fixedSize(horizontal: false, vertical: true)
@@ -248,17 +283,18 @@ struct EmailAccountSheet: View {
                 .textContentType(.oneTimeCode).keyboardType(.numberPad)
                 .focused($focus, equals: .code).glamoField().privacySensitive()
                 .disabled(submitting)
-                .onChange(of: code) { _, value in code = String(value.filter(\.isNumber).prefix(6)); error = nil }
+                .onChange(of: code) { _, value in
+                    let digits = value.unicodeScalars.filter { CharacterSet.decimalDigits.contains($0) }
+                        .compactMap { Character(String($0)).wholeNumberValue }.map(String.init).joined()
+                    if value != digits { code = digits }
+                    error = digits.count > 6 ? "Enter the verification code from your email." : nil
+                }
+                .overlay { if error != nil { RoundedRectangle(cornerRadius: 14).strokeBorder(GlamoStyle.danger, lineWidth: 1.5).allowsHitTesting(false) } }
                 .accessibilityIdentifier("email.code")
-            LocalizedText("If this email is linked to another account, it will be moved here. Files and subscriptions stay with their accounts.")
-                .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             if let error { ErrorNote(message: error).privacySensitive() }
-            Button { submit(binding: true) } label: {
-                LocalizedText(submitting ? "Loading…" : (linked == nil ? "Link email" : "Change email"))
-            }
-            .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || !(4...6).contains(code.count))
-            .accessibilityIdentifier("email.bind")
+            Button { focus = nil; confirming = true } label: { LocalizedText("Continue") }
+                .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || !(4...6).contains(code.count))
+                .accessibilityIdentifier("email.bind")
             DriveDialogActions {
                 Button {
                     self.sentTo = nil
@@ -269,19 +305,33 @@ struct EmailAccountSheet: View {
                 } label: { LocalizedText("Edit email") }
                 sendButton("Resend code")
             }
-            .buttonStyle(CompactActionStyle(embedded: true)).disabled(blocked)
+            .buttonStyle(DriveDialogButtonStyle()).disabled(blocked)
         } else {
-            if let linked { maskedLabel(linked) } else { explanation }
+            if let linked {
+                VStack(alignment: .leading, spacing: 5) {
+                    LocalizedText("Current email").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                    maskedLabel(linked)
+                    LocalizedText("We’ll send a code to your new email address.")
+                        .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else { explanation }
             TextField(LocalizedStringKey(linked == nil ? "Email address" : "New email address"), text: $address)
                 .textContentType(.emailAddress).keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .focused($focus, equals: .address).submitLabel(.send).onSubmit { submit(binding: false) }
                 .glamoField().privacySensitive().disabled(submitting)
                 .onChange(of: address) { _, _ in error = nil }
+                .onChange(of: focus) { old, _ in
+                    if old == .address && !normalizedAddress.isEmpty && !validAddress {
+                        error = "Enter a valid email address."
+                    }
+                }
+                .overlay { if error != nil { RoundedRectangle(cornerRadius: 14).strokeBorder(GlamoStyle.danger, lineWidth: 1.5).allowsHitTesting(false) } }
                 .accessibilityIdentifier("email.address")
             if let error { ErrorNote(message: error).privacySensitive() }
             sendButton("Send code")
-                .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || normalizedAddress.isEmpty)
+                .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || !validAddress || normalizedAddress.lowercased() == account.currentAddress?.lowercased())
                 .accessibilityIdentifier("email.sendCode")
         }
     }
@@ -297,6 +347,7 @@ struct EmailAccountSheet: View {
     }
 
     private func clearFields() {
+        confirming = false
         focus = nil
         address = ""
         code = ""
@@ -307,15 +358,14 @@ struct EmailAccountSheet: View {
 
     private func submit(binding: Bool) {
         guard ready, !blocked, let owner = api.session?.userId else { return }
+        confirming = false
         guard binding || Date() >= account.nextCodeAt else { return }
         let email = sentTo ?? normalizedAddress
         if account.currentAddress?.lowercased() == email.lowercased() {
             error = "Enter a different email address."
             return
         }
-        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2, !parts.contains(where: { $0.isEmpty }),
-              !email.contains(where: \.isWhitespace) else {
+        guard validAddress else {
             error = "Enter a valid email address."
             focus = .address
             return
@@ -325,7 +375,7 @@ struct EmailAccountSheet: View {
             let input = code.trimmingCharacters(in: .whitespacesAndNewlines)
             guard sentTo == email, (4...6).contains(input.count),
                   input.unicodeScalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) else {
-                error = "Enter a 4–6 digit verification code."
+                error = "Enter the verification code from your email."
                 focus = .code
                 return
             }

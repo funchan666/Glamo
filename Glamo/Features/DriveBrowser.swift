@@ -55,6 +55,7 @@ struct DriveBrowser: View {
     var folderVisibility: (Bool) -> Void = { _ in }
     var usesVideoWindow = false
     var playVideos: (([PracticeRecording]) -> Void)? = nil
+    var cloudRequest: Binding<Bool> = .constant(false)
 
     private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var prefersGrid: Bool { usesVideoWindow ? usesVideoGrid : useGrid }
@@ -142,6 +143,12 @@ struct DriveBrowser: View {
         .onChange(of: api.session == nil) { _, missing in
             if !missing { needsSearchConnection = false; searchError = nil }
         }
+        .onChange(of: cloudRequest.wrappedValue, initial: true) { _, requested in
+            guard requested else { return }
+            currentFolderID = nil
+            showsCloudFiles = true
+            cloudRequest.wrappedValue = false
+        }
         .onChange(of: folder?.id, initial: true) { _, id in
             if id == nil { currentFolderID = nil }
             folderVisibility(id != nil)
@@ -173,18 +180,24 @@ struct DriveBrowser: View {
                 library.record(link: query, title: clip.title)
             }
         }
-        .driveDialog(isPresented: $confirmingClearSearches, title: "Clear recent searches", onDismiss: {
+        .driveDialog(isPresented: $confirmingClearSearches, onDismiss: {
             if isActive { searchFocused = true }
         }) {
-            DriveDialogActions {
-                Button { confirmingClearSearches = false } label: { LocalizedText("Cancel") }
-                    .buttonStyle(DriveDialogButtonStyle())
-                Button {
-                    recentSearchData = Data()
-                    confirmingClearSearches = false
-                } label: { LocalizedText("Clear") }
-                .buttonStyle(DriveDialogButtonStyle(destructive: true))
-            }
+            VStack(alignment: .leading, spacing: 16) {
+                LocalizedText("Clear recent searches?").font(.glam(.headline))
+                LocalizedText("This removes your searches from this device. Your files won’t change.")
+                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                DriveDialogActions {
+                    Button { confirmingClearSearches = false } label: { LocalizedText("Cancel") }
+                        .buttonStyle(DriveDialogButtonStyle())
+                    Button {
+                        recentSearchData = Data()
+                        confirmingClearSearches = false
+                    } label: { LocalizedText("Clear") }
+                    .buttonStyle(DriveDialogButtonStyle(destructive: true))
+                }
+            }.padding(20)
         }
         .driveDialog(isPresented: $showingSearchGuide, maxWidth: 460) { VideoSearchGuideSheet() }
     }
@@ -230,11 +243,13 @@ struct DriveBrowser: View {
                                 if inventory.isRefreshing {
                                     AccountLoadingIndicator(title: "Loading files…").frame(maxWidth: .infinity)
                                 } else {
-                                    DriveEmptyHint(artwork: "DriveSearchEmptyArtwork", title: "No matching files",
-                                                   message: inventory.hasCurrentInventory
-                                                    ? "Try another file name, or search a video URL or code."
-                                                    : "On this device")
-                                        .padding(.vertical, 12)
+                                    DriveWorkspaceEmpty(artwork: "DriveSearchEmptyArtwork",
+                                                        artworkWidth: min(width * 0.36, contentSpace.size.height * 0.34, 136),
+                                                        title: "No matching files",
+                                                        message: inventory.hasCurrentInventory
+                                                            ? "Search by file name, link or code."
+                                                            : "On this device") { EmptyView() }
+                                        .frame(minHeight: max(0, contentSpace.size.height - 36 - bottomOverlayInset))
                                 }
                             }
                         } else if let folder {
@@ -248,8 +263,8 @@ struct DriveBrowser: View {
                         } else if !hasHistory {
                             DriveWorkspaceEmpty(artwork: "DriveSearchEmptyArtwork",
                                                 artworkWidth: min(width * 0.36, contentSpace.size.height * 0.34, 136),
-                                                title: "Recent searches",
-                                                message: "Search a video URL, code or file name to get started.") { EmptyView() }
+                                                title: "No recent searches",
+                                                message: "Search by file name, link or code.") { EmptyView() }
                                 .frame(minHeight: max(0, contentSpace.size.height - 36 - bottomOverlayInset))
                         }
                     }
@@ -320,7 +335,7 @@ struct DriveBrowser: View {
                             itemList(folders: folders, movies: movies)
                         }
                     } else if folder != nil {
-                        emptyOpenedFolder
+                        emptyOpenedFolder.frame(minHeight: max(0, height - 194 - bottomOverlayInset))
                     } else {
                         DriveWorkspaceEmpty(artwork: "DriveShelf", artworkWidth: min(width * 0.42, height * 0.34, 164),
                                             title: "No files yet", message: "Add your first file to keep everything in one place.") {
@@ -402,7 +417,7 @@ struct DriveBrowser: View {
         let collections = packageCollections
         return VStack(spacing: 0) {
             if !localItems.isEmpty {
-                DriveGroupedRows(items: localItems, hasCard: false) { item in
+                DriveGroupedRows(items: localItems) { item in
                     switch item {
                     case .folder(let folder): folderCell(folder, tile: false)
                     case .file(let movie): fileCell(movie, queue: movies, tile: false)
@@ -411,11 +426,11 @@ struct DriveBrowser: View {
             }
             if !savedItems.isEmpty {
                 if !localItems.isEmpty { DriveRowSeparator() }
-                DriveRemoteVideoRows(clips: savedItems, hasCard: false)
+                DriveRemoteVideoRows(clips: savedItems)
             }
             if !collections.isEmpty {
                 if !localItems.isEmpty || !savedItems.isEmpty { DriveRowSeparator() }
-                DriveCollectionRows(collections: collections, hasCard: false)
+                DriveCollectionRows(collections: collections)
             }
         }
     }
@@ -446,7 +461,7 @@ struct DriveBrowser: View {
                 }
                 .buttonStyle(PressStyle())
                 .disabled(videos.isEmpty)
-                .accessibilityLabel("Play videos")
+                .accessibilityLabel("Play all")
                 .accessibilityHint(videos.isEmpty ? Text("No videos in this folder") : Text(""))
                 .accessibilityAddTraits(usesVideoWindow ? .isSelected : [])
                 .accessibilityIdentifier("drive.playVideos")
@@ -562,14 +577,14 @@ struct DriveBrowser: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .buttonStyle(GlamoActionStyle(fillsWidth: false))
+        .buttonStyle(DriveDialogButtonStyle(primary: true))
         .disabled(!canAddFiles)
         .accessibilityIdentifier("drive.import")
     }
 
     private var importSources: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SheetHeading(title: uploadOnly ? "Upload to Ecloud" : addingInCloud ? "Add files" : "Import videos",
+            SheetHeading(title: uploadOnly ? "Upload to Ecloud" : addingInCloud ? "Add files" : "Add to device",
                          inset: false) { choosingImportSource = false }
             if addingInCloud {
                 if !uploadOnly {
@@ -589,7 +604,7 @@ struct DriveBrowser: View {
                 importSourceButton(.files, title: "Import from Files", detail: "Select one or more videos.",
                                    glyph: .driveFolder, tint: GlamoStyle.paper)
                     .accessibilityIdentifier("video.importFiles")
-                importSourceButton(.photos, title: "Import from Photos", detail: "Pick a video to add to your library.",
+                importSourceButton(.photos, title: "Import from Photos", detail: "Choose a video from Photos.",
                                    glyph: .photo, tint: GlamoStyle.paper)
                     .accessibilityIdentifier("video.importPhotos")
             }
@@ -606,7 +621,10 @@ struct DriveBrowser: View {
                 Glyph(symbol: .driveAdd, size: 20, tint: DriveStyle.accent).frame(width: 42)
                 LocalizedText("New folder").driveFont(16, relativeTo: .subheadline)
                 Spacer(minLength: 0)
-            }.frame(minHeight: 48).contentShape(Rectangle())
+                Glyph(symbol: .back, size: 12, tint: DriveStyle.link).rotationEffect(.degrees(180))
+            }.padding(.horizontal, 12).frame(minHeight: 60)
+                .glamoGlass(in: RoundedRectangle(cornerRadius: 18), tint: GlamoStyle.paper, interactive: true, mediaBackdrop: true)
+                .contentShape(Rectangle())
         }.buttonStyle(PressStyle()).disabled(addingInCloud && api.session == nil)
     }
 
@@ -739,9 +757,9 @@ struct DriveBrowser: View {
         Button(action: pasteSearch) {
             LocalizedText("Paste").font(.glam(.footnote, weight: .semibold))
                 .foregroundStyle(DriveStyle.link).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+                .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 36)
                 .glamoGlass(in: Capsule(), tint: GlamoStyle.surface, interactive: !library.importingVideo)
-                .contentShape(Capsule())
+                .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle()).disabled(library.importingVideo)
         .accessibilityIdentifier("home.pasteLink")
@@ -858,7 +876,6 @@ struct DriveBrowser: View {
             }
         }
         .padding(.bottom, 4)
-        .driveGlassCard()
     }
 
     private func rememberSearch() {
@@ -881,18 +898,16 @@ struct DriveBrowser: View {
         }
     }
 
+    private var fileColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: 2)
+    }
+
     private func folderShelf(_ entries: [VideoFolder], tile: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            LocalizedText("Folders").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
-            if tile, currentFolderID == nil, searchTerm.isEmpty {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 8) {
-                        ForEach(entries) { folderCell($0, tile: true).frame(width: 152) }
-                    }.padding(.vertical, 2)
-                }.scrollIndicators(.hidden)
-            } else if tile {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 138, maximum: 220), spacing: 8, alignment: .top)],
-                          alignment: .leading, spacing: 8) {
+            Text(verbatim: "\(L10n.text("Folders")) (\(entries.count))")
+                .font(.glam(.headline)).accessibilityAddTraits(.isHeader)
+            if tile {
+                LazyVGrid(columns: fileColumns, alignment: .leading, spacing: 12) {
                     ForEach(entries) { folderCell($0, tile: true) }
                 }
             } else {
@@ -911,20 +926,17 @@ struct DriveBrowser: View {
             searchFocused = false
         } label: {
             layout {
-                Glyph(symbol: tile ? .driveFolder : .folder, size: tile ? 23 : 30,
-                      tint: tile ? GlamoStyle.accent : DriveStyle.folder)
+                Glyph(symbol: .folder, size: 30, tint: DriveStyle.folder)
                     .frame(width: 34, height: 34)
-                    .background(tile ? GlamoStyle.paperMuted : .clear, in: RoundedRectangle(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: entry.name)
                         .driveFont(15, relativeTo: .subheadline, weight: .medium)
                         .foregroundStyle(DriveStyle.ink).multilineTextAlignment(.leading)
                         .lineLimit(typeSize.isAccessibilitySize || tile ? 2 : 1, reservesSpace: tile)
                         .truncationMode(.middle)
-                    if !tile {
-                        LocalizedText("Folder").driveFont(12, relativeTo: .caption)
-                            .foregroundStyle(DriveStyle.secondary)
-                    }
+                    let count = library.directItemCount(in: entry)
+                    LocalizedText(count == 1 ? "%@ item" : "%@ items", count.formatted())
+                        .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -984,10 +996,7 @@ struct DriveBrowser: View {
             }
             if !entries.isEmpty {
                 if prefersGrid, canUseGrid {
-                    let columns = previewing
-                        ? Array(repeating: GridItem(.flexible(maximum: 280), spacing: 12, alignment: .top), count: entries.count)
-                        : [GridItem(.adaptive(minimum: 140, maximum: 264), spacing: 12, alignment: .top)]
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                    LazyVGrid(columns: fileColumns, alignment: .leading, spacing: 12) {
                         ForEach(entries) { fileCell($0, queue: movies, tile: true, compactTile: isOverview) }
                     }
                 } else {
@@ -1017,23 +1026,14 @@ struct DriveBrowser: View {
     }
 
     private var emptyOpenedFolder: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            DriveEmptyHint(artwork: "DriveFolderArtwork", title: "This folder is empty",
-                           message: "Import videos from Files or Photos.")
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    importButton
-                    newFolderButton
-                }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 8) {
-                    importButton
-                    newFolderButton
-                }
-            }
+        DriveWorkspaceEmpty(artwork: "DriveFolderArtwork", artworkWidth: 136, title: "This folder is empty",
+                            message: "Import videos from Files or Photos.") {
+            VStack(spacing: 10) {
+                importButton
+                Button { showNewFolder = true } label: { LocalizedText("New folder") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }.frame(maxWidth: 300)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glamoGlass(in: RoundedRectangle(cornerRadius: 20), tint: GlamoStyle.paperMuted, mediaBackdrop: true)
     }
 
     private var newFolderButton: some View {
@@ -1052,7 +1052,7 @@ struct DriveBrowser: View {
     }
 }
 
-private struct DriveMediaPicker {
+struct DriveMediaPicker {
     var showingFiles = false
     var showingPhotos = false
     var showingUploadFiles = false
@@ -1089,8 +1089,9 @@ private struct DriveMediaPicker {
     }
 }
 
-private struct DriveUploadPresenter: ViewModifier {
+struct DriveUploadPresenter: ViewModifier {
     @Binding var picker: DriveMediaPicker
+    var destination: CloudDriveNode? = nil
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var library: LibraryStore
     @State private var uploadingFiles: UploadSelection?
@@ -1118,7 +1119,7 @@ private struct DriveUploadPresenter: ViewModifier {
                 guard let owner = picker.uploadOwner, api.session?.userId == owner else { return }
                 uploadingFiles = UploadSelection(source: .photos(videos), owner: owner)
             }
-            .driveDialog(item: $uploadingFiles) { CloudUploadPanel(selection: $0) }
+            .driveDialog(item: $uploadingFiles) { CloudUploadPanel(selection: $0, destination: destination) }
     }
 }
 
@@ -1140,7 +1141,7 @@ private struct DriveImportPresenter: ViewModifier {
                 case .success(let urls):
                     guard !urls.isEmpty else { return }
                     didPickLocalMedia()
-                    Task { await library.importFiles(urls, into: folderID) }
+                    library.startFileImport(urls, folderID: folderID)
                 case .failure(let failure): showImportError(failure)
                 }
             }
@@ -1162,14 +1163,10 @@ private struct DriveImportPresenter: ViewModifier {
     }
 
     private func importPhoto(_ selection: PhotosPickerItem) {
-        guard library.beginVideoImport() else { return }
         let destination = folderID
-        Task {
-            defer { library.finishVideoImport() }
-            do {
-                _ = try await library.importPhoto(selection, folderID: destination)
-                pausePlayback()
-            } catch { showImportError(error) }
+        library.startPhotoImport(folderID: destination) {
+            _ = try await library.importPhoto(selection, folderID: destination)
+            pausePlayback()
         }
     }
 
@@ -1180,19 +1177,28 @@ private struct DriveImportPresenter: ViewModifier {
     }
 }
 
+private extension LibraryStore {
+    func directItemCount(in folder: VideoFolder) -> Int {
+        movies.lazy.filter { $0.folderID == folder.id }.count
+            + folders.lazy.filter { $0.parentID == folder.id }.count
+            + savedVideos.lazy.filter { $0.folderID == folder.id }.count
+    }
+}
+
 private struct DriveImportActions: View {
     @Binding var picker: DriveMediaPicker
     @EnvironmentObject private var library: LibraryStore
 
     var body: some View {
-        Group {
+        VStack(spacing: 10) {
             Button { picker.openFiles() } label: { LocalizedText("Import from Files") }
-                .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                .buttonStyle(DriveDialogButtonStyle(primary: true))
                 .accessibilityIdentifier("video.importFiles")
             Button { picker.openPhotos() } label: { LocalizedText("Import from Photos") }
-                .buttonStyle(DriveEmptyActionStyle())
+                .buttonStyle(DriveDialogButtonStyle())
                 .accessibilityIdentifier("video.importPhotos")
         }
+        .frame(maxWidth: 300)
         .disabled(library.importingVideo || picker.isPresented)
     }
 }
@@ -1249,7 +1255,7 @@ private struct HomeHistory: View {
                 Button(action: browse) {
                     DriveEmptyHint(artwork: "DriveHistoryArtwork", title: "Browse files",
                                    message: "Videos you watch will appear here.")
-                        .padding(.vertical, 6)
+                        .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 20))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
@@ -1317,21 +1323,16 @@ struct DriveRowSeparator: View {
 struct DriveGroupedRows<Item: Identifiable, Row: View>: View {
     let items: [Item]
     var separatorInset: CGFloat = 56
-    var hasCard = true
     @ViewBuilder let row: (Item) -> Row
 
-    @ViewBuilder var body: some View {
-        rows
-    }
-
-    private var rows: some View {
+    var body: some View {
         LazyVStack(spacing: 0) {
             ForEach(items) { item in
                 VStack(spacing: 0) {
                     if item.id != items.first?.id {
                         DriveRowSeparator(leading: separatorInset)
                     }
-                    row(item).padding(.horizontal, 10)
+                    row(item)
                 }
             }
         }
@@ -1372,7 +1373,7 @@ struct DriveFileCell: View {
                     HStack(spacing: 11) {
                         DriveThumbnail(movie: movie).frame(width: 70, height: 48)
                             .overlay(alignment: .bottom) {
-                                if detail == nil, let position = movie.viewing { DriveMeter(value: position.fraction, thickness: 4) }
+                                if let position = movie.viewing { DriveMeter(value: position.fraction, thickness: 4) }
                             }
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                         fileName
@@ -1489,7 +1490,8 @@ private struct DriveBrowserFileCard: View {
                                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).truncationMode(.middle)
                                 .multilineTextAlignment(.leading)
                                 .foregroundStyle(DriveStyle.ink)
-                            let parts = [detail ?? movie.fileExtension.uppercased(), time].compactMap { $0 }
+                            let size = detail == nil ? movie.byteCount.map(driveBytes) : nil
+                            let parts = [detail ?? movie.fileExtension.uppercased(), time, size].compactMap { $0?.nilIfBlank }
                             Text(verbatim: parts.joined(separator: " · "))
                                 .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
                                 .lineLimit(2)
@@ -1557,7 +1559,7 @@ private struct DriveFileMetadata: View {
         let duration = showsDuration ? movie.duration.map(durationLabel) : nil
         let date = showsDate ? movie.date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(locale)) : nil
         let parts = if showsDate { [date].compactMap { $0 } }
-                    else { [format.isEmpty ? nil : format, detail, duration].compactMap { $0 } }
+                    else { [format.isEmpty ? nil : format, duration, detail ?? movie.byteCount.map(driveBytes)].compactMap { $0 } }
         Text(verbatim: parts.joined(separator: " · "))
             .font(.glam(.caption)).monospacedDigit()
             .foregroundStyle(GlamoStyle.secondary).lineLimit(2)
@@ -1603,32 +1605,19 @@ struct DriveSharedFilesView: View {
             .sorted { ($0.lastSharedAt ?? .distantPast) > ($1.lastSharedAt ?? .distantPast) }
         GeometryReader { container in
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    IconButton(symbol: .back, label: "Back", tint: DriveStyle.ink, glass: true, glyphSize: 13, action: back)
-                        .rotationEffect(.degrees(layoutDirection == .rightToLeft ? 180 : 0))
-                    DrivePageTitle(title: "My shares")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
+                AppNavigationHeader(title: "My shares", back: back)
                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
 
                 ScrollView {
-                    if files.isEmpty {
-                        DriveWorkspaceEmpty(artwork: "DriveSharedArtwork",
-                                            artworkWidth: min(container.size.width * 0.43, container.size.height * 0.33, 176),
-                                            title: "No sharing history yet", message: "Files you share will appear here.") {
-                            Button(action: browse) { LocalizedText("Browse files") }
-                                .buttonStyle(DriveEmptyActionStyle())
-                        }
-                        .frame(minHeight: max(0, container.size.height - 88))
-                        .padding(.horizontal, DriveStyle.pageInset)
-                    } else {
+                    ActiveShareRows(showEmpty: files.isEmpty).padding(.horizontal, DriveStyle.pageInset)
+                    if !files.isEmpty {
                         LazyVStack(spacing: 10) {
                             ForEach(files) { file in
                                 let date = (file.lastSharedAt ?? file.date)
                                     .formatted(.dateTime.day().month().year().locale(locale))
+                                if file.id != files.first?.id { DriveRowSeparator() }
                                 DriveFileCell(movie: file,
-                                              detail: L10n.format("Shared %@", [date], language: AppLanguage.from(locale)),
+                                              detail: [L10n.format("Shared %@", [date], language: AppLanguage.from(locale)), file.byteCount.map(driveBytes)].compactMap { $0 }.joined(separator: " · "),
                                               play: { play(file, files) }, options: { options = .file(file) },
                                               pauseForMenu: pausePlayback)
                             }
@@ -1645,32 +1634,34 @@ struct DriveSharedFilesView: View {
     }
 }
 
-private struct DriveDatedFiles<Row: View>: View {
-    @Environment(\.calendar) private var calendar
-    @Environment(\.locale) private var locale
-    let files: [PracticeRecording]
-    let date: (PracticeRecording) -> Date
-    @ViewBuilder let row: (PracticeRecording, String) -> Row
+private enum TransferEntry: Identifiable {
+    case local(PracticeRecording)
+    case offline(SavedVideo)
 
-    var body: some View {
-        let byDay = Dictionary(grouping: files) { calendar.startOfDay(for: date($0)) }
-        return LazyVStack(alignment: .leading, spacing: 22) {
-            ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
-                if let items = byDay[day] {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: day.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)))
-                            .driveFont(20, relativeTo: .subheadline).foregroundStyle(DriveStyle.secondary)
-                            .padding(.horizontal, 12)
-                            .accessibilityAddTraits(.isHeader)
-                        DriveGroupedRows(items: items) { file in
-                            row(file, date(file).formatted(
-                                Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)
-                            ))
-                        }
-                    }
-                }
-            }
+    var date: Date {
+        switch self {
+        case .local(let item): item.date
+        case .offline(let item): item.addedAt
         }
+    }
+
+    var id: String {
+        switch self {
+        case .local(let item): item.id.uuidString
+        case .offline(let item): "offline-\(item.id)-\(item.addedAt.timeIntervalSinceReferenceDate)"
+        }
+    }
+
+    var complete: Bool {
+        switch self {
+        case .local: true
+        case .offline(let item): item.state == .ready
+        }
+    }
+
+    var removable: Bool {
+        if case .offline(let item) = self { return item.state == .ready || item.state == .failed }
+        return true
     }
 }
 
@@ -1707,7 +1698,7 @@ enum DriveActivityFilter: String, CaseIterable {
         case .imports: "Import videos from Files or Photos."
         case .exports: "Export a video or audio file to see it here."
         case .downloads: "Save an online video to make it available offline."
-        case .failed: "Failed imports and downloads appear here."
+        case .failed: "Failed transfers appear here."
         }
     }
 }
@@ -1722,107 +1713,153 @@ struct DriveActivityView: View {
     @Binding var filter: DriveActivityFilter
     let play: (PracticeRecording, [PracticeRecording]) -> Void
     let browse: () -> Void
-    let search: () -> Void
+    let browseCloud: () -> Void
     let back: () -> Void
 
+    @State private var transferOptions = false
+    @State private var dismissedBatch: UUID?
+    @Environment(\.calendar) private var calendar
+
+    private var visibleTransfers: [TransferEntry] {
+        let hidden = library.snapshot.hiddenTransfers ?? []
+        let local = library.movies.map(TransferEntry.local)
+        let offline = library.savedVideos.filter { $0.state != .bookmarked }.map(TransferEntry.offline)
+        return (local + offline).filter { !hidden.contains($0.id) }.sorted { $0.date > $1.date }
+    }
+
+    private var failedDownloads: [SavedVideo] {
+        visibleTransfers.compactMap { entry in
+            if case .offline(let item) = entry, item.state == .failed { return item }
+            return nil
+        }
+    }
+
+    private var failedCount: Int { failedDownloads.count + (library.fileImport?.failures.count ?? 0) }
+
+    private func matches(_ entry: TransferEntry) -> Bool {
+        switch (filter, entry) {
+        case (.all, _), (.downloads, .offline): true
+        case (.exports, .local(let file)): file.isExport
+        case (.imports, .local(let file)): !file.isExport
+        case (.failed, .offline(let file)): file.state == .failed
+        default: false
+        }
+    }
+
     var body: some View {
-        let movies = library.movies.filter { movie in
-            switch filter {
-            case .all: true
-            case .imports: !movie.isExport
-            case .exports: movie.isExport
-            case .downloads: false
-            case .failed: false
-            }
-        }.sorted { $0.date > $1.date }
-        let latestExport = movies.first(where: \.isExport)
         let batch = library.fileImport
-        let hasFailures = batch?.failures.isEmpty == false
-        let showsImportStatus = (filter == .all || filter == .imports) &&
-            (library.importingVideo || hasFailures || (batch != nil && movies.contains { !$0.isExport }))
+        let showBatch = (filter == .all || filter == .imports) &&
+            (library.importingVideo || (batch != nil && dismissedBatch != batch?.id))
         let failures = filter == .failed ? (batch?.failures ?? []) : []
-        let downloads = library.savedVideos.filter { filter == .all || filter == .downloads || (filter == .failed && $0.state == .failed) }
+        let entries = visibleTransfers.filter { matches($0) }
+        let grouped = Dictionary(grouping: entries) { calendar.startOfDay(for: $0.date) }
+        let queue = entries.compactMap { entry -> PracticeRecording? in
+            if case .local(let file) = entry { return file }
+            return nil
+        }
+
         VStack(spacing: 0) {
-            activityHeader
-                .padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
-                .frame(maxWidth: 680).frame(maxWidth: .infinity)
+            activityHeader.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
             GeometryReader { container in
-                ScrollView {
-                    if movies.isEmpty, !showsImportStatus, failures.isEmpty, downloads.isEmpty {
+                if entries.isEmpty && !showBatch && failures.isEmpty {
+                    ScrollView {
                         emptyTransfers(in: container.size)
-                            .frame(minHeight: max(0, container.size.height - 24))
+                            .frame(minHeight: max(0, container.size.height - 28))
                             .padding(.horizontal, DriveStyle.pageInset)
-                    } else {
-                        let otherFiles = movies.filter { $0.id != latestExport?.id }
-                        VStack(alignment: .leading, spacing: 20) {
-                            if showsImportStatus { batchStatus(library.fileImport) }
-                            if !failures.isEmpty {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    importFailures(failures)
-                                    retryImportButton
-                                }
-                                .padding(12)
-                                .driveGlassCard()
-                            }
-                            if !downloads.isEmpty { OfflineTransfersSection(cache: library.offline, records: downloads) }
-                            if let latestExport { exportSummary(latestExport, queue: movies) }
-                            if !otherFiles.isEmpty {
-                                DriveDatedFiles(files: otherFiles, date: \.date) { movie, time in
-                                    DriveFileCell(movie: movie, detail: time, play: { play(movie, movies) })
-                                }
+                    }.scrollBounceBehavior(.basedOnSize)
+                } else {
+                    List {
+                        if showBatch {
+                            batchStatus(batch).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        }
+                        if !failures.isEmpty {
+                            VStack(alignment: .leading) { importFailures(failures); retryImportButton }
+                                .listRowBackground(Color.clear)
+                        }
+                        ForEach(grouped.keys.sorted(by: >), id: \.self) { day in
+                            Text(verbatim: day.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)))
+                                .font(.glam(.headline)).accessibilityAddTraits(.isHeader)
+                                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                            ForEach(grouped[day] ?? []) { entry in
+                                transfer(entry, queue: queue)
+                                    .listRowBackground(Color.clear)
+                                    .listRowInsets(EdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18))
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        if entry.removable {
+                                            Button(role: .destructive) { library.hideTransfers([entry.id]) } label: {
+                                                LocalizedText("Remove record")
+                                            }
+                                        }
+                                    }
                             }
                         }
-                        .padding(.horizontal, DriveStyle.pageInset)
-                        .padding(.top, 12).padding(.bottom, 24)
-                        .frame(maxWidth: 680).frame(maxWidth: .infinity)
-                    }
+                    }.listStyle(.plain).scrollContentBackground(.hidden).contentMargins(.bottom, 28, for: .scrollContent)
                 }
-                .scrollBounceBehavior(.basedOnSize)
             }
         }
+        .frame(maxWidth: 680).frame(maxWidth: .infinity)
         .driveScreenBackground()
-        .modifier(DriveImportPresenter(picker: $picker, folderID: hasFailures ? batch?.folderID : nil,
-                                       isActive: !choosingExportVideo) {
+        .modifier(DriveImportPresenter(picker: $picker, folderID: batch?.folderID, isActive: !choosingExportVideo) {
             if filter == .failed { filter = .imports }
         })
-        .fullScreenCover(isPresented: $choosingExportVideo) {
-            EditorSheet(exportOnly: true)
+        .fullScreenCover(isPresented: $choosingExportVideo) { EditorSheet(exportOnly: true) }
+        .driveDialog(isPresented: $transferOptions, title: "Transfers") {
+            VStack(spacing: 10) {
+                Button {
+                    failedDownloads.forEach { library.offline.enqueue($0.id) }
+                    transferOptions = false
+                } label: { LocalizedText("Retry all downloads") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(failedDownloads.isEmpty)
+                Button {
+                    library.hideTransfers(Set(visibleTransfers.filter(\.complete).map(\.id)))
+                    dismissedBatch = batch?.id
+                    transferOptions = false
+                } label: { LocalizedText("Clear completed records") }
+                    .buttonStyle(DriveDialogButtonStyle()).disabled(!visibleTransfers.contains(where: \.complete))
+                LocalizedText("Files on your device are kept.").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private func transfer(_ entry: TransferEntry, queue: [PracticeRecording]) -> some View {
+        let time = entry.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
+        switch entry {
+        case .local(let file):
+            let status = L10n.text(file.isExport ? "Exported" : "Imported")
+            let info = [status, L10n.text("On this device"), time, file.byteCount.map(driveBytes)].compactMap { $0 }
+            DriveFileCell(movie: file, detail: info.joined(separator: " · "), play: { play(file, queue) })
+        case .offline(let record):
+            OfflineTransferRow(cache: library.offline, record: record, time: time) {
+                library.hideTransfers([entry.id])
+            }
         }
     }
 
     @ViewBuilder private func emptyTransfers(in size: CGSize) -> some View {
-        if filter == .failed {
-            DriveEmptyHint(artwork: filter.emptyArtwork, title: filter.emptyTitle, message: filter.emptyMessage)
-                .padding(20)
-                .driveGlassCard()
-                .frame(maxWidth: 420)
-                .frame(maxWidth: .infinity)
-        } else {
-            DriveWorkspaceEmpty(artwork: filter.emptyArtwork,
-                                artworkWidth: min(size.width * 0.46, size.height * 0.38, 184),
-                                title: filter.emptyTitle, message: filter.emptyMessage) {
-                switch filter {
-                case .all:
-                    Button { filter = .imports } label: { LocalizedText("Import videos") }
-                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
-                    Button(action: browse) { LocalizedText("Browse files") }
-                        .buttonStyle(DriveEmptyActionStyle())
-                case .imports:
-                    DriveImportActions(picker: $picker)
-                case .exports:
-                    Button {
-                        guard !choosingExportVideo, !library.importingVideo else { return }
-                        pausePlayback()
-                        choosingExportVideo = true
-                    } label: { LocalizedText("Choose a video") }
+        DriveWorkspaceEmpty(artwork: filter.emptyArtwork,
+                            artworkWidth: min(size.width * 0.46, size.height * 0.38, 184),
+                            title: filter.emptyTitle, message: filter.emptyMessage) {
+            switch filter {
+            case .all:
+                Button { filter = .imports } label: { LocalizedText("Import videos") }
                     .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
-                    .disabled(choosingExportVideo || library.importingVideo)
-                case .downloads:
-                    Button(action: search) { LocalizedText("Search videos") }
-                        .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
-                case .failed:
-                    EmptyView()
-                }
+                Button(action: browse) { LocalizedText("Browse files") }
+                    .buttonStyle(DriveEmptyActionStyle())
+            case .imports:
+                DriveImportActions(picker: $picker)
+            case .exports:
+                Button {
+                    guard !choosingExportVideo, !library.importingVideo else { return }
+                    pausePlayback()
+                    choosingExportVideo = true
+                } label: { LocalizedText("Choose a file") }
+                .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                .disabled(choosingExportVideo || library.importingVideo)
+            case .downloads:
+                Button(action: browseCloud) { LocalizedText("Browse Cloud drive") }
+                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+            case .failed:
+                EmptyView()
             }
         }
     }
@@ -1832,7 +1869,9 @@ struct DriveActivityView: View {
             Button(action: browse) { LocalizedText("Browse files") }
                 .buttonStyle(DriveEmptyActionStyle())
         } else {
-            Button { picker.openFiles() } label: { LocalizedText("Import from Files") }
+            Button {
+                if library.fileImport?.fromPhotos == true { picker.openPhotos() } else { picker.openFiles() }
+            } label: { LocalizedText(library.fileImport?.fromPhotos == true ? "Import from Photos" : "Import from Files") }
                 .buttonStyle(DriveEmptyActionStyle())
                 .disabled(library.importingVideo || picker.isPresented)
         }
@@ -1843,25 +1882,32 @@ struct DriveActivityView: View {
             HStack(spacing: 8) {
                 IconButton(symbol: .back, label: "Back", tint: DriveStyle.ink, glass: true, glyphSize: 13, action: back)
                 LocalizedText("Transfers")
-                    .driveFont(22, relativeTo: .headline, weight: .medium)
+                    .driveFont(18, relativeTo: .headline, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .frame(maxWidth: .infinity)
-                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                IconButton(symbol: .driveMore, label: "More") { transferOptions = true }
             }
             ScrollViewReader { scroll in
                 ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         ForEach(DriveActivityFilter.allCases, id: \.self) { choice in
                             let selected = filter == choice
                             Button { filter = choice } label: {
-                                LocalizedText(choice.rawValue)
-                                    .driveFont(15, relativeTo: .subheadline, weight: .medium)
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                HStack(spacing: 4) {
+                                    LocalizedText(choice.rawValue)
+                                    if choice == .failed && failedCount > 0 {
+                                        Text(failedCount, format: .number).font(.glam(.caption2, weight: .bold))
+                                            .foregroundStyle(.white).padding(.horizontal, 4).frame(minWidth: 18, minHeight: 18)
+                                            .background(GlamoStyle.danger, in: Capsule())
+                                    }
+                                }
+                                    .driveFont(13, relativeTo: .footnote, weight: .medium)
+                                    .padding(.horizontal, 6).padding(.vertical, 6)
                                     .frame(minWidth: 44, minHeight: 44)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .foregroundStyle(selected ? .white : DriveStyle.ink)
-                                    .glamoGlass(in: Capsule(), tint: selected ? DriveStyle.ink : GlamoStyle.surface,
+                                    .glamoGlass(in: Capsule(), tint: selected ? DriveStyle.link : GlamoStyle.surface,
                                                 interactive: true, prominent: selected)
                                     .contentShape(Capsule())
                             }
@@ -1885,7 +1931,15 @@ struct DriveActivityView: View {
     private func batchStatus(_ batch: VideoImportBatch?) -> some View {
         let progress = batch.map { Double($0.processed) / Double(max($0.total, 1)) }
         return VStack(alignment: .leading, spacing: 9) {
-            importStatusHeading(progress)
+            HStack {
+                importStatusHeading(progress)
+                Spacer(minLength: 0)
+                if library.importingVideo {
+                    Button { library.cancelImport() } label: { LocalizedText("Cancel") }.buttonStyle(DriveEmptyActionStyle())
+                } else {
+                    IconButton(symbol: .close, label: "Close", glyphSize: 15) { dismissedBatch = batch?.id }
+                }
+            }
             if let batch, let progress {
                 if library.importingVideo {
                     DriveMeter(value: progress, thickness: 6)
@@ -1896,7 +1950,7 @@ struct DriveActivityView: View {
                 }
                 let failureCount = batch.failures.count
                 LocalizedText("Imported %@ of %@",
-                              max(0, batch.processed - failureCount).formatted(.number.locale(locale)),
+                              max(0, batch.processed - failureCount - batch.removedFailures).formatted(.number.locale(locale)),
                               batch.total.formatted(.number.locale(locale)))
                     .font(.glam(.subheadline, weight: .semibold)).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
@@ -1943,28 +1997,6 @@ struct DriveActivityView: View {
         }
     }
 
-    private func exportSummary(_ movie: PracticeRecording, queue: [PracticeRecording]) -> some View {
-        let date = movie.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))
-        let heading = LocalizedText("Latest export").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
-        let time = Text(verbatim: date).font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary)
-        return VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    heading
-                    Spacer(minLength: 8)
-                    time
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    heading
-                    time
-                }
-            }
-            DriveFileCell(movie: movie, play: { play(movie, queue) })
-                .padding(.horizontal, 12).padding(.vertical, 4)
-                .glamoGlass(in: RoundedRectangle(cornerRadius: 18), tint: GlamoStyle.surface)
-        }
-    }
-
     private func importFailures(_ failures: [VideoImportBatch.Failure]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(failures) { failure in
@@ -1972,11 +2004,13 @@ struct DriveActivityView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: failure.name).font(.glam(.subheadline, weight: .semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    LocalizedText(failure.message).font(.glam(.footnote))
+                    LocalizedText(UserFacingErrorMapper.clean(failure.message)).font(.glam(.footnote))
                         .foregroundStyle(GlamoStyle.danger).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
+                Button { library.removeFailure(failure.id) } label: { LocalizedText("Remove record") }
+                    .buttonStyle(DriveEmptyActionStyle()).disabled(library.importingVideo)
             }
         }
     }
@@ -2165,6 +2199,18 @@ private struct DriveListOptionsButton: View {
     }
 }
 
+struct MoveDestinationHeader: View {
+    let create: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            LocalizedText("Destination folder").font(.glam(.headline))
+                .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+            Button(action: create) { LocalizedText("New folder") }.buttonStyle(CompactActionStyle())
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct DriveItemSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -2188,7 +2234,7 @@ struct DriveItemSheet: View {
     @State private var error: String?
 
     private enum Mode: Hashable, Identifiable {
-        case actions, rename, move, remove
+        case actions, rename, move, newFolder, remove
 
         var id: Self { self }
     }
@@ -2236,6 +2282,7 @@ struct DriveItemSheet: View {
         case .actions: optionsTitle
         case .rename: "Rename"
         case .move: "Move to folder"
+        case .newFolder: "New folder"
         case .remove: removalDetails.title
         }
     }
@@ -2263,12 +2310,12 @@ struct DriveItemSheet: View {
                 if case .completed = outcome, let id = file.recordingID { library.recordSharedFile(id) }
             })
         }
-        .driveDialog(isPresented: $showingDeviceSpace) { DriveDeviceSpaceNotice() }
+        .driveDialog(isPresented: $showingDeviceSpace) { DriveDeviceSpaceNotice(required: shareByteCount) }
     }
 
     private var sheetContent: some View {
         VStack(alignment: .leading, spacing: mode == .actions ? 8 : 16) {
-            if mode == .rename || mode == .remove {
+            if mode != .actions {
                 LocalizedText(sheetTitle).driveFont(20, relativeTo: .headline, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 16)
@@ -2309,10 +2356,22 @@ struct DriveItemSheet: View {
             case .move:
                 movePanel
                 Button(action: returnToActions) { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+            case .newFolder:
+                Text(verbatim: movePath(library.folderPath(to: currentLocation)))
+                    .foregroundStyle(DriveStyle.secondary).padding(.horizontal, 16)
+                DriveNameForm(startingName: "", creatingFolder: true, cancel: { mode = .move }) { name in
+                    try library.createFolder(named: name, parentID: currentLocation)
+                    mode = .move
+                }
             case .remove:
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: currentName).driveFont(15, relativeTo: .subheadline, weight: .medium)
                         .lineLimit(3).truncationMode(.middle)
+                    if case .folder(let folder) = current, removalDetails.containsItems {
+                        let count = library.directItemCount(in: folder)
+                        LocalizedText(count == 1 ? "%@ item" : "%@ items", count.formatted())
+                            .foregroundStyle(DriveStyle.secondary)
+                    }
                     LocalizedText(removalDetails.explanation).driveFont(14, relativeTo: .footnote)
                         .foregroundStyle(DriveStyle.secondary).fixedSize(horizontal: false, vertical: true)
                     errorMessage
@@ -2350,7 +2409,7 @@ struct DriveItemSheet: View {
         } label: {
             HStack(spacing: 10) {
                 Glyph(symbol: .bookmark, size: 24, tint: DriveStyle.link).frame(width: 32, height: 32)
-                LocalizedText(file.isFavorite == true ? "Remove from saved" : "Save video")
+                LocalizedText(file.isFavorite == true ? "Remove bookmark" : "Bookmark")
                     .font(.glam(.subheadline, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.multilineTextAlignment(.leading).padding(.vertical, 8)
@@ -2448,9 +2507,7 @@ struct DriveItemSheet: View {
             moveSummary
             errorMessage
             VStack(alignment: .leading, spacing: 8) {
-                LocalizedText("Destination folder")
-                    .font(.glam(.headline)).foregroundStyle(GlamoStyle.ink)
-                    .accessibilityAddTraits(.isHeader)
+                MoveDestinationHeader { mode = .newFolder }
                 LazyVStack(spacing: 0) {
                     destination(nil)
                     ForEach(moveDestinations) { target in
@@ -2500,7 +2557,7 @@ struct DriveItemSheet: View {
     }
 
     private var filesTitle: String {
-        L10n.text("Files", language: AppLanguage.from(locale))
+        L10n.text("On this device", language: AppLanguage.from(locale))
     }
 
     private func movePath(_ folders: [VideoFolder]) -> String {
@@ -2530,9 +2587,7 @@ struct DriveItemSheet: View {
         case .file:
             return ("Delete local copy", "This deletes the file from Ecloud. Any original in Photos or Files stays there.", false)
         case .folder(let folder):
-            let containsItems = library.movies.contains { $0.folderID == folder.id }
-                || library.folders.contains { $0.parentID == folder.id }
-                || library.savedVideos.contains { $0.folderID == folder.id }
+            let containsItems = library.directItemCount(in: folder) > 0
             let explanation = containsItems
                 ? "Files and nested folders will move up one level. Your videos will not be deleted."
                 : "The empty folder will be removed from Ecloud."
@@ -2559,9 +2614,8 @@ struct DriveItemSheet: View {
         } label: {
             layout {
                 HStack(spacing: 8) {
-                    Glyph(symbol: .driveFolder, size: 18, tint: GlamoStyle.accent)
+                    Glyph(symbol: .folder, size: 23, tint: DriveStyle.folder)
                         .frame(width: 30, height: 30)
-                        .background(GlamoStyle.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: target?.folder.name ?? filesTitle)
@@ -2632,18 +2686,30 @@ struct DriveDeviceSpaceNotice: View {
     @Environment(\.dismiss) private var dismiss
     var message = DeviceSpaceFailure.message
 
+    var required: Int64?
+    @State private var available: Int64?
+    @State private var managing = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            LocalizedText("Not enough device space").driveFont(17, relativeTo: .headline, weight: .semibold)
-                .accessibilityAddTraits(.isHeader)
-            LocalizedText(message).driveFont(14, relativeTo: .footnote)
-                .foregroundStyle(DriveStyle.secondary)
-            Button { dismiss() } label: { LocalizedText("OK") }
-                .buttonStyle(DriveDialogButtonStyle(primary: true))
+        if managing {
+            StorageManagementSheet()
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                LocalizedText("Not enough device space").driveFont(17, relativeTo: .headline, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
+                LocalizedText(message).driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                if let required, required > 0 { LocalizedText("Required: %@", driveBytes(required)) }
+                if let available { LocalizedText("Available: %@", driveBytes(available)) }
+                Button { managing = true } label: { LocalizedText("Manage files") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true))
+                Button { dismiss() } label: { LocalizedText("Cancel") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).padding(20)
+            .task {
+                available = try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                    .volumeAvailableCapacityForImportantUsage
+            }
         }
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(16)
     }
 }
 
@@ -2683,14 +2749,15 @@ struct DriveNameForm: View {
         self.cancel = cancel
         self.save = save
         let ext = file ? (startingName as NSString).pathExtension : ""
-        suffix = ext.isEmpty ? "" : "." + ext
-        _name = State(initialValue: String(startingName.dropLast(suffix.count)))
+        let ending = ext.isEmpty ? "" : "." + ext
+        suffix = ending
+        _name = State(initialValue: String(startingName.dropLast(ending.count)))
     }
 
     private var proposed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) + suffix }
     private var unchanged: Bool { !creatingFolder && proposed == startingName }
     private var nameIsEmpty: Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var fieldTitle: String { creatingFolder ? "Folder name" : "New name" }
+    private var fieldTitle: String { creatingFolder ? "Enter folder name" : "New name" }
     private var validationMessage: String? {
         error ?? (nameIsEmpty && (editedName || !creatingFolder)
             ? (creatingFolder ? "Enter a folder name." : "Enter a new name.") : nil)

@@ -180,6 +180,7 @@ final class OfflineVideoCache: ObservableObject {
         let request = OfflineRequest(videoID: id, generation: UUID())
         do {
             try library.updateSavedVideo(id) {
+                $0.addedAt = Date()
                 $0.state = .downloading; $0.requestID = request.generation; $0.failure = nil
                 $0.cacheFilename = nil; $0.assetPath = nil
             }
