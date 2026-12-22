@@ -566,8 +566,22 @@ final class APIClient: ObservableObject {
         let preview: Preview = try await perform(Self.cloudResourcePath + "/bind/preview", method: "POST",
                                                  body: body, scope: .drive(owner))
         guard let count = Int64(preview.fileCount.value), count >= 0,
-              let size = Int64(preview.selectedBytes.value), size >= 0 else { throw GlamoError.invalidResponse }
+              let size = preview.selectedBytes.value.cloudFileBytes,
+              count == 0 || size > 0 else { throw GlamoError.invalidResponse }
         return size
+    }
+
+    func bindingSize(link: String, file: DriveCollection, owner: ServiceID) async throws -> Int64 {
+        do {
+            let bytes = try await previewBinding(link: link, owner: owner)
+            if bytes > 0 || (file.isFolder && (file.byteCount ?? 0) == 0) { return bytes }
+        } catch let error as CloudDriveServiceError where [404, 405, 501].contains(error.code) {
+        } catch GlamoError.invalidResponse {
+        }
+        let bytes = try await bytesToSave(link: link, knownBytes: file.byteCount, isFolder: file.isFolder,
+                                          owner: owner, detail: file.isFolder ? file : nil)
+        guard bytes > 0 || file.isFolder else { throw CloudSpaceError.unavailable }
+        return bytes
     }
 
     func bindCloudLinks(_ links: [String], parentID: Int64, owner: ServiceID) async throws -> [CloudDriveNode] {
