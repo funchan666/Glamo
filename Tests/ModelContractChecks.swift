@@ -22,6 +22,7 @@ enum ModelContractChecks {
         precondition(release.appOpenConfiguration?.maxHourlyImps == 0)
         try checkAdFrequencyLimits(decoder: decoder)
         try checkCloudPolicy(decoder: decoder)
+        try checkCloudSizes(decoder: decoder)
         let missingInterval = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":1,"config":{}}"#.utf8))
         precondition(missingInterval.maxHourlyImps == nil)
         let now = Date(timeIntervalSince1970: 1000)
@@ -96,6 +97,27 @@ enum ModelContractChecks {
         precondition(invalid.baseGB == nil && invalid.dailyRewardLimit == 0 && invalid.rewardGB == 0)
         precondition(invalid.capacityBytes(isPlus: false, rewardCount: 0) == nil)
         precondition(sample.capacityBytes(isPlus: false, rewardCount: Int.max) == nil)
+    }
+
+    private static func checkCloudSizes(decoder: JSONDecoder) throws {
+        let config = #"{"favoriteBaseLimit":"1","dailyWatchLimit":1,"firstAdRewardWatchCount":"2"}"#
+        let policy = try decoder.decode(CloudStoragePolicy.self, from: Data(config.utf8))
+        precondition(policy.capacityBytes(isPlus: false, rewardCount: 0) == 1_000_000_000)
+        precondition(policy.capacityBytes(isPlus: false, rewardCount: 1) == 3_000_000_000)
+
+        let wire = #"""
+        {"total":"4","list":[
+            {"id":1,"parentId":0,"isFolder":true,"fileSize":"684800000"},
+            {"id":2,"parentId":0,"isFolder":false,"fileSize":0,"netDiskInfo":{"fileSize":" 38700000.00 "}},
+            {"id":3,"parentId":1,"isFolder":false,"fileSize":123,"netDiskInfo":{"fileSize":456}},
+            {"id":4,"parentId":1,"isFolder":false,"fileSize":null}
+        ]}
+        """#
+        let page = try decoder.decode(CloudDrivePage.self, from: Data(wire.utf8))
+        precondition(page.list.map(\.fileSize) == [684_800_000, 38_700_000, 123, nil])
+        for invalid in ["-1", "1.2", "9223372036854775808", "20 MB", ""] {
+            precondition(invalid.cloudFileBytes == nil)
+        }
     }
 
     private static func checkAdFrequencyLimits(decoder: JSONDecoder) throws {
