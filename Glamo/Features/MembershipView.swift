@@ -80,18 +80,12 @@ struct MembershipView: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
 
-                    Group {
-                        if #available(iOS 26.0, *) {
-                            content.safeAreaBar(edge: .bottom, spacing: 0) { footer }
-                        } else {
-                            content.safeAreaInset(edge: .bottom, spacing: 0) {
-                                footer
-                                    .background(DriveStyle.background, ignoresSafeAreaEdges: [.horizontal, .bottom])
-                                    .overlay(alignment: .top) {
-                                        GlamoStyle.line.frame(height: 1).allowsHitTesting(false).accessibilityHidden(true)
-                                    }
+                    content.safeAreaInset(edge: .bottom, spacing: 0) {
+                        footer
+                            .background(DriveStyle.background, ignoresSafeAreaEdges: [.horizontal, .bottom])
+                            .overlay(alignment: .top) {
+                                GlamoStyle.line.frame(height: 1).allowsHitTesting(false).accessibilityHidden(true)
                             }
-                        }
                     }
                     .onChange(of: feedback) { _, value in
                         if value != nil { scroll.scrollTo("membership.purchaseFeedback", anchor: .bottom) }
@@ -227,7 +221,7 @@ struct MembershipView: View {
         if commerce.preparingPurchase { return "Preparing subscription…" }
         if purchaseTask != nil { return "Waiting for Apple…" }
         if commerce.busy { return "Please wait…" }
-        return "Upgrade Now"
+        return commerce.premium && !commerce.hasPaidAccess ? "Subscribe" : "Upgrade Now"
     }
 
     private var activeMembership: some View {
@@ -246,7 +240,7 @@ struct MembershipView: View {
                     .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
             }
             if commerce.hasReservedBonus {
-                LocalizedText("Your free day starts after your paid access ends.")
+                LocalizedText("Your 1 free day of Plus starts when your paid access ends.")
                     .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -709,7 +703,11 @@ struct CloudSpaceNotice: View {
     @EnvironmentObject private var ads: RewardedAds
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
-    @State private var awardedGB: Int?
+    @State private var claimedGB: Int?
+    private var awardedGB: Int? {
+        guard let total = capacity.capacityBytes, let base = capacity.baseCapacityBytes, total > base else { return nil }
+        return claimedGB
+    }
     @State private var error: String?
     @State private var working = false
     @State private var pendingTask: Task<Void, Never>?
@@ -831,7 +829,7 @@ struct CloudSpaceNotice: View {
         working = true
         error = nil
         defer { working = false }
-        do { awardedGB = try await ads.watchForCloudSpace(commerce: commerce, capacity: capacity) }
+        do { claimedGB = try await ads.watchForCloudSpace(commerce: commerce, capacity: capacity) }
         catch { self.error = error.localizedDescription }
     }
 }
@@ -1000,9 +998,6 @@ struct PlusInvitation: View {
             LocalizedText(title).font(.glam(.title2, weight: .semibold)).accessibilityAddTraits(.isHeader)
             LocalizedText(message).font(.glam(.body)).foregroundStyle(DriveStyle.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if !beforeAd {
-                LocalizedText("Larger uploads").font(.glam(.subheadline))
-            }
             Button { plans = true } label: { LocalizedText("Get Plus") }.buttonStyle(DriveDialogButtonStyle(primary: true))
             Button { dismiss() } label: { LocalizedText(beforeAd ? "Continue with ad" : "Maybe Later") }.buttonStyle(DriveDialogButtonStyle())
         }

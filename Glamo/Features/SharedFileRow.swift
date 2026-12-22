@@ -220,6 +220,7 @@ struct CloudMediaStatus: View {
     let error: String?
     let retry: (() -> Void)?
     var progress: Double? = nil
+    var totalBytes: Int64? = nil
     var cancel: (() -> Void)? = nil
 
     var body: some View {
@@ -236,6 +237,11 @@ struct CloudMediaStatus: View {
                         } else if let progress {
                             LocalizedText(loading)
                             ProgressView(value: progress)
+                            if let totalBytes, totalBytes > 0, progress.isFinite {
+                                let received = Int64(clamping: UInt64(Double(totalBytes) * min(1, max(0, progress))))
+                                Text(verbatim: driveBytes(received) + " / " + driveBytes(totalBytes))
+                                    .font(.glam(.subheadline)).monospacedDigit().foregroundStyle(DriveStyle.secondary)
+                            }
                             Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
                         } else { AccountLoadingIndicator(title: loading) }
                         if let cancel { ActionButton(title: "Cancel", primary: false, action: cancel) }

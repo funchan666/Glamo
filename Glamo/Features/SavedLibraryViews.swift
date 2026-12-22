@@ -516,14 +516,14 @@ struct DriveRemoteVideoRows: View {
         let record = library.savedVideo(clip.id)
         let position = viewingHistory ? library.viewingPosition(clip.id, owner: sharedOwner, owned: false) : nil
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-                                                  : AnyLayout(HStackLayout(spacing: 8))
+                                                  : AnyLayout(HStackLayout(spacing: 12))
         return HStack(spacing: 2) {
             Button {
                 open(clip)
             } label: {
                 HStack(spacing: 6) {
                     layout {
-                        DriveRemotePreview(coverURL: clip.coverURL, size: viewingHistory ? 64 : 32,
+                        DriveRemotePreview(coverURL: clip.coverURL, size: viewingHistory ? 64 : 34,
                                            progress: position.map { $0.seconds / max(1, $0.duration) })
                         VStack(alignment: .leading, spacing: 3) {
                             Text(verbatim: library.favorites.first(where: { $0.id == clip.id })?.title ?? clip.title)
@@ -540,8 +540,13 @@ struct DriveRemoteVideoRows: View {
                 .contentShape(Rectangle())
             }.buttonStyle(PressStyle())
             if record?.state == .failed, !viewingHistory {
-                Button { library.offline.enqueue(clip.id) } label: { LocalizedText("Retry") }
-                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                Button { library.offline.enqueue(clip.id) } label: {
+                    LocalizedText("Retry").font(.glam(.footnote, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .foregroundStyle(DriveStyle.link).background(DriveStyle.link.opacity(0.1), in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
             }
             DriveRemoteMoreButton(clip: clip)
         }
@@ -687,7 +692,7 @@ struct DriveRemoteVideoActions: View {
             DriveRemoteDownloadOption(clipID: clip.id, record: library.savedVideo(clip.id),
                                       saved: saved, cache: library.offline) { save(moveAfter: false, download: true) }
             if let record = library.savedVideo(clip.id), record.state == .failed {
-                ErrorNote(message: record.failure ?? "Download failed").padding(.leading, 44)
+                ErrorNote(message: record.failure ?? "Download failed").padding(.leading, 48)
             }
             DriveRemoteMenuOption(title: "Export video", hint: "MP4 and M4A export", glyph: .exportFile,
                                   tint: Color(red: 0.16, green: 0.72, blue: 0.90)) { exporting = true }
@@ -736,6 +741,7 @@ struct DriveRemoteVideoActions: View {
 }
 
 private struct DriveRemoteMenuOption: View {
+    @Environment(\.isEnabled) private var enabled
     let title: String
     var detail: String? = nil
     var hint: String? = nil
@@ -760,11 +766,11 @@ private struct DriveRemoteMenuOption: View {
 
     private var label: some View {
         HStack(spacing: 8) {
-            Glyph(symbol: glyph, size: 24, tint: role == .destructive ? GlamoStyle.danger : DriveStyle.link)
+            Glyph(symbol: glyph, size: 24, tint: !enabled ? DriveStyle.secondary : role == .destructive ? GlamoStyle.danger : DriveStyle.link)
                 .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 4) {
                 LocalizedText(title).driveFont(16, relativeTo: .subheadline, weight: .medium)
-                    .foregroundStyle(role == .destructive || selected ? tint : DriveStyle.ink)
+                    .foregroundStyle(!enabled ? DriveStyle.secondary : role == .destructive || selected ? tint : DriveStyle.ink)
                 if let detail {
                     LocalizedText(detail).font(.glam(.caption))
                         .foregroundStyle(GlamoStyle.secondary)
@@ -1102,12 +1108,17 @@ private struct SharedDriveList: View {
                         .frame(maxWidth: 680).frame(maxWidth: .infinity)
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    saveBar.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
-                        .frame(maxWidth: 680).frame(maxWidth: .infinity)
-                        .background(.regularMaterial)
+                    if !choosingDestination {
+                        saveBar.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
+                            .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                            .background(.regularMaterial)
+                    }
                 }
             } else {
-                VStack(spacing: 10) { listing; saveBar }
+                VStack(spacing: 10) {
+                    listing
+                    if !choosingDestination { saveBar }
+                }
             }
         }
         .disabled(working)
@@ -1343,7 +1354,10 @@ private struct SharedDriveList: View {
                                 Text(verbatim: item.title).font(.glam(.subheadline, weight: .medium))
                                     .lineLimit(2).truncationMode(.middle)
                                 HStack(spacing: 6) {
-                                    if item.isFolder { LocalizedText("Folder") }
+                                    if item.isFolder {
+                                        LocalizedText("Folder")
+                                        if item.byteCount != nil { Text(verbatim: "·") }
+                                    }
                                     if let size = item.byteCount { Text(verbatim: driveBytes(size)) }
                                     badge(item)
                                 }.font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
@@ -1847,10 +1861,11 @@ struct OfflineTransferRow: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 layout {
-                    DriveRemotePreview(coverURL: clip?.coverURL, size: 46)
+                    FileThumbnailOrIconView(name: clip?.title ?? "", url: clip?.coverURL, hint: .film)
+                    .frame(width: 80, height: 45)
                     VStack(alignment: .leading, spacing: 3) {
                         if let clip {
-                            Text(verbatim: clip.title).driveFont(15, relativeTo: .subheadline)
+                            Text(verbatim: clip.title).font(.glam(.subheadline, weight: .semibold))
                                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).truncationMode(.middle)
                         } else {
                             LocalizedText("Video").driveFont(15, relativeTo: .subheadline)
@@ -1868,7 +1883,7 @@ struct OfflineTransferRow: View {
                 Button(action: remove) { LocalizedText("Remove record") }.buttonStyle(DriveEmptyActionStyle())
             }
         }
-        .padding(.leading, 6).padding(.vertical, 5)
+        .padding(.vertical, 8)
         .frame(minHeight: 53)
     }
 
@@ -2066,7 +2081,7 @@ struct RemoteVideoExportView: View {
                     .disabled(job != nil && exportingFormat == nil)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(verbatim: clip.title).font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: result?.displayName ?? clip.title).font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
                         if editor.isLoading { AccountLoadingIndicator(title: "Preparing video…") }
                         if editor.duration > 0 {
                             VideoSurface(player: editor.preview.player, fill: false).aspectRatio(16 / 9, contentMode: .fit)
@@ -2094,7 +2109,7 @@ struct RemoteVideoExportView: View {
                             }
                         }
                         if let message { LocalizedText(message).font(.glam(.subheadline)).foregroundStyle(DriveStyle.accent) }
-                        if job == nil, result == nil, editor.duration > 0 {
+                        if job == nil, result == nil, exportingFormat == nil, !cancelPrompt, editor.duration > 0 {
                             if exportWasCancelled || failure != nil || editor.error != nil {
                                 ExportResultStatusCard(title: exportWasCancelled ? "Export cancelled" : "Export failed",
                                                        source: clip, reason: exportWasCancelled ? nil : failure ?? editor.error) {
@@ -2112,7 +2127,7 @@ struct RemoteVideoExportView: View {
                             if canOpenPhotoSettings, let settings = URL(string: UIApplication.openSettingsURLString) {
                                 ActionButton(title: "Open Settings", primary: false) { openURL(settings) }
                             }
-                            if job == nil, result == nil, editor.duration <= 0 {
+                            if job == nil, result == nil, exportingFormat == nil, !cancelPrompt, editor.duration <= 0 {
                                 ActionButton(title: "Try again", primary: false) { Task { await editor.open(library.playbackURL(for: clip)) } }
                             }
                         }
@@ -2326,7 +2341,7 @@ private struct SaveDestinationPicker: View {
                     else if let target = path.last, space.isLocked(target) != false {
                         error = "This item is locked. Free up cloud space to unlock it."
                     } else { choose(path.last); dismiss() }
-                } label: { LocalizedText(creating ? "Create folder" : "Done") }
+                } label: { LocalizedText(creating ? "Create folder" : "Save here") }
                     .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(creating && name.nilIfBlank == nil)
             }
         }.padding(20).disabled(busy)

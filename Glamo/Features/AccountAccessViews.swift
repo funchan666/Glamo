@@ -541,7 +541,7 @@ private struct DeleteAccountDialog: View {
         VStack(alignment: .leading, spacing: 14) {
             LocalizedText("Delete account?").font(.glam(.title2, weight: .semibold)).accessibilityAddTraits(.isHeader)
             LocalizedText("Account ID · %@", owner.value).font(.glam(.footnote)).privacySensitive()
-            LocalizedText("You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links.")
+            LocalizedText("You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links.")
             LocalizedText("Apple subscriptions continue until you cancel them.")
             Button { managing = true } label: { LocalizedText("Manage subscription") }
                 .buttonStyle(DriveDialogButtonStyle())

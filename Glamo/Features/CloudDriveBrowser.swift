@@ -181,7 +181,7 @@ struct CloudDriveListing: View {
                         ForEach(nodes) { node in
                             VStack(alignment: .leading, spacing: 2) {
                                 Button { open(node) } label: {
-                                    CloudNodeCover(node: node, wide: true)
+                                    CloudNodeCover(node: node, wide: true, allowsPreview: capacity.isLocked(node) == false)
                                 }.buttonStyle(PressStyle()).accessibilityHidden(true)
                                 HStack(spacing: 0) {
                                     Button { open(node) } label: { nodeLabel(node, withCover: false) }
@@ -516,11 +516,29 @@ private struct CloudPageFooter: View {
 private struct CloudNodeCover: View {
     let node: CloudDriveNode
     var wide = false
+    var allowsPreview = false
+    private var localPreview: URL? {
+        guard wide, allowsPreview, node.coverURL == nil,
+              let url = node.playbackURL, url.isFileURL else { return nil }
+        return url
+    }
+    @State private var preview: UIImage?
 
     var body: some View {
         if wide {
             GlamoStyle.paper.aspectRatio(1.6, contentMode: .fit).overlay {
-                content
+                if let preview, localPreview != nil {
+                    GeometryReader { area in
+                        Image(uiImage: preview).resizable().scaledToFill()
+                            .frame(width: area.size.width, height: area.size.height)
+                    }
+                } else { content }
+            }
+            .task(id: localPreview) {
+                preview = nil
+                guard let localPreview else { return }
+                let frame = await makeLocalThumbnail(localPreview, edge: 480)
+                if !Task.isCancelled { preview = frame }
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(alignment: .bottomTrailing) {
@@ -699,7 +717,7 @@ struct CloudDriveEditor: View {
                 .lineLimit(3).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if mode == .actions {
-                    IconButton(symbol: .close, label: "Close") { dismiss() }
+                    ModalCloseButton { dismiss() }
                 }
             }
             if let error { ErrorNote(message: error) }
@@ -752,7 +770,9 @@ struct CloudDriveEditor: View {
                 }
             case .move:
                 if let node {
-                    Text(verbatim: node.name).driveFont(15, relativeTo: .body)
+                    LocalizedText("Moving: %@", node.name).driveFont(15, relativeTo: .body)
+                        .lineLimit(3).truncationMode(.middle)
+                    Divider().overlay(GlamoStyle.line)
                     HStack(alignment: .center, spacing: 8) {
                         if !destinations.isEmpty {
                             IconButton(symbol: .back, label: "Parent folder", glass: true) { destinations.removeLast() }

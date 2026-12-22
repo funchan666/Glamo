@@ -36,7 +36,7 @@ struct GlamoApp: App {
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))
-                .preferredColorScheme(.light).tint(GlamoStyle.accent)
+                .environment(\.colorScheme, .light).tint(GlamoStyle.accent)
                 .task { [library, commerce, api] in
                     library.offline.accelerated = { [weak commerce] in commerce?.hasVerifiedMembership == true }
                     library.offline.resolveClip = { try await api.resolveSavedVideo($0) }
@@ -253,7 +253,7 @@ struct GlamoStartupView: View {
                 Image("GlamoLaunchMark")
                     .resizable().scaledToFit()
                     .frame(width: iconSize, height: iconSize)
-                    .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.215, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: min(22, iconSize * 0.215), style: .continuous))
                     .accessibilityHidden(true)
                 Text(verbatim: "Ecloud").font(.glam(.title, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.7)

@@ -17,6 +17,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     private let videoCover: String?
     private let cover: String?
     private let coverURLValue: String?
+    private let thumbnailURL: String?
     private let shortCover: String?
     private let previewUrl: String?
     private let m3u8Url: String?
@@ -34,7 +35,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         return sourceName?.nilIfBlank ?? L10n.text("Untitled clip")
     }
     var coverURL: URL? {
-        [coverURLValue, coverUrl, coverImage, shortCover, videoCover, cover].lazy.compactMap(WebAddress.cover).first
+        [thumbnailURL, coverURLValue, coverUrl, coverImage, shortCover, videoCover, cover].lazy.compactMap(WebAddress.cover).first
             ?? flowDetail?.coverURL ?? WebAddress.cover(previewUrl) ?? flowDetail?.previewImageURL
     }
     var originalURL: URL? {
@@ -107,6 +108,8 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         timestamp = try fields.decodeIfPresent(ServiceID.self, forKey: .timestamp)
         coverImage = try? fields.decode(String.self, forKey: .coverImage)
         coverUrl = try? fields.decode(String.self, forKey: .coverUrl)
+        thumbnailURL = (try? fields.decode(String.self, forKey: .thumbnailURL))
+            ?? (try? fields.decode(String.self, forKey: .thumbnailUrl))
         coverURLValue = try? fields.decode(String.self, forKey: .coverURLValue)
         videoCover = try? fields.decode(String.self, forKey: .videoCover)
         cover = try? fields.decode(String.self, forKey: .cover)
@@ -124,6 +127,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         case sourceID = "flowNetDiskId"
         case timestamp = "createTime"
         case coverImage, coverUrl, shortCover, videoCover, cover, previewUrl, m3u8Url, originUrl, fileUrl, mimeType
+        case thumbnailURL, thumbnailUrl
         case coverURLValue = "coverURL"
     }
 }

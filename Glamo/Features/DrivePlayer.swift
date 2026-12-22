@@ -167,7 +167,7 @@ struct DrivePlayerView: View {
         let availableHeight = max(0, height - headerHeight - 28)
         let stackedQueue = showingQueue && !queueBesideVideo && files.count > 1
         let stageHeight = controlsBesideVideo ? max(128, availableHeight)
-            : max(128, min(availableHeight * (stackedQueue ? 0.32 : 0.58), width * (queueBesideVideo ? 0.42 : 0.68)))
+            : max(128, min(availableHeight * (stackedQueue ? 0.235 : 0.58), width * (queueBesideVideo ? 0.42 : 0.68)))
         let layout = queueBesideVideo ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
                                       : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
 
@@ -197,7 +197,7 @@ struct DrivePlayerView: View {
                         }
                     }
                     .pageHorizontalMargins()
-                    .padding(.top, 8).padding(.bottom, 20)
+                    .padding(.top, 8).padding(.bottom, 24)
                     .frame(maxWidth: 1100).frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -267,15 +267,15 @@ struct DrivePlayerView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
             } else {
-                GeometryReader { space in
-                    ScrollView {
-                        playbackFeedback(movie, next: next, overVideo: true, compact: compactControls)
-                            .pageHorizontalMargins()
-                            .padding(.vertical, 6)
-                            .frame(maxWidth: .infinity, minHeight: space.size.height)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
+                let feedback = playbackFeedback(movie, next: next, overVideo: true, compact: compactControls)
+                    .pageHorizontalMargins()
+                    .padding(.vertical, 6)
+                ViewThatFits(in: .vertical) {
+                    feedback.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { feedback.frame(maxWidth: .infinity) }
+                        .scrollBounceBehavior(.basedOnSize)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 transport
             }
         }
@@ -596,6 +596,30 @@ private struct DrivePlayerPicture: View {
     }
 }
 
+struct PlayerFitIcon: View {
+    let inward: Bool
+
+    var body: some View {
+        if inward {
+            ZStack {
+                ForEach([false, true], id: \.self) { flipped in
+                    AssetMask(name: "GlyphDriveExpand", tint: .white)
+                        .frame(width: 19, height: 19)
+                        .frame(width: 10, height: 10, alignment: .topTrailing)
+                        .clipped()
+                        .offset(x: -5, y: 5)
+                        .rotationEffect(.degrees(flipped ? 180 : 0))
+                }
+            }
+            .frame(width: 20, height: 20)
+            .environment(\.layoutDirection, .leftToRight)
+            .accessibilityHidden(true)
+        } else {
+            Glyph(symbol: .driveExpand, size: 17, tint: .white)
+        }
+    }
+}
+
 struct FullScreenPlayerControlsView: View {
     @ObservedObject var playback: PlaybackController
     let title: String
@@ -698,7 +722,7 @@ struct DrivePlaybackEndNotice: View {
         Group {
             if playback.requestedReviewAtEnd {
                 Button(action: replay) {
-                    Glyph(symbol: .play, size: 23, tint: .white)
+                    Glyph(symbol: .retry, size: 23, tint: .white)
                 }
                 .buttonStyle(DriveVideoButtonStyle(diameter: 60))
                 .accessibilityLabel("Play again")
@@ -720,7 +744,7 @@ struct DrivePlaybackEndNotice: View {
                     .accessibilityAddTraits(.isHeader)
                 if playback.timeline.duration > 0 {
                     HStack(spacing: 6) {
-                        Glyph(symbol: .driveRecent, size: 14, tint: .white)
+                        Glyph(symbol: .clock, size: 14, tint: .white)
                         LocalizedText("Duration · %@", durationLabel(playback.timeline.duration))
                             .font(.glam(.subheadline, weight: .medium).monospacedDigit())
                     }
@@ -782,7 +806,11 @@ struct DrivePlaybackEndNotice: View {
 
     private func actionLabel(_ title: String, primary: Bool) -> some View {
         HStack(spacing: 7) {
-            if primary { Glyph(symbol: .play, size: 14, tint: .white) }
+            if title == "Next" {
+                AssetMask(name: "PlayerRewind", tint: .white).frame(width: 16, height: 16).rotationEffect(.degrees(180))
+            } else {
+                Glyph(symbol: .retry, size: 15, tint: .white)
+            }
             LocalizedText(title)
                 .font(.glam(.subheadline, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
@@ -889,7 +917,7 @@ private struct DriveTransport: View {
                 HStack(spacing: 4) {
                     DriveSpeedButton(playback: playback, compact: true, showingVideoRates: showingVideoRates).fixedSize()
                     Button(action: toggleCinema) {
-                        Glyph(symbol: .driveExpand, size: 17, tint: .white)
+                        PlayerFitIcon(inward: true)
                     }
                     .buttonStyle(DriveVideoButtonStyle())
                     .accessibilityLabel("Exit full screen")
@@ -914,7 +942,7 @@ private struct DriveTransport: View {
 
     private func fileButton(_ file: PracticeRecording?, forward: Bool) -> some View {
         let tint = cinema ? Color.white : (file == nil ? GlamoStyle.secondary : GlamoStyle.accent)
-        let arrow = Glyph(symbol: .back, size: 13, tint: tint)
+        let arrow = AssetMask(name: "PlayerRewind", tint: tint).frame(width: 17, height: 17)
             .rotationEffect(.degrees(forward ? 180 : 0))
         let button = Button {
             if let file { open(file) }
@@ -1454,7 +1482,7 @@ struct DriveMiniPlayer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(GlamoStyle.paperMuted)
             } else {
-                VideoSurface(player: playback.player, fill: false).background(.black)
+                VideoSurface(player: playback.player, fill: true, preferredGravity: .resizeAspectFill).background(.black)
             }
         }
         .frame(width: 48, height: 36)

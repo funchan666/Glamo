@@ -336,7 +336,7 @@ struct DriveBrowser: View {
                         if prefersGrid && canUseGrid {
                             if !folders.isEmpty { folderShelf(folders, tile: true) }
                             if !movies.isEmpty { videoFiles(movies, canUseGrid: canUseGrid) }
-                            if !remoteFiles.isEmpty { DriveRemoteVideoRows(clips: remoteFiles) }
+                            if !remoteFiles.isEmpty { DriveRemoteVideoRows(clips: remoteFiles, rowInset: 6) }
                             if !packageCollections.isEmpty { DriveCollectionRows(collections: packageCollections) }
                         } else {
                             itemList(folders: folders, movies: movies)
@@ -433,7 +433,7 @@ struct DriveBrowser: View {
             }
             if !savedItems.isEmpty {
                 if !localItems.isEmpty { DriveRowSeparator() }
-                DriveRemoteVideoRows(clips: savedItems)
+                DriveRemoteVideoRows(clips: savedItems, rowInset: 6)
             }
             if !collections.isEmpty {
                 if !localItems.isEmpty || !savedItems.isEmpty { DriveRowSeparator() }
@@ -954,7 +954,7 @@ struct DriveBrowser: View {
         }.buttonStyle(PressStyle())
         let more = Group {
             if tile {
-                IconButton(symbol: .driveMore, label: "Folder options", tint: DriveStyle.secondary,
+                IconButton(symbol: .driveMore, label: "Folder options", tint: GlamoStyle.accent,
                            glyphSize: 14) { options = .folder(entry) }
             } else {
                 DriveListOptionsButton(item: .folder(entry), pausePlayback: pausePlayback) {
@@ -966,7 +966,7 @@ struct DriveBrowser: View {
         return Group {
             if tile {
                 ZStack(alignment: .topTrailing) {
-                    open
+                    open.frame(maxWidth: .infinity, alignment: .leading)
                     more.padding(4)
                 }
                 .glamoGlass(in: RoundedRectangle(cornerRadius: 16), tint: GlamoStyle.paper)
@@ -1139,6 +1139,7 @@ private struct DriveImportPresenter: ViewModifier {
     @Environment(\.pauseLocalPlayback) private var pausePlayback
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingDeviceSpace = false
+    @State private var requiredBytes: Int64?
 
     func body(content: Content) -> some View {
         content
@@ -1163,10 +1164,11 @@ private struct DriveImportPresenter: ViewModifier {
             .onChange(of: library.importingVideo) { _, importing in
                 if isActive, !importing,
                    library.fileImport?.failures.contains(where: { $0.message == DeviceSpaceFailure.message }) == true {
+                    requiredBytes = library.fileImport?.spaceRequired
                     showingDeviceSpace = true
                 }
             }
-            .driveDialog(isPresented: $showingDeviceSpace) { DriveDeviceSpaceNotice() }
+            .driveDialog(isPresented: $showingDeviceSpace) { DriveDeviceSpaceNotice(required: requiredBytes) }
     }
 
     private func importPhoto(_ selection: PhotosPickerItem) {
@@ -1179,7 +1181,7 @@ private struct DriveImportPresenter: ViewModifier {
 
     private func showImportError(_ failure: Error) {
         guard let message = DriveMediaPicker.errorMessage(failure) else { return }
-        if message == DeviceSpaceFailure.message { showingDeviceSpace = true }
+        if message == DeviceSpaceFailure.message { requiredBytes = nil; showingDeviceSpace = true }
         else { library.error = message }
     }
 }
@@ -1264,7 +1266,7 @@ private struct HomeHistory: View {
                 Button(action: browse) {
                     DriveEmptyHint(artwork: "DriveHistoryArtwork", title: "Browse files",
                                    message: "Videos you watch will appear here.")
-                        .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 20))
+                        .padding(16).driveGlassCard()
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
@@ -1380,9 +1382,9 @@ struct DriveFileCell: View {
             HStack(spacing: 6) {
                 Button(action: play) {
                     HStack(spacing: 11) {
-                        DriveThumbnail(movie: movie).frame(width: 70, height: 48)
+                        DriveThumbnail(movie: movie).frame(width: detail == nil ? 70 : 80, height: detail == nil ? 48 : 45)
                             .overlay(alignment: .bottom) {
-                                if let position = movie.viewing { DriveMeter(value: position.fraction, thickness: 4) }
+                                if detail == nil, let position = movie.viewing { DriveMeter(value: position.fraction, thickness: 4) }
                             }
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                         fileName
@@ -1942,11 +1944,11 @@ struct DriveActivityView: View {
     private func batchStatus(_ batch: VideoImportBatch?) -> some View {
         let progress = batch.map { Double($0.processed) / Double(max($0.total, 1)) }
         return VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                importStatusHeading(progress)
-                Spacer(minLength: 0)
+            HStack(spacing: 14) {
+                importStatusHeading(progress).frame(maxWidth: .infinity, alignment: .leading)
                 if library.importingVideo {
-                    Button { library.cancelImport() } label: { LocalizedText("Cancel") }.buttonStyle(DriveEmptyActionStyle())
+                    Button { library.cancelImport() } label: { LocalizedText("Cancel").font(.glam(.subheadline)) }
+                        .buttonStyle(PressStyle()).foregroundStyle(DriveStyle.link).frame(minHeight: 44)
                 } else {
                     IconButton(symbol: .close, label: "Close", glyphSize: 15) { dismissedBatch = batch?.id }
                 }
@@ -1969,7 +1971,10 @@ struct DriveActivityView: View {
                     LocalizedText("%@ failed", failureCount.formatted(.number.locale(locale)))
                         .font(.glam(.footnote, weight: .semibold)).foregroundStyle(GlamoStyle.danger)
                     importFailures(batch.failures)
-                    if !library.importingVideo { retryImportButton }
+                    if !library.importingVideo {
+                        Button { dismissedBatch = batch.id } label: { LocalizedText("Dismiss") }
+                            .buttonStyle(DriveEmptyActionStyle())
+                    }
                 }
             }
         }
@@ -2391,7 +2396,7 @@ struct DriveItemSheet: View {
                 DriveDialogActions { removalActions(disabled: false) }
             }
         }
-        .padding(16).foregroundStyle(DriveStyle.ink).preferredColorScheme(.light)
+        .padding(16).foregroundStyle(DriveStyle.ink).environment(\.colorScheme, .light)
     }
 
     private func compactOption(_ title: String, glyph: GlamoGlyph, tint: Color,
@@ -2708,7 +2713,9 @@ struct DriveDeviceSpaceNotice: View {
             VStack(alignment: .leading, spacing: 12) {
                 LocalizedText("Not enough device space").driveFont(17, relativeTo: .headline, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
-                LocalizedText(message).driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                if message != DeviceSpaceFailure.message {
+                    LocalizedText(message).driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                }
                 if let required, required > 0 { LocalizedText("Required: %@", driveBytes(required)) }
                 if let available { LocalizedText("Available: %@", driveBytes(available)) }
                 Button { managing = true } label: { LocalizedText("Manage files") }
@@ -2784,7 +2791,7 @@ struct DriveNameForm: View {
                     .padding(.horizontal, 16)
             }
             VStack(alignment: .leading, spacing: 6) {
-                LocalizedText(fieldTitle).driveFont(12, relativeTo: .caption, weight: .medium)
+                LocalizedText(creatingFolder ? "Folder name" : fieldTitle).driveFont(12, relativeTo: .caption, weight: .medium)
                     .accessibilityHidden(true)
                 FileNameField(title: fieldTitle, value: $name, suffix: suffix, submit: commit)
                 if let validationMessage { ErrorNote(message: validationMessage).fixedSize(horizontal: false, vertical: true) }

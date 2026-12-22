@@ -23,7 +23,15 @@ enum DeviceSpaceFailure {
             }
             errors.append(contentsOf: error.underlyingErrors.map { $0 as NSError })
         }
-        return failure.localizedDescription
+        if !downloading {
+            if let error = failure as? GlamoError, case .unsupportedMedia = error {
+                return "This file format isn’t supported."
+            }
+            if let error = failure as? AVError, [.fileFormatNotRecognized, .fileFailedToParse, .decoderNotFound].contains(error.code) {
+                return "This file format isn’t supported."
+            }
+        }
+        return UserFacingErrorMapper.message(failure)
     }
 }
 
@@ -32,6 +40,7 @@ struct VideoImportBatch {
         let id = UUID()
         let name: String
         let message: String
+        var requiredBytes: Int64?
     }
     let id = UUID()
     let total: Int
@@ -41,6 +50,14 @@ struct VideoImportBatch {
     var removedFailures = 0
     var currentName = ""
     var failures: [Failure] = []
+    var spaceRequired: Int64? {
+        var total: Int64 = 0
+        for failure in failures where failure.message == DeviceSpaceFailure.message {
+            guard let bytes = failure.requiredBytes, bytes > 0, bytes <= Int64.max - total else { return nil }
+            total += bytes
+        }
+        return total > 0 ? total : nil
+    }
 }
 
 @MainActor
@@ -207,7 +224,17 @@ final class LibraryStore: ObservableObject {
             } catch is CancellationError {
                 break
             } catch {
-                batch.failures.append(.init(name: batch.currentName, message: DeviceSpaceFailure.description(for: error)))
+                let message = DeviceSpaceFailure.description(for: error)
+                var bytes: Int64?
+                if message == DeviceSpaceFailure.message {
+                    bytes = await Task.detached {
+                        let scoped = source.startAccessingSecurityScopedResource()
+                        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+                        let size = try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                        return size.map(Int64.init)
+                    }.value
+                }
+                batch.failures.append(.init(name: batch.currentName, message: message, requiredBytes: bytes))
             }
             batch.processed += 1
             fileImport = batch

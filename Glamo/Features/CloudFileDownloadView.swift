@@ -20,7 +20,7 @@ struct CloudFileDownloadView: View {
             if let file, api.session?.userId == owner, capacity.isLocked(node) == false {
                 CloudDocumentExporter(file: file) { dismiss() }
             } else {
-                CloudMediaStatus(title: node.name, loading: "Downloading…", error: error, retry: { attempt += 1 }, progress: progress, cancel: { dismiss() })
+                CloudMediaStatus(title: node.name, loading: "Downloading…", error: error, retry: { attempt += 1 }, progress: progress, totalBytes: node.displayFileSize, cancel: { dismiss() })
             }
         }
         .task(id: attempt) { await download() }
@@ -423,7 +423,7 @@ private struct CloudUploadForm: View {
     var body: some View {
         Group {
             if let file = restrictedFile {
-                VStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 14) {
                     SheetHeading(title: "Upload limit reached", inset: false) { restrictedFile = nil }
                     Text(verbatim: file.lastPathComponent)
                         .font(.glam(.headline)).lineLimit(2).truncationMode(.middle)
@@ -457,11 +457,15 @@ private struct CloudUploadForm: View {
             }
             LocalizedText(finished ? "Uploaded to Ecloud" : error != nil ? "Couldn’t upload to Ecloud" : operation == nil ? "Upload to Ecloud" : "Uploading to Ecloud…")
                 .font(.glam(.title3, weight: .semibold))
+                .multilineTextAlignment(finished ? .center : .leading)
+                .frame(maxWidth: .infinity, alignment: finished ? .center : .leading)
             let bytes = files.compactMap { sizes[$0] }
             let total = bytes.count == files.count ? " · " + driveBytes(bytes.reduce(0, +)) : ""
             let count = files.count == 1 ? L10n.text("1 file") : L10n.format("%@ items", [files.count.formatted()])
             Text(verbatim: "\(destination?.name ?? L10n.text("Cloud drive")) · \(count)\(total)")
                 .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                .multilineTextAlignment(finished ? .center : .leading)
+                .frame(maxWidth: .infinity, alignment: finished ? .center : .leading)
             if !finished && operation == nil && !uncertain {
                 ForEach(current..<files.count, id: \.self) { index in
                     HStack {

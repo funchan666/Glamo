@@ -784,7 +784,7 @@ private struct PlayerSwipeHint: View {
             .overlay(alignment: .bottom) {
                 if showing && eligible && !alreadyShown && phase == .active {
                     HStack(spacing: 10) {
-                        Image("PlayerSwipeGesture").resizable().scaledToFit()
+                        AssetMask(name: "PlayerSwipeGesture", tint: .white)
                             .frame(width: 28, height: 28).accessibilityHidden(true)
                         LocalizedText("Swipe up or down for another file")
                             .font(.glam(.caption, weight: .medium))
@@ -1225,7 +1225,7 @@ private struct ClipPage: View {
             fitsVideo = !fitting
             revealControls()
         } label: {
-            Glyph(symbol: .driveExpand, size: 17, tint: .white)
+            PlayerFitIcon(inward: !fitting)
         }
         .buttonStyle(DriveVideoButtonStyle())
         .accessibilityLabel(LocalizedStringKey(fitting ? "Fill screen" : "Fit video"))
@@ -1573,10 +1573,6 @@ private struct LinkedVideoQueue: View {
                     if let duration {
                         LocalizedText("Duration · %@", durationLabel(duration)).monospacedDigit()
                             .font(.glam(.caption)).foregroundStyle(.white.opacity(0.82))
-                    }
-                    if current {
-                        LocalizedText("Current file").font(.glam(.caption, weight: .semibold))
-                            .foregroundStyle(Color(red: 0.50, green: 0.80, blue: 1))
                     }
                 }
                 .multilineTextAlignment(.leading)

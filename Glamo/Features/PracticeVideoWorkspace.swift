@@ -296,7 +296,7 @@ struct EditorWorkspace: View {
 
     private func previewPanel(_ movie: PracticeRecording, aspect: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22)
-        let title = Text(verbatim: movie.title)
+        let title = Text(verbatim: completedExport?.displayName ?? movie.displayName)
             .font(.glam(.headline)).foregroundStyle(GlamoStyle.ink)
             .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
