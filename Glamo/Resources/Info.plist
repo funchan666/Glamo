@@ -63,7 +63,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save the video you choose to export to your photo library.</string>
+	<string>Ecloud adds a copy of your exported video to Photos when you tap Save to Photos.</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict><key>SKAdNetworkIdentifier</key><string>cstr6suwn9.skadnetwork</string></dict>

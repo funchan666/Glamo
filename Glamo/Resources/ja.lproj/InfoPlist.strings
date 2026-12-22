@@ -1,2 +1,2 @@
 "CFBundleDisplayName" = "Ecloud";
-"NSPhotoLibraryAddUsageDescription" = "書き出す動画を写真ライブラリに保存します。";
+"NSPhotoLibraryAddUsageDescription" = "「写真に保存」をタップすると、Ecloudが書き出したビデオのコピーを写真アプリに追加します。";

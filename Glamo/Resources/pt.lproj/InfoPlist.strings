@@ -1,2 +1,2 @@
 "CFBundleDisplayName" = "Ecloud";
-"NSPhotoLibraryAddUsageDescription" = "Guarde na fototeca o vídeo que escolher exportar.";
+"NSPhotoLibraryAddUsageDescription" = "Ao tocar em Salvar em Fotos, o Ecloud adiciona uma cópia do vídeo exportado ao app Fotos.";
