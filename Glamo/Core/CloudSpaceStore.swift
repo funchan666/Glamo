@@ -660,6 +660,11 @@ private struct CloudSpaceInventory {
         }
         let missingIDs = Set(nodes.values.compactMap { node -> Int64? in
             guard !node.isFolder, node.measuredFileBytes == nil, recoveredSizes[node.id] == nil else { return nil }
+            var parentID = node.parentId
+            while let parent = nodes[parentID] {
+                if parent.isBoundFolder, (recoveredSizes[parentID] ?? parent.fileSize ?? 0) > 0 { return nil }
+                parentID = parent.parentId
+            }
             return node.id
         })
         if !missingIDs.isEmpty, let listing = try? await allPages(parentID: nil) {
