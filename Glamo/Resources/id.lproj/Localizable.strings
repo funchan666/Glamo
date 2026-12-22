@@ -757,6 +757,7 @@
 "Cloud storage" = "Penyimpanan cloud";
 "%@ available of %@" = "Tersedia %1$@ dari %2$@";
 "Total cloud space: %@" = "Total ruang cloud: %@";
+"Last confirmed usage: %@" = "Penggunaan terakhir yang dikonfirmasi: %@";
 "Watch an ad for %@ GB" = "Tonton iklan untuk menambah %@ GB";
 "Temporary space resets at 04:00 UTC." = "Ruang sementara direset setiap hari pukul 04.00 UTC.";
 "Cloud space added" = "Ruang cloud ditambahkan";

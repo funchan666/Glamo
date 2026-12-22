@@ -87,7 +87,7 @@ private final class FeedStore: ObservableObject {
             }.filter { api.shareSafety.allows($0) }
                 .compactMap(\.clip).filter { seen.insert($0.id).inserted }
                 .map { .init(id: UUID().uuidString, clip: $0) }
-            hasMore = !response.list.isEmpty && (response.total.flatMap { Int($0.value) }.map { collectionPage * 10 < $0 } ?? (response.list.count >= 10))
+            hasMore = response.hasMore(after: collectionPage)
             collectionPage += 1
         } catch is CancellationError { }
         catch { if token == generation { self.error = error.localizedDescription } }

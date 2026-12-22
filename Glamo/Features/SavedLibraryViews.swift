@@ -1070,7 +1070,7 @@ private struct SharedDriveList: View {
     @State private var exceptions = Set<String>()
     @State private var activeSave: UUID?
     private var working: Bool { activeSave != nil }
-    @State private var byteCount: Int64?
+    @State private var measurement: CloudSpaceStore.Selection?
     @State private var notice: String?
     @State private var previewDenied = false
     @State private var insufficient = false
@@ -1149,16 +1149,16 @@ private struct SharedDriveList: View {
             }.padding(20)
         }
         .task(id: SelectionKey(files: selected, parentID: parentID, revision: api.cloudDriveRevision, owner: space.owner)) {
-            byteCount = nil
+            measurement = nil
             let visitor = ServiceID(owner)
             guard space.owner == visitor, collections.contains(where: { $0.externalLinks != nil }) else { return }
             do {
                 try await space.refresh(api: api, owner: visitor)
                 guard !selected.isEmpty else { return }
                 try await Task.sleep(for: .milliseconds(220))
-                let plan = try await space.measure(selected, api: api, owner: visitor, parentID: parentID, repeatSaved: true)
+                let plan = try await space.measure(selected, api: api, owner: visitor, parentID: parentID)
                 try Task.checkCancellation()
-                byteCount = plan.bytes
+                measurement = plan
             } catch {}
         }
         .driveDialog(isPresented: $insufficient) { CloudSpaceNotice(insufficient: true) }
@@ -1248,8 +1248,13 @@ private struct SharedDriveList: View {
         space.hasSavedCopy(item, owner: ServiceID(owner), parentID: parentID)
     }
 
+    private func displayedSize(_ item: DriveCollection) -> Int64? {
+        if let link = item.externalLinks, let bytes = measurement?.sizes[link] { return bytes }
+        return item.byteCount.flatMap { $0 > 0 ? $0 : nil }
+    }
+
     private var selectable: [DriveCollection] {
-        collections.filter { $0.externalLinks?.nilIfBlank != nil }
+        collections.filter { $0.externalLinks?.nilIfBlank != nil && !isSaved($0) }
     }
     private var retryFiles: [DriveCollection] { remainingFiles.filter { safety.allows($0) && !isSaved($0) } }
     private var morePages: Bool { (parent != nil && hasMore) || searchPage?.hasMore == true }
@@ -1305,7 +1310,8 @@ private struct SharedDriveList: View {
 
     private var saveBar: some View {
         VStack(spacing: 4) {
-            if collections.count == 1, !morePages, let item = collections.first, isSaved(item) {
+            let allSaved = !morePages && !collections.isEmpty && collections.allSatisfy { isSaved($0) }
+            if allSaved {
                 Button { showingSavedFolder = true } label: {
                     Label {
                         LocalizedText("Open in Files")
@@ -1317,7 +1323,7 @@ private struct SharedDriveList: View {
                     .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(PressStyle())
             }
-            if canSelect || !retryFiles.isEmpty {
+            if allSaved || canSelect || !retryFiles.isEmpty {
                 Button { choosingDestination = true } label: {
                     HStack(spacing: 8) {
                         LocalizedText("Save to").foregroundStyle(DriveStyle.secondary)
@@ -1327,6 +1333,8 @@ private struct SharedDriveList: View {
                         Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary).rotationEffect(.degrees(180))
                     }.font(.glam(.subheadline)).frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(PressStyle())
+            }
+            if canSelect || !retryFiles.isEmpty {
                 Button(action: prepare) {
                     if working { ProgressView().tint(.white) }
                     else if !retryFiles.isEmpty {
@@ -1336,7 +1344,7 @@ private struct SharedDriveList: View {
                     } else if selectByDefault && morePages {
                         LocalizedText(exceptions.isEmpty ? "Save all" : "Save selected")
                     } else {
-                        let size = byteCount.map { " · " + driveBytes($0) } ?? ""
+                        let size = measurement.map { " · " + driveBytes($0.bytes) } ?? ""
                         Text(verbatim: "\(L10n.text("Save")) (\(selected.count))\(size)")
                     }
                 }.buttonStyle(DrivePrimaryButtonStyle()).disabled((!canSave && retryFiles.isEmpty) || space.isSaving)
@@ -1356,11 +1364,12 @@ private struct SharedDriveList: View {
                                 Text(verbatim: item.title).font(.glam(.subheadline, weight: .medium))
                                     .lineLimit(2).truncationMode(.middle)
                                 HStack(spacing: 6) {
+                                    let size = displayedSize(item)
                                     if item.isFolder {
                                         LocalizedText("Folder")
-                                        if item.byteCount != nil { Text(verbatim: "·") }
+                                        if size != nil { Text(verbatim: "·") }
                                     }
-                                    if let size = item.byteCount { Text(verbatim: driveBytes(size)) }
+                                    if let size { Text(verbatim: driveBytes(size)) }
                                     badge(item)
                                 }.font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1420,7 +1429,7 @@ private struct SharedDriveList: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(verbatim: item.title).font(.glam(.footnote, weight: .medium))
                                     .lineLimit(2, reservesSpace: true).truncationMode(.middle).multilineTextAlignment(.leading)
-                                if let size = item.byteCount {
+                                if let size = displayedSize(item) {
                                     Text(verbatim: driveBytes(size)).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
                                 }
                             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1433,7 +1442,7 @@ private struct SharedDriveList: View {
     }
 
     @ViewBuilder private func checkbox(_ item: DriveCollection) -> some View {
-        if item.externalLinks?.nilIfBlank != nil {
+        if item.externalLinks?.nilIfBlank != nil && !isSaved(item) {
             let checked = selectByDefault != exceptions.contains(item.id)
             Button {
                 if !exceptions.insert(item.id).inserted { exceptions.remove(item.id) }
@@ -1480,7 +1489,7 @@ private struct SharedDriveList: View {
             let files = loaded.filter { seen.insert($0.id).inserted }
             guard loaded.count == result.list.count, !files.isEmpty || result.list.isEmpty else { throw GlamoError.invalidResponse }
             items += files
-            more = !result.list.isEmpty && (result.total.flatMap { Int($0.value) }.map { page * 10 < $0 } ?? (result.list.count >= 10))
+            more = result.hasMore(after: page)
             page += 1
         }
         if let searchPage {
@@ -1506,7 +1515,7 @@ private struct SharedDriveList: View {
         guard !working, canSave || !retryFiles.isEmpty, !space.isSaving else { return }
         ads.cancelForegroundOpportunity()
         let retries = retryFiles
-        if !retries.isEmpty { submit(retries, repeatSaved: false); return }
+        if !retries.isEmpty { submit(retries); return }
         let request = UUID()
         activeSave = request
         notice = nil
@@ -1517,18 +1526,15 @@ private struct SharedDriveList: View {
                 let files = try await completeSelection()
                 guard activeSave == request else { return }
                 guard !files.isEmpty else { throw GlamoError.invalidResponse }
-                let plan = try await space.measure(files, api: api, owner: ServiceID(owner),
-                                                   parentID: parentID, repeatSaved: true)
+                let plan = try await space.measure(files, api: api, owner: ServiceID(owner), parentID: parentID)
                 guard activeSave == request else { return }
-                guard let available = space.remainingBytes else { throw CloudSpaceError.unavailable }
-                guard plan.bytes <= available else {
-                    if files.allSatisfy({ isSaved($0) }) {
-                        activeSave = nil
-                        finishSaving(.existing)
-                        return
-                    }
-                    throw CloudSpaceError.insufficientSpace
+                guard !plan.files.isEmpty else {
+                    activeSave = nil
+                    finishSaving(.existing)
+                    return
                 }
+                guard let available = space.remainingBytes else { throw CloudSpaceError.unavailable }
+                guard plan.bytes <= available else { throw CloudSpaceError.insufficientSpace }
                 submit(plan.files)
             } catch {
                 guard activeSave == request else { return }
@@ -1538,7 +1544,7 @@ private struct SharedDriveList: View {
         }
     }
 
-    private func submit(_ files: [DriveCollection], repeatSaved: Bool = true) {
+    private func submit(_ files: [DriveCollection]) {
         guard !files.isEmpty else { return }
         let request = UUID()
         activeSave = request
@@ -1546,7 +1552,7 @@ private struct SharedDriveList: View {
         Task {
             defer { if activeSave == request { activeSave = nil } }
             do {
-                let result = try await space.saveSelection(files, api: api, owner: ServiceID(owner), parentID: parentID, repeatSaved: repeatSaved)
+                let result = try await space.saveSelection(files, api: api, owner: ServiceID(owner), parentID: parentID)
                 guard activeSave == request, api.session?.userId.value == owner else { return }
                 if let failure = result.failure {
                     remainingFiles = files.filter { !result.confirmed.contains($0.externalLinks ?? "") && !isSaved($0) }

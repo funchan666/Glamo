@@ -757,6 +757,7 @@
 "Cloud storage" = "クラウドストレージ";
 "%@ available of %@" = "全%2$@中%1$@空き";
 "Total cloud space: %@" = "クラウドの合計容量：%@";
+"Last confirmed usage: %@" = "前回確認した使用量：%@";
 "Watch an ad for %@ GB" = "広告を見て%@ GB追加";
 "Temporary space resets at 04:00 UTC." = "一時容量は毎日04:00（UTC）にリセットされます。";
 "Cloud space added" = "クラウド容量を追加しました";

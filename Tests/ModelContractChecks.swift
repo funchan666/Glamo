@@ -2,7 +2,7 @@ import Foundation
 
 @main
 enum ModelContractChecks {
-    static func main() throws {
+    @MainActor static func main() throws {
         let decoder = JSONDecoder()
         for raw in ["file:///private/token", "javascript:alert(1)", "relative/path", ""] {
             precondition(WebAddress.media(raw) == nil)
@@ -99,7 +99,7 @@ enum ModelContractChecks {
         precondition(sample.capacityBytes(isPlus: false, rewardCount: Int.max) == nil)
     }
 
-    private static func checkCloudSizes(decoder: JSONDecoder) throws {
+    @MainActor private static func checkCloudSizes(decoder: JSONDecoder) throws {
         let config = #"{"favoriteBaseLimit":"1","dailyWatchLimit":1,"firstAdRewardWatchCount":"2"}"#
         let policy = try decoder.decode(CloudStoragePolicy.self, from: Data(config.utf8))
         precondition(policy.capacityBytes(isPlus: false, rewardCount: 0) == 1_000_000_000)
@@ -118,6 +118,50 @@ enum ModelContractChecks {
         for invalid in ["-1", "1.2", "9223372036854775808", "20 MB", ""] {
             precondition(invalid.cloudFileBytes == nil)
         }
+        let listing = #"{"total":2,"list":[{"fileSize":123,"netDiskInfo":{"isFolder":false,"flow_virtual_net_disk":"source","landingPage":"page","fileSize":0}},{"isFolder":true,"landingPage":"folder","fileSize":456}]}"#
+        let sharedPage = try decoder.decode(LandingResourcePage.self, from: Data(listing.utf8))
+        precondition(!sharedPage.hasMore(after: 1))
+        precondition(sharedPage.list[0].listedFile?.link == "source")
+        precondition(sharedPage.list[0].listedFile?.bytes == 123)
+        precondition(sharedPage.list[0].collection()?.byteCount == 123)
+        precondition(sharedPage.list[1].listedFile == nil)
+        let hits = #"{"hasMore":true,"nextCursor":"next","list":[{"videoId":1,"shortLink":"folder"},{"videoId":2,"shortLink":"source"},{"videoId":3,"shortLink":"other"}]}"#
+        let search = try decoder.decode(LessonFeedPage.self, from: Data(hits.utf8))
+        let resolved = search.resolvingShares([
+            "source": sharedPage.list[0].collection()!, "folder": sharedPage.list[1].collection()!
+        ])
+        precondition(resolved.hasMore && resolved.nextCursor == "next")
+        precondition(resolved.list[0].resource?.isFolder == true && resolved.list[0].clip == nil)
+        precondition(resolved.list[1].resource?.id == "2" && resolved.list[1].resource?.byteCount == 123)
+        precondition(resolved.list[2].resource == search.list[2].resource)
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let owner = ServiceID("first")
+        func node(_ size: String, flow: String = "12", link: String = "clip") throws -> CloudDriveNode {
+            let json = #"{"id":2,"parentId":0,"flowNetDiskId":"\#(flow)","externalLinks":"\#(link)","isFolder":false,"fileSize":\#(size)}"#
+            return try decoder.decode(CloudDriveNode.self, from: Data(json.utf8))
+        }
+        let bound = try node("0").verifiedBinding(expectedBytes: 155_438)
+        let missing = try node("null")
+        let conflict = try node("987")
+        precondition((try? conflict.verifiedBinding(expectedBytes: 155_438)) == nil)
+        precondition((try? missing.verifiedBinding(expectedBytes: 0)) == nil)
+        let cache = ConfirmedCloudSizes(defaults: defaults)
+        cache.recordBindings([bound], owner: owner)
+        precondition(cache.pendingWrites(owner: owner) == [2: 0])
+        let restored = ConfirmedCloudSizes(defaults: defaults)
+        precondition(restored.size(for: missing, owner: owner) == 155_438)
+        precondition(restored.size(for: missing, owner: ServiceID("second")) == nil)
+        let changedSource = try node("null", flow: "13")
+        let changedLink = try node("null", link: "different")
+        precondition(restored.size(for: changedSource, owner: owner) == nil)
+        precondition(restored.size(for: changedLink, owner: owner) == nil)
+        restored.remove(owner: owner, id: 2)
+        precondition(restored.size(for: missing, owner: owner) == nil)
+        restored.rememberFiles([bound], owner: owner)
+        precondition(restored.pendingWrites(owner: owner).isEmpty)
+        precondition(restored.size(for: missing, owner: owner) == 155_438)
     }
 
     private static func checkAdFrequencyLimits(decoder: JSONDecoder) throws {

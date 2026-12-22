@@ -298,8 +298,27 @@ final class APIClient: ObservableObject {
         if let feedID = feedID?.nilIfBlank { queryItems["feedId"] = feedID }
         if let cursor = cursor?.nilIfBlank { queryItems["cursor"] = cursor }
         queryItems["query"] = query
-        return try await perform("/app-api/ecloud/search-check", query: queryItems,
-                                 emptyDataValue: LessonFeedPage.empty, scope: .drive(session.userId))
+        let page: LessonFeedPage = try await perform("/app-api/ecloud/search-check", query: queryItems,
+                                                     emptyDataValue: LessonFeedPage.empty, scope: .drive(session.userId))
+        guard let url = WebAddress.media(query), let parent = DriveCollection.incomingLinks(url).first else { return page }
+        let links = Set(page.list.compactMap { $0.resource?.externalLinks?.nilIfBlank })
+        guard !links.isEmpty else { return page }
+        var matches: [String: DriveCollection] = [:]
+        if !links.contains(parent), let listing = try? await collectionPage(link: parent, page: 1) {
+            let files = listing.list.compactMap { $0.collection(inheritedChannel: parent) }
+            for (link, items) in Dictionary(grouping: files, by: \.externalLinks) {
+                guard let link, links.contains(link), items.count == 1 else { continue }
+                matches[link] = items.first
+            }
+        }
+        try Task.checkCancellation()
+        let missing = links.subtracting(matches.keys)
+        if !missing.isEmpty {
+            let details = try await cloudResourceDetails(links: Array(missing), owner: session.userId)
+            matches.merge(details) { existing, _ in existing }
+        }
+        guard self.session?.userId == session.userId else { throw GlamoError.unauthorized }
+        return page.resolvingShares(matches)
     }
 
     func packageCollections(links raw: [String]) async throws -> [DriveCollection] {
@@ -374,12 +393,30 @@ final class APIClient: ObservableObject {
         guard session?.userId == owner else { throw GlamoError.unauthorized }
         return keys.compactMapValues { cloudBatchDetails[$0]?.item }
     }
-    func collectionPage(link: String, page: Int, pageSize: Int = 10, sort: String? = nil) async throws -> LandingResourcePage {
+    func collectionPage(link: String, page: Int, sort: String? = nil) async throws -> LandingResourcePage {
         guard let owner = session?.userId else { throw GlamoError.unauthorized }
-        var query = ["externalLinks": link, "pageNo": String(page), "pageSize": String(pageSize),
+        var query = ["externalLinks": link, "pageNo": String(page), "pageSize": String(LandingResourcePage.pageSize),
                      "packageName": configuration.servicePackageName]
         if let sort = sort?.nilIfBlank { query["sortOrder"] = sort }
-        return try await perform("/app-api/ecloud/land-page/list_by_links_page", query: query, scope: .drive(owner))
+        let result: LandingResourcePage = try await perform("/app-api/ecloud/land-page/list_by_links_page", query: query, scope: .drive(owner))
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        let now = ContinuousClock.now
+        cloudSizes = cloudSizes.filter { $0.key.resource.owner == owner && $0.value.expires > now }
+        let files = Dictionary(grouping: result.list.compactMap(\.listedFile), by: \.link)
+        for (link, matches) in files {
+            let key = CloudSizeKey(resource: CloudDetailKey(owner: owner, link: link), isFolder: false)
+            guard let bytes = matches.first?.bytes, matches.allSatisfy({ $0.bytes == bytes }) else {
+                cloudSizes[key] = nil
+                continue
+            }
+            cloudSizes[key] = (bytes, now.advanced(by: .seconds(60)))
+        }
+        return result
+    }
+    func recentFileSize(link: String, owner: ServiceID) -> (bytes: Int64, expires: ContinuousClock.Instant)? {
+        let key = CloudSizeKey(resource: CloudDetailKey(owner: owner, link: link), isFolder: false)
+        guard session?.userId == owner, let size = cloudSizes[key], size.bytes > 0, size.expires > .now else { return nil }
+        return size
     }
     func resolveSavedVideo(_ clip: LessonClip) async throws -> LessonClip {
         let link = DriveCollection.linkID(clip.shortLink ?? clip.id)
@@ -572,6 +609,8 @@ final class APIClient: ObservableObject {
     }
 
     func bindingSize(link: String, file: DriveCollection, owner: ServiceID) async throws -> Int64 {
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        if !file.isFolder, let bytes = file.byteCount, bytes > 0 { return bytes }
         do {
             let bytes = try await previewBinding(link: link, owner: owner)
             if bytes > 0 || (file.isFolder && (file.byteCount ?? 0) == 0) { return bytes }

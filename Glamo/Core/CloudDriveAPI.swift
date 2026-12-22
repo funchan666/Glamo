@@ -97,6 +97,15 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         return node
     }
 
+    func verifiedBinding(expectedBytes: Int64) throws -> Self {
+        guard expectedBytes >= 0, isFolder || expectedBytes > 0 else { throw GlamoError.invalidResponse }
+        if fileSize == expectedBytes { return self }
+        guard !isFolder, (fileSize ?? 0) == 0 else { throw GlamoError.invalidResponse }
+        var node = self
+        node.fileSize = expectedBytes
+        return node
+    }
+
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         func integer(_ key: CodingKeys) throws -> Int64? {
@@ -181,6 +190,7 @@ final class ConfirmedCloudSizes {
         let nodeID: Int64
         let flowID: String?
         let bytes: Int64
+        var link: String? = nil
     }
     private let defaults: UserDefaults
     private var loadedOwner: ServiceID?
@@ -201,6 +211,7 @@ final class ConfirmedCloudSizes {
         load(owner)
         guard let entry = entries.first(where: { $0.nodeID == node.id }), entry.bytes > 0 else { return nil }
         if let flowID = entry.flowID, let current = node.storageSourceID, current != flowID { return nil }
+        if let link = entry.link, link != node.externalLinks?.nilIfBlank { return nil }
         return entry.bytes
     }
 
@@ -210,12 +221,17 @@ final class ConfirmedCloudSizes {
     }
 
     func recordBindings(_ nodes: [CloudDriveNode], owner: ServiceID) {
-        var files: [Entry] = []
         for node in nodes {
             pendingParents[owner, default: [:]][node.id] = node.parentId
-            if !node.isFolder, let bytes = node.fileSize, bytes > 0 {
-                files.append(Entry(nodeID: node.id, flowID: node.storageSourceID, bytes: bytes))
-            }
+        }
+        rememberFiles(nodes, owner: owner)
+    }
+
+    func rememberFiles(_ nodes: [CloudDriveNode], owner: ServiceID) {
+        let files = nodes.compactMap { node -> Entry? in
+            guard !node.isFolder, let bytes = node.fileSize, bytes > 0,
+                  let link = node.externalLinks?.nilIfBlank else { return nil }
+            return Entry(nodeID: node.id, flowID: node.storageSourceID, bytes: bytes, link: link)
         }
         store(files, owner: owner)
     }
@@ -226,7 +242,12 @@ final class ConfirmedCloudSizes {
         let ids = Set(files.map(\.nodeID))
         entries.removeAll { ids.contains($0.nodeID) }
         entries.append(contentsOf: files)
-        if entries.count > 512 { entries.removeFirst(entries.count - 512) }
+        if entries.count > 512 {
+            let excess = entries.count - 512
+            let discard = Set(entries.lazy.filter { $0.link != nil }.prefix(excess).map(\.nodeID))
+            entries.removeAll { discard.contains($0.nodeID) }
+            if entries.count > 512 { entries.removeFirst(entries.count - 512) }
+        }
         defaults.set(try? JSONEncoder().encode(entries), forKey: key(owner))
     }
 

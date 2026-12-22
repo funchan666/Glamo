@@ -191,13 +191,31 @@ struct LandingResource: Decodable {
         return [link]
     }
 
+    private var bindingLinks: (source: String?, landing: String?) {
+        let disk = fields["netDiskInfo"]?.object ?? fields
+        let virtual = disk["flow_virtual_net_disk"]?.text.nilIfBlank ?? fields["flow_virtual_net_disk"]?.text.nilIfBlank
+        let landing = disk["landingPage"]?.text.nilIfBlank ?? fields["landingPage"]?.text.nilIfBlank
+        return ((virtual ?? landing).map(DriveCollection.linkID)?.nilIfBlank, landing.map(DriveCollection.linkID)?.nilIfBlank)
+    }
+
+    private var listedBytes: Int64? {
+        let nested = fields["netDiskInfo"]?.object["fileSize"]?.text.cloudFileBytes
+        if let nested, nested > 0 { return nested }
+        return fields["fileSize"]?.text.cloudFileBytes ?? nested
+    }
+
+    var listedFile: (link: String, bytes: Int64)? {
+        guard (fields["netDiskInfo"]?.object["isFolder"]?.flag ?? fields["isFolder"]?.flag) == false,
+              let bytes = listedBytes, bytes > 0,
+              let link = bindingLinks.source ?? shortLinkAliases.first else { return nil }
+        return (link, bytes)
+    }
+
     func collection(id requestedID: String? = nil, inheritedSort: String? = nil,
                     inheritedChannel: String? = nil, searchHit: Bool = false) -> DriveCollection? {
         let disk = fields["netDiskInfo"]?.object ?? fields
         let extra = fields["extraInfo"]?.object ?? [:]
         guard let folder = disk["isFolder"]?.flag ?? fields["isFolder"]?.flag ?? (searchHit ? false : nil) else { return nil }
-        let virtual = disk["flow_virtual_net_disk"]?.text.nilIfBlank ?? fields["flow_virtual_net_disk"]?.text.nilIfBlank
-        let landing = disk["landingPage"]?.text.nilIfBlank ?? fields["landingPage"]?.text.nilIfBlank
         let link = shortLinkAliases.first ?? ""
         let rawID = disk["id"]?.text.nilIfBlank ?? disk["videoId"]?.text.nilIfBlank ?? link
         let id = requestedID ?? ((fields["netDiskInfo"] != nil || folder) && !link.isEmpty ? link : rawID)
@@ -207,13 +225,14 @@ struct LandingResource: Decodable {
         let name = (folder && resourceName == "ROOT" ? sharedName ?? resourceName : resourceName ?? sharedName)
             ?? L10n.text("Untitled clip")
         let cover = coverURL
-        let sourceLink = (virtual ?? landing).map(DriveCollection.linkID)?.nilIfBlank ?? link.nilIfBlank ?? requestedID?.nilIfBlank
-        let openingLink = landing.map(DriveCollection.linkID)?.nilIfBlank ?? link.nilIfBlank ?? requestedID
+        let links = bindingLinks
+        let sourceLink = links.source ?? link.nilIfBlank ?? requestedID?.nilIfBlank
+        let openingLink = links.landing ?? link.nilIfBlank ?? requestedID
         let file = WebAddress.media(disk["fileUrl"]?.text)
         let original = WebAddress.media(disk["originUrl"]?.text)
         let stream = WebAddress.media(disk["m3u8Url"]?.text)
         let preview = WebAddress.media(disk["previewUrl"]?.text)
-        let bytes = disk["fileSize"]?.text.cloudFileBytes ?? fields["fileSize"]?.text.cloudFileBytes
+        let bytes = listedBytes
         let movie = ["1", "2", "4"].contains(disk["videoType"]?.text ?? "") || disk["videoId"] != nil
         let kind = Self.mediaKind(mime: disk["mimeType"]?.text ?? fields["mimeType"]?.text, name: name,
                                   file: file ?? original, stream: stream, preview: preview) ?? (movie ? .video : nil)
@@ -284,8 +303,15 @@ struct LandingResource: Decodable {
 }
 
 struct LandingResourcePage: Decodable {
+    static let pageSize = 100
     let list: [LandingResource]
     let total: ServiceID?
+
+    func hasMore(after page: Int) -> Bool {
+        guard !list.isEmpty else { return false }
+        guard let count = total.flatMap({ Int($0.value) }) else { return list.count >= Self.pageSize }
+        return page * Self.pageSize < count
+    }
 }
 
 private enum FolderSizeWork: Sendable {
@@ -352,7 +378,7 @@ extension APIClient {
         while true {
             try Task.checkCancellation()
             guard session?.userId == owner else { throw GlamoError.unauthorized }
-            let result = try await collectionPage(link: link, page: page, pageSize: 100)
+            let result = try await collectionPage(link: link, page: page)
             var fileLinks: [String] = []
             for entry in result.list {
                 guard let child = entry.collection(), seen.insert(child.id).inserted else {
@@ -445,7 +471,7 @@ final class DriveCollectionStore: ObservableObject {
             } else {
                 items += parsed
             }
-            hasMore = !response.list.isEmpty && (response.total.flatMap { Int($0.value) }.map { requestedPage * 10 < $0 } ?? (response.list.count >= 10))
+            hasMore = response.hasMore(after: requestedPage)
             page += 1
         } catch is CancellationError { }
         catch { if token == generation { self.error = error.localizedDescription } }

@@ -76,10 +76,24 @@ struct LessonFeedPage: Decodable {
     let hasMore: Bool
     let list: [RecommendedLesson]
     static let empty = LessonFeedPage(feedId: nil, nextCursor: nil, hasMore: false, list: [])
+
+    func resolvingShares(_ matches: [String: DriveCollection]) -> Self {
+        let resolved = list.map { hit -> RecommendedLesson in
+            guard var file = hit.resource, let link = file.externalLinks, let detail = matches[link] else { return hit }
+            if detail.isFolder { return RecommendedLesson(resource: detail) }
+            guard !file.isFolder, let bytes = detail.byteCount, bytes > 0 else { return hit }
+            file.byteCount = bytes
+            file.shareChannel = file.shareChannel ?? detail.shareChannel
+            return RecommendedLesson(resource: file)
+        }
+        return Self(feedId: feedId, nextCursor: nextCursor, hasMore: hasMore, list: resolved)
+    }
 }
 struct RecommendedLesson: Decodable {
     let resource: DriveCollection?
     var clip: LessonClip? { resource?.clip }
+
+    init(resource: DriveCollection) { self.resource = resource }
 
     init(from decoder: Decoder) throws {
         let entry = try LandingResource(from: decoder)

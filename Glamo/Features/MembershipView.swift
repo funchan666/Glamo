@@ -632,7 +632,13 @@ private struct CloudSpaceUsageSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let bytes = capacity.capacityBytes {
+            if let usage = capacity.displayedUsage,
+               capacity.capacityBytes == nil || (capacity.usedBytes == nil && capacity.refreshError != nil) {
+                LocalizedText("Last confirmed usage: %@", driveBytes(usage))
+                if let bytes = capacity.capacityBytes {
+                    LocalizedText("Total cloud space: %@", bytes.formatted(.byteCount(style: .file).locale(locale)))
+                }
+            } else if let bytes = capacity.capacityBytes {
                 let total = bytes.formatted(.byteCount(style: .file).locale(locale))
                 if let used = capacity.displayedUsage {
                     let amount = used == 0 ? "0" : driveBytes(used)

@@ -189,6 +189,9 @@ final class CloudSpaceStore: ObservableObject {
         var visited = Set<Int64>()
         while let item = pending.popLast() {
             guard visited.insert(item.id).inserted else { throw CloudSpaceError.unavailable }
+            if item.isFolder, item.childrenSyncStatus == 2, !inventory.expanded.contains(item.id) {
+                throw CloudSpaceError.unavailable
+            }
             guard ShareSafety.allowsName(item.name), !safety.isBlocked(item.externalLinks) else {
                 throw GlamoError.service("This item can’t be shared under the content rules.")
             }
@@ -261,6 +264,7 @@ final class CloudSpaceStore: ObservableObject {
                 self.inventory = updated
                 self.loadedRevision = revision
                 api.confirmedCloudSizes.confirmListing(owner: owner, listed: Set(updated.nodes.keys))
+                api.confirmedCloudSizes.rememberFiles(updated.recoveredFiles, owner: owner)
                 if let bytes = updated.totalBytes {
                     if self.lastKnownUsage != bytes {
                         self.lastKnownUsage = bytes
@@ -301,7 +305,7 @@ final class CloudSpaceStore: ObservableObject {
               let link = item.externalLinks?.nilIfBlank else { return false }
         if let confirmedCopies, confirmedCopies.parentID == parentID, confirmedCopies.revision == source.cloudDriveRevision,
            confirmedCopies.foldersByLink[link] == item.isFolder { return true }
-        let bytes = previews[link]?.bytes ?? (item.isFolder ? nil : item.byteCount)
+        let bytes = previews[link]?.bytes ?? item.byteCount.flatMap { $0 > 0 ? $0 : nil }
         return completeCopySize(link: link, isFolder: item.isFolder, expected: bytes, parentID: parentID) != nil
     }
 
@@ -429,13 +433,14 @@ final class CloudSpaceStore: ObservableObject {
                 var ids = Set<Int64>()
                 var valid = Set<String>()
                 var added = Set<String>()
-                for node in nodes {
+                let verified = try nodes.map { node in
                     guard let link = node.externalLinks, let bytes = plan.sizes[link],
-                          expected[link] == node.isFolder, node.parentId == parentID, node.fileSize == bytes,
+                          expected[link] == node.isFolder, node.parentId == parentID,
                           ids.insert(node.id).inserted, valid.insert(link).inserted else { throw GlamoError.invalidResponse }
                     if before?.nodes[node.id] == nil { added.insert(link) }
+                    return try node.verifiedBinding(expectedBytes: bytes)
                 }
-                api.confirmedCloudSizes.recordBindings(nodes, owner: owner)
+                api.confirmedCloudSizes.recordBindings(verified, owner: owner)
                 result.confirmed.formUnion(valid)
                 result.newlySaved.formUnion(added)
                 if valid.count != batch.count { failure = GlamoError.invalidResponse }
@@ -498,7 +503,13 @@ private struct CloudSpaceInventory {
     let idsByLink: [String: [Int64]]
     let totalBytes: Int64?
     let subtreeBytes: [Int64: Int64]
-    private let expanded: Set<Int64>
+    var recoveredFiles: [CloudDriveNode] {
+        nodes.values.compactMap { node in
+            guard !node.isFolder, node.measuredFileBytes == nil, let bytes = subtreeBytes[node.id], bytes > 0 else { return nil }
+            return try? node.verifiedBinding(expectedBytes: bytes)
+        }
+    }
+    let expanded: Set<Int64>
     private let groups: [(id: Int64, bytes: Int64?)]
     var recentSaves: [CloudDriveNode] {
         groups.suffix(10).reversed().compactMap { nodes[$0.id] }
@@ -521,7 +532,7 @@ private struct CloudSpaceInventory {
             var expected: Int?
             while true {
                 try Task.checkCancellation()
-                let response = try await api.cloudDrivePage(parentID: parentID, keyword: nil, page: page, owner: owner)
+                let response = try await api.cloudDrivePage(parentID: parentID, keyword: nil, page: page, owner: owner, pageSize: 100)
                 guard expected == nil || response.total == expected else { throw CloudSpaceError.unavailable }
                 expected = response.total
                 for node in response.list {
@@ -569,8 +580,10 @@ private struct CloudSpaceInventory {
                 throw GlamoError.unauthorized
             } catch {
                 try Task.checkCancellation()
-                guard folder.isBoundFolder, !locatingLink, folder.childrenSyncStatus != 2,
-                      folder.externalLinks?.nilIfBlank != nil else { throw error }
+                let hasTotal = (folder.fileSize ?? 0) > 0
+                let canMeasure = folder.childrenSyncStatus != 2 && folder.externalLinks?.nilIfBlank != nil
+                guard folder.isBoundFolder, !locatingLink, !writes.values.contains(folder.id),
+                      hasTotal || canMeasure else { throw error }
                 continue
             }
             expanded.insert(folder.id)
@@ -594,6 +607,14 @@ private struct CloudSpaceInventory {
         }
         var shareSizes: [SizeSource: RecoveredSize] = [:]
         var missingSizes: [SizeSource: [Int64]] = [:]
+        func coveredByFolder(_ node: CloudDriveNode) -> Bool {
+            var parentID = node.parentId
+            while let parent = nodes[parentID] {
+                if parent.isBoundFolder, (recoveredSizes[parentID] ?? parent.fileSize ?? 0) > 0 { return true }
+                parentID = parent.parentId
+            }
+            return false
+        }
         for node in nodes.values {
             try Task.checkCancellation()
             if node.isFolder {
@@ -605,12 +626,16 @@ private struct CloudSpaceInventory {
                 if !node.isFolder, shareSizes[source] == nil {
                     shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
                 }
-            } else {
+            } else if !coveredByFolder(node) {
                 missingSizes[source, default: []].append(node.id)
             }
         }
         let unresolved = missingSizes.keys.filter { source in
             guard shareSizes[source] == nil else { return false }
+            if !source.isFolder, let recent = api.recentFileSize(link: source.link, owner: owner) {
+                shareSizes[source] = RecoveredSize(bytes: recent.bytes, expires: recent.expires)
+                return false
+            }
             if !source.isFolder, let cached = previous?.shareSizes[source], cached.expires > .now {
                 shareSizes[source] = cached
                 return false
@@ -660,12 +685,7 @@ private struct CloudSpaceInventory {
         }
         let missingIDs = Set(nodes.values.compactMap { node -> Int64? in
             guard !node.isFolder, node.measuredFileBytes == nil, recoveredSizes[node.id] == nil else { return nil }
-            var parentID = node.parentId
-            while let parent = nodes[parentID] {
-                if parent.isBoundFolder, (recoveredSizes[parentID] ?? parent.fileSize ?? 0) > 0 { return nil }
-                parentID = parent.parentId
-            }
-            return node.id
+            return coveredByFolder(node) ? nil : node.id
         })
         if !missingIDs.isEmpty, let listing = try? await allPages(parentID: nil) {
             for file in listing where missingIDs.contains(file.id) {
