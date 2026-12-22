@@ -649,6 +649,9 @@ struct CloudSharePanel: View {
                     }
                 }.buttonStyle(DriveDialogButtonStyle(primary: true))
             } else {
+                LocalizedText("Only share files you have permission to distribute. Abusive, explicit or harmful content is prohibited.")
+                    .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 ActionButton(title: "Create share link", busy: busy) { Task { await create() } }
             }
         }

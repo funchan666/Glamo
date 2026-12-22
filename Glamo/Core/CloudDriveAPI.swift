@@ -211,6 +211,12 @@ final class ConfirmedCloudSizes {
         return pendingParents[owner] ?? [:]
     }
 
+    func clear(owner: ServiceID) {
+        pendingParents[owner] = nil
+        defaults.removeObject(forKey: key(owner))
+        if loadedOwner == owner { entries.removeAll(); loadedOwner = nil }
+    }
+
     func remove(owner: ServiceID, id: Int64) {
         pendingParents[owner] = pendingParents[owner]?.filter { $0.key != id && $0.value != id }
         load(owner)

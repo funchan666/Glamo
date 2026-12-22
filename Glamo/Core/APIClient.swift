@@ -111,11 +111,18 @@ enum InstallationIdentity {
 @MainActor
 final class APIClient: ObservableObject {
     let emailAccount = EmailAccount()
+    let shareSafety = ShareSafety()
     let confirmedCloudSizes = ConfirmedCloudSizes()
     @Published private(set) var session: VisitorSession? {
-        didSet { emailAccount.configure(owner: session?.userId) }
+        didSet {
+            emailAccount.configure(owner: session?.userId)
+            shareSafety.configure(session?.userId)
+        }
     }
     @Published private(set) var cloudDriveRevision: UInt = 0
+    @Published private(set) var needsNewVisitor = UserDefaults.standard.bool(forKey: "Ecloud.accountDeleted")
+    @Published private(set) var deletingAccount = false
+    var cleanupOwner: String? { UserDefaults.standard.string(forKey: "Ecloud.deletionCleanup") }
     let configuration: GlamoConfiguration
     private let transport: URLSession
     private var loginTask: Task<VisitorSession, Error>?
@@ -154,7 +161,10 @@ final class APIClient: ObservableObject {
         _ = try await signIn()
     }
 
-    @discardableResult func signIn() async throws -> VisitorSession {
+    @discardableResult func signIn(createNew: Bool = false) async throws -> VisitorSession {
+        guard !deletingAccount, !needsNewVisitor || (createNew && cleanupOwner == nil) else {
+            throw GlamoError.unauthorized
+        }
         guard configuration.isReady else { throw GlamoError.configuration }
         if let storageFailure { throw storageFailure }
         if let loginTask { return try await loginTask.value }
@@ -175,6 +185,10 @@ final class APIClient: ObservableObject {
             try Task.checkCancellation()
             guard generation == sessionGeneration else { throw CancellationError() }
             try SecureStorage.write(JSONEncoder().encode(result), key: "visitor")
+            if needsNewVisitor {
+                UserDefaults.standard.removeObject(forKey: "Ecloud.accountDeleted")
+                needsNewVisitor = false
+            }
             session = result
             return result
         }
@@ -183,10 +197,34 @@ final class APIClient: ObservableObject {
         return try await task.value
     }
 
+    func deleteAccount(owner: ServiceID) async throws {
+        guard !deletingAccount, loginTask == nil, session?.userId == owner,
+              !emailAccount.saving else { throw GlamoError.unauthorized }
+        deletingAccount = true
+        defer { deletingAccount = false }
+        let deleted: Bool = try await perform("/app-api/ecloud/auth/log-off", method: "POST",
+                                              retry: false, scope: .drive(owner))
+        guard deleted, session?.userId == owner else { throw GlamoError.invalidResponse }
+        let defaults = UserDefaults.standard
+        defaults.set(owner.value, forKey: "Ecloud.deletionCleanup")
+        defaults.set(true, forKey: "Ecloud.accountDeleted")
+        needsNewVisitor = true
+        shareSafety.reset()
+        replaceSession(nil)
+        confirmedCloudSizes.clear(owner: owner)
+        defaults.removeObject(forKey: "Ecloud.cloudUsedBytes.v1." + owner.value)
+        defaults.removeObject(forKey: "Ecloud.CloudSpaceReward.v1." + owner.value)
+        defaults.removeObject(forKey: "drive.recentSearches")
+    }
+
     func restoreVisitor(_ recovered: VisitorSession, replacing owner: ServiceID) throws {
-        guard session?.userId == owner, recovered.userId.value.nilIfBlank != nil,
+        guard !deletingAccount, session?.userId == owner, recovered.userId.value.nilIfBlank != nil,
               recovered.accessToken.nilIfBlank != nil else { throw GlamoError.unauthorized }
         try SecureStorage.write(JSONEncoder().encode(recovered), key: "visitor")
+        replaceSession(recovered)
+    }
+
+    private func replaceSession(_ recovered: VisitorSession?) {
         sessionGeneration = UUID()
         loginTask?.cancel()
         loginTask = nil
@@ -639,7 +677,7 @@ final class APIClient: ObservableObject {
         let httpSuccess = (200..<300).contains(response.statusCode)
         if authenticated, response.statusCode == 401 || (httpSuccess && status?.code == 401) {
             guard retry else {
-                if case .drive = scope, method != "GET", session?.accessToken == usedToken { try await signIn() }
+                if case .drive = scope, method != "GET", !deletingAccount, session?.accessToken == usedToken { try await signIn() }
                 throw GlamoError.unauthorized
             }
             if session?.accessToken == usedToken { try await signIn() }

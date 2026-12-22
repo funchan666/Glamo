@@ -458,6 +458,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                     self?.sdkInitialization = nil
                     throw CancellationError()
                 }
+                MobileAds.shared.requestConfiguration.publisherPrivacyPersonalizationState = .disabled
                 GADMediationAdapterPangle.setPAConsent(PAGPAConsentType.noConsent.rawValue)
                 VunglePrivacySettings.setCCPAStatus(false)
                 UnityAds.setUserOptOut(true)

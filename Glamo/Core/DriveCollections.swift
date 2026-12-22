@@ -1,6 +1,62 @@
 import Foundation
 import Combine
 import UniformTypeIdentifiers
+import CryptoKit
+
+@MainActor
+final class ShareSafety: ObservableObject {
+    static let contact = "LinnenSteenland6370@outlook.com"
+    @Published private(set) var blocked = Set<String>()
+    private var owner: ServiceID?
+    private func key(_ owner: ServiceID) -> String { "Ecloud.blockedShares.v1." + owner.value }
+
+    func configure(_ user: ServiceID?) {
+        guard owner != user else { return }
+        owner = user
+        blocked = user.map { Set(UserDefaults.standard.stringArray(forKey: key($0)) ?? []) } ?? []
+    }
+
+    func reset() {
+        if let owner { UserDefaults.standard.removeObject(forKey: key(owner)) }
+        blocked.removeAll()
+    }
+
+    private func token(_ reference: String) -> String {
+        Data(SHA256.hash(data: Data(DriveCollection.linkID(reference).utf8))).base64EncodedString()
+    }
+
+    func block(_ item: DriveCollection, channel: String? = nil) {
+        guard let owner else { return }
+        let links = [item.id, item.externalLinks, item.openingLink, channel].compactMap { $0?.nilIfBlank }
+        blocked.formUnion(links.map { token($0) })
+        UserDefaults.standard.set(Array(blocked), forKey: key(owner))
+    }
+
+    func isBlocked(_ reference: String?) -> Bool {
+        guard !blocked.isEmpty, let reference = reference?.nilIfBlank else { return false }
+        return blocked.contains(token(reference))
+    }
+
+    func allows(_ item: DriveCollection) -> Bool {
+        Self.allowsName(item.title) && !isBlocked(item.id) && !isBlocked(item.externalLinks)
+            && !isBlocked(item.openingLink) && !isBlocked(item.shareChannel)
+    }
+
+    func allowsClip(_ clip: LessonClip) -> Bool {
+        Self.allowsName(clip.title) && !isBlocked(clip.id) && !isBlocked(clip.shortLink) && !isBlocked(clip.channel)
+    }
+
+    static func allowsName(_ name: String) -> Bool {
+        let normalized = name.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive],
+                                      locale: Locale(identifier: "en_US_POSIX"))
+        let suffix = (normalized as NSString).pathExtension
+        if ["mobileconfig", "exe", "scr", "bat", "cmd", "vbs", "ps1", "apk", "ipa"].contains(suffix) { return false }
+        let words = normalized.components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
+        return !["childporn", "revengeporn", "rapeclip", "gorevideo", "nudesleak", "pornografiainfantil",
+                 "pornografianak", "色情视频", "未成年色情", "児童ポルノ", "아동포르노",
+                 "اباحيةالاطفال"].contains(where: { words.contains($0) })
+    }
+}
 
 enum LandingValue: Decodable {
     case text(String), number(Double), flag(Bool), object([String: LandingValue]), array([LandingValue]), null
@@ -48,6 +104,7 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     var byteCount: Int64?
     var openingLink: String? = nil
     var previewFileURL: URL? = nil
+    var shareChannel: String? = nil
     var documentURL: URL? { fileURL ?? previewFileURL }
 
     var isImage: Bool { mediaKind == .image }
@@ -141,10 +198,11 @@ struct LandingResource: Decodable {
         let kind = Self.mediaKind(mime: disk["mimeType"]?.text ?? fields["mimeType"]?.text, name: name,
                                   file: file ?? original, stream: stream, preview: preview) ?? (movie ? .video : nil)
         let thumbnail = cover ?? WebAddress.cover(disk["previewUrl"]?.text) ?? (kind == .image ? file ?? original : nil)
+        let channel = extra["externalLinks"]?.text.nilIfBlank ?? fields["advertisementInfo"]?.object["externalLinks"]?.text.nilIfBlank
         var clip: LessonClip?
         if !folder, kind == .video, let source = stream ?? file ?? original ?? preview {
             clip = LessonClip(id: id, title: name, playbackURL: source, coverURL: thumbnail,
-                              shortLink: sourceLink, channel: extra["externalLinks"]?.text ?? "",
+                              shortLink: sourceLink, channel: channel ?? "",
                               duration: Self.duration(disk["length"]?.text), originalURL: original ?? file,
                               byteCount: bytes)
         }
@@ -154,7 +212,7 @@ struct LandingResource: Decodable {
                                externalLinks: sourceLink, mediaKind: kind,
                                previewImageURL: kind == .image ? preview ?? file ?? original : nil,
                                fileURL: [original, file].compactMap { $0 }.first { $0.pathExtension.lowercased() != "m3u8" },
-                               byteCount: bytes, openingLink: openingLink, previewFileURL: preview)
+                               byteCount: bytes, openingLink: openingLink, previewFileURL: preview, shareChannel: channel)
     }
 
     private static func mediaKind(mime: String?, name: String, file: URL?, stream: URL?, preview: URL?) -> DriveCollection.MediaKind? {

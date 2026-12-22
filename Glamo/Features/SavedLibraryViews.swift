@@ -826,6 +826,89 @@ private struct DriveRemoteDownloadOption: View {
     }
 }
 
+private struct ShareSafetyDialog: View {
+    let item: DriveCollection
+    let source: String?
+    @EnvironmentObject private var safety: ShareSafety
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var reason = "Harmful or explicit content"
+    @State private var unavailable = false
+    @State private var copied = false
+    private let reasons = ["Harmful or explicit content", "Spam or fraud", "Privacy or copyright", "Other"]
+
+    private func reference(_ value: String) -> String {
+        let code = DriveCollection.linkID(value)
+        guard code.count <= 180, !code.isEmpty, code.allSatisfy({ $0.isLetter || $0.isNumber || "-_.".contains($0) }) else { return "" }
+        return code
+    }
+
+    private var report: String {
+        let codes = [item.id, item.externalLinks, item.openingLink, source].compactMap { $0 }
+            .map(reference).filter { !$0.isEmpty }
+        return "Ecloud\n" + L10n.text(reason) + "\n" + Set(codes).sorted().joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SheetHeading(title: "Report or block", inset: false) { dismiss() }
+            Text(verbatim: item.title).font(.glam(.headline)).lineLimit(2).truncationMode(.middle)
+            VStack(spacing: 0) {
+                ForEach(reasons, id: \.self) { choice in
+                    Button {
+                        reason = choice
+                        copied = false
+                    } label: {
+                        HStack {
+                            LocalizedText(choice).multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            if choice == reason { Glyph(symbol: .check, size: 18, tint: DriveStyle.link) }
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(PressStyle()).accessibilityAddTraits(choice == reason ? .isSelected : [])
+                }
+            }
+            LocalizedText("Review the reason and share codes in your email app, then send the report to")
+                .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            Text(verbatim: ShareSafety.contact).textSelection(.enabled).font(.glam(.footnote, weight: .medium))
+            Button(action: email) { LocalizedText("Report by email") }
+                .buttonStyle(DriveDialogButtonStyle(primary: true))
+            if unavailable {
+                LocalizedText("No email app opened. Copy the report and send it to the address above.")
+                    .font(.glam(.footnote))
+                Button {
+                    UIPasteboard.general.string = report
+                    copied = true
+                } label: { LocalizedText(copied ? "Copied" : "Copy report") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }
+            Button {
+                dismiss()
+                safety.block(item)
+            } label: { LocalizedText("Hide this share") }
+                .buttonStyle(DriveDialogButtonStyle())
+            if let source = source?.nilIfBlank {
+                Button {
+                    dismiss()
+                    safety.block(item, channel: source)
+                } label: { LocalizedText("Block this source") }
+                    .buttonStyle(DriveDialogButtonStyle(destructive: true))
+            }
+            LocalizedText("Blocks apply on this device. Manage them in Help & feedback.")
+                .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+        }.padding(20).foregroundStyle(DriveStyle.ink)
+    }
+
+    private func email() {
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = ShareSafety.contact
+        components.queryItems = [URLQueryItem(name: "subject", value: "Ecloud · " + L10n.text("Report by email")),
+                                 URLQueryItem(name: "body", value: report)]
+        guard let url = components.url else { unavailable = true; return }
+        openURL(url) { accepted in unavailable = !accepted }
+    }
+}
+
 struct DriveCollectionRows: View {
     let collections: [DriveCollection]
     var openFolder: ((DriveCollection) -> Void)? = nil
@@ -836,9 +919,10 @@ struct DriveCollectionRows: View {
     var pageFooter: AnyView? = nil
     @Environment(\.sharedPreviewOwner) private var sharedOwner
     @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var safety: ShareSafety
     var body: some View {
         if let owner = sharedOwner ?? api.session?.userId.value, api.session?.userId.value == owner {
-            SharedDriveList(collections: collections, owner: owner, openFolder: openFolder,
+            SharedDriveList(collections: collections.filter { safety.allows($0) }, owner: owner, openFolder: openFolder,
                             parent: parent, nextPage: nextPage, hasMore: hasMore, searchPage: searchPage, pageFooter: pageFooter)
                 .environment(\.sharedPreviewOwner, owner)
                 .id(owner)
@@ -887,6 +971,8 @@ private struct SharedDriveList: View {
     @Environment(\.incomingShareID) private var incomingShareID
     @State private var playing: SharedPlayback?
     @State private var preview: DriveCollection?
+    @State private var reporting: DriveCollection?
+    @EnvironmentObject private var safety: ShareSafety
 
     private struct SharedPlayback: Identifiable {
         let id = UUID()
@@ -913,6 +999,9 @@ private struct SharedDriveList: View {
             }
         }
         .disabled(working)
+        .driveDialog(item: $reporting, maxWidth: 440) { item in
+            ShareSafetyDialog(item: item, source: item.shareChannel ?? parent?.shareChannel ?? parent?.listingLink)
+        }
         .driveDialog(isPresented: $choosingDestination) {
             SaveDestinationPicker(owner: ServiceID(owner)) { folder in
                 destination = folder
@@ -1037,7 +1126,7 @@ private struct SharedDriveList: View {
     private var selectable: [DriveCollection] {
         collections.filter { $0.externalLinks?.nilIfBlank != nil }
     }
-    private var retryFiles: [DriveCollection] { remainingFiles.filter { !isSaved($0) } }
+    private var retryFiles: [DriveCollection] { remainingFiles.filter { safety.allows($0) && !isSaved($0) } }
     private var morePages: Bool { (parent != nil && hasMore) || searchPage?.hasMore == true }
     private var canSelect: Bool { !selectable.isEmpty || morePages }
     private var selected: [DriveCollection] { selectable.filter { selectByDefault != exceptions.contains($0.id) } }
@@ -1047,6 +1136,9 @@ private struct SharedDriveList: View {
     private var canSave: Bool { !selected.isEmpty || (selectByDefault && morePages) }
     private var listing: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if collections.isEmpty {
+                LocalizedText("This share is hidden.").font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+            }
             if collections.count > 1 || morePages {
                 HStack {
                     if !typeSize.isAccessibilitySize {
@@ -1150,10 +1242,17 @@ private struct SharedDriveList: View {
                             }
                         }.multilineTextAlignment(.leading).padding(.vertical, 10).contentShape(Rectangle())
                     }.buttonStyle(PressStyle())
+                    reportButton(item)
                     checkbox(item)
                 }
             }
         }
+    }
+
+    private func reportButton(_ item: DriveCollection) -> some View {
+        IconButton(symbol: .driveMore, label: "Report or block", tint: DriveStyle.secondary, glyphSize: 16) {
+            reporting = item
+        }.accessibilityHint(Text(verbatim: item.title))
     }
 
     @ViewBuilder private func badge(_ item: DriveCollection) -> some View {
@@ -1185,6 +1284,9 @@ private struct SharedDriveList: View {
                                 }
                             }
                     }.buttonStyle(PressStyle()).accessibilityHidden(true)
+                    .overlay(alignment: .topTrailing) {
+                        reportButton(item).background(GlamoStyle.paper.opacity(0.95), in: Circle())
+                    }
                     HStack(spacing: 2) {
                         Button { open(item) } label: {
                             VStack(alignment: .leading, spacing: 3) {
@@ -1269,7 +1371,7 @@ private struct SharedDriveList: View {
                 fetch = result.hasMore
             }
         }
-        return items.filter { $0.externalLinks?.nilIfBlank != nil }
+        return items.filter { $0.externalLinks?.nilIfBlank != nil && safety.allows($0) }
     }
 
     private func prepare() {
@@ -1809,6 +1911,8 @@ struct StorageManagementSheet: View {
 
 struct RemoteVideoExportView: View {
     let clip: LessonClip
+    @Environment(\.openURL) private var openURL
+    @State private var canOpenPhotoSettings = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @EnvironmentObject private var library: LibraryStore
@@ -1879,6 +1983,9 @@ struct RemoteVideoExportView: View {
                             ExportDestinationLabel()
                         } else if let error = failure ?? editor.error {
                             ErrorNote(message: error)
+                            if canOpenPhotoSettings, let settings = URL(string: UIApplication.openSettingsURLString) {
+                                ActionButton(title: "Open Settings", primary: false) { openURL(settings) }
+                            }
                             if job == nil, result == nil, editor.duration <= 0 {
                                 ActionButton(title: "Try again", primary: false) { Task { await editor.open(library.playbackURL(for: clip)) } }
                             }
@@ -2015,14 +2122,20 @@ struct RemoteVideoExportView: View {
     }
     private func saveToPhotos(_ file: PracticeRecording) {
         guard job == nil else { return }
+        canOpenPhotoSettings = false
         message = nil
         failure = nil
         job = Task {
             defer { job = nil }
             do {
                 try commerce.requireMediaExport()
-                let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+                if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .addOnly) }
+                if status == .restricted {
+                    throw GlamoError.service("This device restricts saving videos to Photos.")
+                }
                 guard status == .authorized || status == .limited else {
+                    canOpenPhotoSettings = status == .denied
                     throw GlamoError.service("Allow photo access in Settings to save this video.")
                 }
                 try Task.checkCancellation()

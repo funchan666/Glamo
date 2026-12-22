@@ -32,6 +32,7 @@ struct GlamoApp: App {
                 .modifier(WindowModalHost())
                 .environmentObject(quota).environmentObject(commerce).environmentObject(ads)
                 .environmentObject(accountAccess).environmentObject(capacity).environmentObject(api.emailAccount)
+                .environmentObject(api.shareSafety)
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))
@@ -79,6 +80,7 @@ private struct CloudSpaceLifecycle: ViewModifier {
             .onChange(of: phase) { _, newPhase in
                 if newPhase == .active {
                     commerce.reloadEmailBonus()
+                    Task { await commerce.recheckRestoredAccess() }
                     configure()
                 }
             }
@@ -389,6 +391,11 @@ struct GlamoRootView: View {
             player.checkpoint()
         }
         .task(id: api.session?.userId.value) {
+            if api.needsNewVisitor {
+                do { try commerce.finishDeletionCleanup(library: library) }
+                catch { library.error = "Account deleted. Local cleanup will resume before you create a new account." }
+                return
+            }
             guard api.session != nil else { return }
             if !commerce.hasVerifiedRightsForCurrentAccount || commerce.release == nil { await commerce.refresh() }
         }
@@ -420,6 +427,10 @@ struct GlamoRootView: View {
             for link in request.links { openIncomingLink(link) }
         }
         .onChange(of: api.session?.userId, initial: true) { _, owner in
+            if owner == nil && api.needsNewVisitor {
+                destinations.removeAll()
+                checkedFirstShare = true
+            }
             guard owner != nil, !checkedFirstShare, incoming == nil else { return }
             checkedFirstShare = true
             guard let raw = api.session?.initialShareLink else { return }
@@ -678,7 +689,9 @@ struct ConnectionPanel: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            if let error {
+            if api.needsNewVisitor {
+                NewVisitorButton()
+            } else if let error {
                 if forCloudDrive {
                     CloudFilesUnavailable(showsDeviceFiles: true, browseDevice: browseDevice) {
                         guard !connecting else { return }
@@ -695,7 +708,7 @@ struct ConnectionPanel: View {
         }
         .frame(maxWidth: 440).frame(maxWidth: .infinity)
         .task(id: attempt) {
-            guard api.session == nil else { return }
+            guard api.session == nil, !api.needsNewVisitor else { return }
             connecting = true
             error = nil
             defer { connecting = false }

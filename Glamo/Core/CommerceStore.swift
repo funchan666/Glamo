@@ -28,6 +28,15 @@ final class CommerceStore: NSObject, ObservableObject {
     @Published private(set) var release: ReleaseConfiguration?
     @Published private(set) var rightsVerified = false
     @Published private var serverExpiration: Date?
+    @Published private var restoredAccess: RestoredAccess?
+    private struct RestoredAccess {
+        let owner: String
+        let originalID: String
+        let expires: Date
+    }
+    private var restoreOwner: String?
+    private var accessCheck = UUID()
+    private var entitlementObserver: Task<Void, Never>?
     @Published private var storageProfileOwner: String?
     @Published private var emailBonus: EmailBonus?
     @Published private(set) var canOfferEmailBonus = false
@@ -86,8 +95,13 @@ final class CommerceStore: NSObject, ObservableObject {
         return [accountExpiration, accountBonus?.starts, accountBonus?.expires].compactMap { $0 }.filter { $0 > now }.min()
     }
     private var accountExpiration: Date? {
-        guard let ownerID, ownerID == api.session?.userId.value else { return nil }
-        return serverExpiration
+        guard let current = api.session?.userId.value else { return nil }
+        return [ownerID == current ? serverExpiration : nil, restoredExpiration].compactMap { $0 }.max()
+    }
+    private var restoredExpiration: Date? {
+        guard let restoredAccess, restoredAccess.owner == api.session?.userId.value,
+              restoredAccess.expires > Date() else { return nil }
+        return restoredAccess.expires
     }
     var expiration: Date? { [accountExpiration, bonusExpiration].compactMap { $0 }.max() }
     var hasPaidAccess: Bool { accountExpiration.map { $0 > Date() } ?? false }
@@ -120,7 +134,7 @@ final class CommerceStore: NSObject, ObservableObject {
     }
     var hasVerifiedRightsForCurrentAccount: Bool {
         (rightsVerified && ownerID != nil && ownerID == api.session?.userId.value)
-            || accountBonus?.isActive == true
+            || accountBonus?.isActive == true || restoredExpiration != nil
     }
     var hasVerifiedMembership: Bool { hasVerifiedRightsForCurrentAccount && premium }
 
@@ -150,6 +164,93 @@ final class CommerceStore: NSObject, ObservableObject {
             self.error = "Purchase recovery storage is unavailable. Purchases are paused to protect existing orders."
         }
         SKPaymentQueue.default().add(self)
+        entitlementObserver = Task { [weak self] in
+            for await _ in StoreKit.Transaction.updates {
+                guard let self, !Task.isCancelled else { return }
+                await self.recheckRestoredAccess()
+            }
+        }
+    }
+    deinit { entitlementObserver?.cancel() }
+
+    private func accessKey(_ owner: String) -> String { "Ecloud.restoredSubscription.v1." + owner }
+
+    func recheckRestoredAccess() async {
+        guard let owner = api.session?.userId.value, !restoring,
+              let originalID = UserDefaults.standard.string(forKey: accessKey(owner)) else { return }
+        await checkAppleSubscription(owner: owner, originalID: originalID)
+    }
+
+    @discardableResult
+    private func checkAppleSubscription(owner: String, originalID: String?) async -> Bool {
+        let check = UUID()
+        accessCheck = check
+        let plans = Set(policy?.products.map(\.id) ?? [])
+        guard !plans.isEmpty else { return false }
+        var best: RestoredAccess?
+        var unverified = false
+        for await result in StoreKit.Transaction.currentEntitlements {
+            guard !Task.isCancelled, accessCheck == check, owner == api.session?.userId.value else { return false }
+            guard case .verified(let transaction) = result else { unverified = true; continue }
+            guard transaction.appBundleID == api.configuration.bundleID,
+                  transaction.productType == .autoRenewable, plans.contains(transaction.productID),
+                  transaction.revocationDate == nil, !transaction.isUpgraded,
+                  originalID == nil || originalID == String(transaction.originalID),
+                  let expires = transaction.expirationDate, expires > Date(),
+                  expires > (best?.expires ?? .distantPast) else { continue }
+            best = RestoredAccess(owner: owner, originalID: String(transaction.originalID), expires: expires)
+        }
+        guard !Task.isCancelled, accessCheck == check, owner == api.session?.userId.value else { return false }
+        restoredAccess = best
+        if let best {
+            UserDefaults.standard.set(best.originalID, forKey: accessKey(owner))
+        }
+        return best != nil || !unverified
+    }
+
+    func deleteAccount(owner: ServiceID, library: LibraryStore) async throws {
+        guard !busy, !preparingPurchase, !restoring, owner == api.session?.userId else {
+            throw GlamoError.service("A previous purchase is still pending. Wait for it to finish.")
+        }
+        try await api.deleteAccount(owner: owner)
+        refreshID = UUID()
+        refreshTask?.cancel()
+        refreshTask = nil
+        refreshingOwner = nil
+        accessCheck = UUID()
+        restoredAccess = nil
+        emailBonus = nil
+        rightsVerified = false
+        serverExpiration = nil
+        storageProfileOwner = nil
+        ownerID = nil
+        release = nil
+        message = nil
+        error = nil
+        quota.configure(userID: nil, policy: policy, remote: nil)
+        try finishDeletionCleanup(library: library)
+    }
+
+    func finishDeletionCleanup(library: LibraryStore) throws {
+        guard let owner = api.cleanupOwner, api.session == nil else { return }
+        UserDefaults.standard.removeObject(forKey: accessKey(owner))
+        try SecureStorage.remove("visitor")
+        try SecureStorage.remove("installation")
+        try SecureStorage.remove("quota." + owner)
+        try SecureStorage.remove("emailInvite." + owner)
+        if let grant = try EmailBonus.load(), grant.owner == owner {
+            let used = EmailBonus(owner: "", expires: .distantPast)
+            try SecureStorage.write(JSONEncoder().encode(used), key: EmailBonus.key)
+        }
+        if records.contains(where: { $0.owner.userId.value == owner }) {
+            try save(records.filter { $0.owner.userId.value != owner })
+        }
+        try library.updateLibrary {
+            $0.history.removeAll()
+            $0.remotePlayback?.removeAll { $0.owner == owner }
+            $0.packageCollections = nil
+        }
+        UserDefaults.standard.removeObject(forKey: "Ecloud.deletionCleanup")
     }
     func refresh(afterEntitlementChange: Bool = false) async {
         let owner = api.session?.userId.value
@@ -193,6 +294,8 @@ final class CommerceStore: NSObject, ObservableObject {
         }
         quota.configure(userID: userID, policy: policy, remote: nil)
         guard userID != nil else { return }
+        await recheckRestoredAccess()
+        guard refreshID == id, !Task.isCancelled, api.session?.userId.value == userID else { return }
         error = nil
         async let configurationRequest = api.releaseConfiguration()
         async let rightsRequest = api.rights()
@@ -233,7 +336,7 @@ final class CommerceStore: NSObject, ObservableObject {
     }
 
     func purchase(planID: String) async {
-        guard !busy, !preparingPurchase else { return }
+        guard !busy, !preparingPurchase, !api.deletingAccount else { return }
         error = nil
         message = nil
         guard let owner = api.session else { error = "Your connection is not ready. Please try again shortly."; return }
@@ -372,31 +475,29 @@ final class CommerceStore: NSObject, ObservableObject {
         } catch { self.error = error.localizedDescription; busy = false }
     }
     func restore() {
-        guard !busy, !preparingPurchase else { return }
+        guard !busy, !preparingPurchase, !api.deletingAccount else { return }
         guard let owner = api.session?.userId, ledgerAvailable else { error = "Your connection or purchase records are not ready. Please try again shortly."; return }
         let queue = SKPaymentQueue.default()
         let pending = queue.transactions.filter { transaction in
-            guard transaction.transactionState == .purchased || transaction.transactionState == .restored,
+            guard transaction.transactionState == .purchased,
                   let transactionID = transaction.transactionIdentifier,
                   let index = purchaseRecordIndex(for: transaction, transactionID: transactionID) else { return false }
             return records[index].owner.userId == owner
         }
         restoring = true
+        restoreOwner = owner.value
         busy = true
         error = nil
         message = "Restoring purchases…"
-        if pending.isEmpty {
-            queue.restoreCompletedTransactions()
-            return
-        }
         Task {
-            defer { finishRestore() }
             for transaction in pending { await confirm(transaction) }
-            if message == "Restoring purchases…" { message = nil }
+            guard api.session?.userId == owner else { finishRestore(); return }
+            queue.restoreCompletedTransactions()
         }
     }
     private func finishRestore() {
         restoring = false
+        restoreOwner = nil
         if processing.isEmpty { busy = false }
     }
     func retryPending() {
@@ -404,7 +505,7 @@ final class CommerceStore: NSObject, ObservableObject {
         for record in records where record.failure != nil {
             Task { await reportFailure(recordID: record.id) }
         }
-        for transaction in SKPaymentQueue.default().transactions where transaction.transactionState == .purchased || transaction.transactionState == .restored {
+        for transaction in SKPaymentQueue.default().transactions where transaction.transactionState == .purchased {
             Task { await confirm(transaction) }
         }
     }
@@ -556,7 +657,8 @@ extension CommerceStore: SKProductsRequestDelegate, SKRequestDelegate, SKPayment
         Task { @MainActor in
             for transaction in transactions {
                 switch transaction.transactionState {
-                case .purchased, .restored: await confirm(transaction)
+                case .purchased: await confirm(transaction)
+                case .restored: break
                 case .failed:
                     if processing.isEmpty && !restoring { busy = false }
                     guard let index = records.firstIndex(where: { $0.id == transaction.payment.applicationUsername }) else {
@@ -587,10 +689,30 @@ extension CommerceStore: SKProductsRequestDelegate, SKRequestDelegate, SKPayment
     }
     nonisolated func paymentQueueRestoreCompletedTransactionsFinished(_ queue: SKPaymentQueue) {
         Task { @MainActor in
+            guard restoring, let owner = restoreOwner else { return }
             defer { finishRestore() }
-            if queue.transactions.isEmpty { message = "Apple finished checking for purchases." }
-            else if message == "Restoring purchases…" { message = nil }
-            await refresh()
+            guard api.session?.userId.value == owner else { return }
+            let verified = await checkAppleSubscription(owner: owner, originalID: nil)
+            guard api.session?.userId.value == owner else { return }
+            if verified {
+                for transaction in queue.transactions where transaction.transactionState == .restored {
+                    if policy?.products.contains(where: { $0.id == transaction.payment.productIdentifier }) == true {
+                        queue.finishTransaction(transaction)
+                    }
+                }
+            }
+            await refresh(afterEntitlementChange: true)
+            guard api.session?.userId.value == owner else { return }
+            message = nil
+            if hasPaidAccess {
+                error = nil
+                message = "Your Plus subscription is active."
+            } else if verified && rightsVerified {
+                error = nil
+                message = "No active Plus subscription was found for this Apple Account."
+            } else {
+                error = "Apple couldn’t restore purchases. Sign in to your Apple account and try again."
+            }
         }
     }
     nonisolated func paymentQueue(_ queue: SKPaymentQueue, restoreCompletedTransactionsFailedWithError error: Error) {

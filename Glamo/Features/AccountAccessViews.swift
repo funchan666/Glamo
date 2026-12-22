@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import StoreKit
 
 @MainActor
 final class AccountAccessFlow: ObservableObject {
@@ -390,6 +391,7 @@ struct AccountSettingsSection: View {
     @Environment(\.locale) private var locale
     @State private var helpPresented = false
     @State private var agreementsPresented = false
+    @State private var deletingOwner: String?
     @State private var cacheBytes: Int64 = 0
     @State private var clearingCache = false
     @Binding var cacheMessage: String?
@@ -419,7 +421,11 @@ struct AccountSettingsSection: View {
                 rowDivider
                 Button(action: showShares) { AccountMenuRow(title: "My shares", symbol: .driveShare) }
                 rowDivider
-                AccountEmailEntry().disabled(unavailable || clearingCache)
+                if api.needsNewVisitor {
+                    NewVisitorButton().padding(12)
+                } else {
+                    AccountEmailEntry().disabled(unavailable || clearingCache)
+                }
                 rowDivider
                 Button { Task { await clearCache() } } label: {
                     AccountMenuRow(title: clearingCache ? "Clearing cache…" : "Clear cache",
@@ -448,12 +454,23 @@ struct AccountSettingsSection: View {
                 }
                 .disabled(!hasAgreements)
                 .accessibilityIdentifier("account.agreements")
+                if let owner = api.session?.userId.value {
+                    rowDivider
+                    Button { deletingOwner = owner } label: {
+                        AccountMenuRow(title: "Delete account", symbol: .trash, tint: GlamoStyle.danger)
+                    }
+                    .disabled(unavailable || clearingCache)
+                    .accessibilityIdentifier("account.delete")
+                }
             }
             .padding(.vertical, 4)
             if let cacheError { ErrorNote(message: cacheError) }
         }
         .buttonStyle(PressStyle())
         .task { await refreshCache() }
+        .driveDialog(isPresented: Binding(get: { deletingOwner != nil }, set: { if !$0 { deletingOwner = nil } })) {
+            if let deletingOwner { DeleteAccountDialog(owner: ServiceID(deletingOwner)) }
+        }
         .sheet(isPresented: $languagePicker) { AccountSettingsPage(title: "Choose your language") { LanguagePicker() } }
         .sheet(isPresented: $playbackSettings) { AccountSettingsPage(title: "Playback settings") { PlaybackSettingsSheet() } }
         .sheet(isPresented: $helpPresented) { AccountSettingsPage(title: "Help & feedback") { AccountHelpView() } }
@@ -491,6 +508,92 @@ struct AccountSettingsSection: View {
 
     private var rowDivider: some View {
         Divider().overlay(GlamoStyle.line).padding(.leading, 64).padding(.trailing, 16)
+    }
+}
+
+struct NewVisitorButton: View {
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var commerce: CommerceStore
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            LocalizedText("Account deleted").font(.glam(.headline))
+            if let error { ErrorNote(message: error) }
+            ActionButton(title: "Create a new guest account", busy: working) {
+                guard !working, api.needsNewVisitor, api.session == nil else { return }
+                working = true
+                error = nil
+                Task {
+                    defer { working = false }
+                    do {
+                        try commerce.finishDeletionCleanup(library: library)
+                        try await api.signIn(createNew: true)
+                    } catch { self.error = UserFacingErrorMapper.message(error) }
+                }
+            }
+        }
+    }
+}
+
+private struct DeleteAccountDialog: View {
+    let owner: ServiceID
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var access: AccountAccessFlow
+    @State private var managing = false
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LocalizedText("Delete account?").font(.glam(.title2, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            LocalizedText("Account ID · %@", owner.value).font(.glam(.footnote)).privacySensitive()
+            LocalizedText("This permanently removes your profile and signs you out. Cloud files, shares and orders are retained. Shared links may still work. Save your files and revoke links first.")
+            LocalizedText("Apple will keep billing active subscriptions. Cancel in Apple settings before deleting your account.")
+            Button { managing = true } label: { LocalizedText("Manage subscription") }
+                .buttonStyle(DriveEmptyActionStyle())
+            if let error { ErrorNote(message: error) }
+            if api.needsNewVisitor {
+                Button { dismiss() } label: { LocalizedText("OK") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true))
+            } else {
+                DriveDialogActions {
+                    Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                    Button(action: delete) {
+                        if working { ProgressView() } else { LocalizedText("Delete account") }
+                    }.buttonStyle(DriveDialogButtonStyle(destructive: true))
+                }
+            }
+        }
+        .font(.glam(.subheadline)).foregroundStyle(DriveStyle.ink)
+        .fixedSize(horizontal: false, vertical: true).padding(20)
+        .disabled(working).interactiveDismissDisabled(working)
+        .manageSubscriptionsSheet(isPresented: $managing)
+        .onChange(of: api.session?.userId) { _, id in if !working && id != owner { dismiss() } }
+    }
+
+    private func delete() {
+        guard !working, api.session?.userId == owner else { return }
+        working = true
+        error = nil
+        Task {
+            defer { working = false }
+            do {
+                try await access.perform("Delete account") {
+                    try await commerce.deleteAccount(owner: owner, library: library)
+                }
+                dismiss()
+            } catch {
+                self.error = api.needsNewVisitor
+                    ? "Account deleted. Local cleanup will resume before you create a new account."
+                    : "Account deletion could not be confirmed. Please try again."
+            }
+        }
     }
 }
 

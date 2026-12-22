@@ -183,6 +183,15 @@ final class CloudSpaceStore: ObservableObject {
             throw GlamoError.service("This file is no longer in your cloud drive.")
         }
         try requireUnlocked(current)
+        guard let safety = source?.shareSafety, let inventory = currentInventory else { throw CloudSpaceError.unavailable }
+        let children = current.isFolder ? Dictionary(grouping: inventory.nodes.values, by: \.parentId) : [:]
+        var pending = [current]
+        while let item = pending.popLast() {
+            guard ShareSafety.allowsName(item.name), !safety.isBlocked(item.externalLinks) else {
+                throw GlamoError.service("This item can’t be shared under the content rules.")
+            }
+            if let nested = children[item.id] { pending.append(contentsOf: nested) }
+        }
         guard !restrictedMoveIDs.contains(node.id) else {
             throw GlamoError.service("This item is locked. Free up cloud space to unlock it.")
         }
@@ -326,6 +335,7 @@ final class CloudSpaceStore: ObservableObject {
         var links: [String] = []
         var files: [DriveCollection] = []
         for item in items {
+            guard api.shareSafety.allows(item) else { throw GlamoError.service("This share is hidden.") }
             guard let link = item.externalLinks?.nilIfBlank else { throw GlamoError.invalidResponse }
             if seen.insert(link).inserted { links.append(link); files.append(item) }
         }
@@ -549,9 +559,19 @@ private struct CloudSpaceInventory {
             pending.append(contentsOf: children)
         }
         try Task.checkCancellation()
+        var recoveredSizes: [Int64: Int64] = [:]
+        if let previous {
+            for node in nodes.values where !node.isFolder && (node.fileSize ?? 0) <= 0 {
+                guard let old = previous.nodes[node.id], !old.isFolder,
+                      let flowID = node.flowNetDiskId?.nilIfBlank, flowID != "0", old.flowNetDiskId == flowID,
+                      old.externalLinks == node.externalLinks,
+                      let bytes = previous.subtreeBytes[node.id], bytes > 0 else { continue }
+                recoveredSizes[node.id] = bytes
+            }
+        }
         var parents = Set(nodes.values.compactMap { node -> Int64? in
-            guard !node.isFolder, node.externalLinks?.nilIfBlank == nil,
-                  node.fileSize == nil || (node.isUploadedMovie && node.fileSize == 0) else { return nil }
+            guard !node.isFolder, recoveredSizes[node.id] == nil, node.externalLinks?.nilIfBlank == nil,
+                  (node.fileSize ?? -1) < 0 || (node.isUploadedMovie && node.fileSize == 0) else { return nil }
             return node.parentId
         })
         let pendingWrites = api.confirmedCloudSizes.awaitingGlobalListing(owner: owner, listed: Set(nodes.keys))
@@ -581,7 +601,7 @@ private struct CloudSpaceInventory {
             }
             guard let link = node.externalLinks?.nilIfBlank else { continue }
             let source = SizeSource(link: link, isFolder: node.isFolder)
-            if let bytes = node.fileSize, bytes > 0 {
+            if let bytes = recoveredSizes[node.id] ?? node.fileSize, bytes > 0 {
                 if !node.isFolder, shareSizes[source] == nil {
                     shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
                 }
@@ -634,19 +654,9 @@ private struct CloudSpaceInventory {
             }
         }
         try Task.checkCancellation()
-        var recoveredSizes: [Int64: Int64] = [:]
         for (source, ids) in missingSizes {
             guard let bytes = shareSizes[source]?.bytes else { continue }
             for id in ids { recoveredSizes[id] = bytes }
-        }
-        if let previous {
-            for node in nodes.values where !node.isFolder && (node.fileSize ?? 0) <= 0 && recoveredSizes[node.id] == nil {
-                guard let old = previous.nodes[node.id], !old.isFolder,
-                      let flowID = node.flowNetDiskId, old.flowNetDiskId == flowID,
-                      old.externalLinks == node.externalLinks,
-                      let bytes = previous.subtreeBytes[node.id], bytes > 0 else { continue }
-                recoveredSizes[node.id] = bytes
-            }
         }
         return try Self(nodes: nodes, recoveredSizes: recoveredSizes, shareSizes: shareSizes, expanded: expanded)
     }
@@ -683,8 +693,8 @@ private struct CloudSpaceInventory {
         for (node, _) in traversal.reversed() {
             if !node.isFolder {
                 let minimumSize: Int64 = node.externalLinks?.nilIfBlank == nil && !node.isUploadedMovie ? 0 : 1
-                sizes[node.id] = node.fileSize.flatMap { $0 >= minimumSize ? $0 : nil } ?? recoveredSizes[node.id]
-            } else if node.isBoundFolder, let bytes = node.fileSize, bytes > 0 {
+                sizes[node.id] = recoveredSizes[node.id] ?? node.fileSize.flatMap { $0 >= minimumSize ? $0 : nil }
+            } else if let bytes = node.fileSize, bytes > 0 {
                 sizes[node.id] = bytes
             } else if node.isBoundFolder, node.childrenSyncStatus != 2, !expanded.contains(node.id) {
                 sizes[node.id] = recoveredSizes[node.id]
