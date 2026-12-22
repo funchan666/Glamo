@@ -862,11 +862,21 @@ struct LocalMediaLabel: View {
 }
 
 @MainActor
-func makeLocalThumbnail(_ url: URL, edge: CGFloat) async -> UIImage? {
-    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+func makeVideoThumbnail(_ url: URL, edge: CGFloat) async -> UIImage? {
+    let options: [String: Any]? = url.isFileURL ? nil : [
+        AVURLAssetAllowsCellularAccessKey: false,
+        AVURLAssetAllowsExpensiveNetworkAccessKey: false,
+        AVURLAssetAllowsConstrainedNetworkAccessKey: false
+    ]
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url, options: options))
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: edge, height: edge)
-    guard let frame = try? await generator.image(at: .zero), !Task.isCancelled else { return nil }
+    let frame = await withTaskCancellationHandler {
+        try? await generator.image(at: .zero)
+    } onCancel: {
+        generator.cancelAllCGImageGeneration()
+    }
+    guard let frame, !Task.isCancelled else { return nil }
     return UIImage(cgImage: frame.image)
 }
 
@@ -889,7 +899,7 @@ private struct LocalMediaThumbnail: View {
         .task(id: movie.id) {
             image = nil
             guard !movie.isAudio else { return }
-            image = await makeLocalThumbnail(library.url(for: movie), edge: 208)
+            image = await makeVideoThumbnail(library.url(for: movie), edge: 208)
         }
     }
 }

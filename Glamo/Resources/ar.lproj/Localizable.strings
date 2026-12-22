@@ -4,7 +4,7 @@
 "New email address" = "عنوان البريد الإلكتروني الجديد";
 "Enter a valid email address." = "أدخل عنوان بريد إلكتروني صالحًا.";
 "Link your email for 1 free day of Ecloud Plus" = "اربط بريدك الإلكتروني واحصل على يوم مجاني من Ecloud Plus";
-"Once per device. Changing your email won’t earn another day." = "مرة واحدة لكل جهاز. تغيير البريد الإلكتروني لا يمنحك يومًا إضافيًا.";
+"One reward per device. Linking the same email again or changing it won’t earn another day." = "مكافأة واحدة لكل جهاز. لن تحصل على يوم إضافي عند ربط البريد نفسه مجددًا أو تغييره.";
 "Email linked. 1 free day of Ecloud Plus added." = "تم ربط البريد الإلكتروني وإضافة يوم مجاني من Ecloud Plus.";
 "Your email is linked. Try again to activate your free day." = "تم ربط بريدك الإلكتروني. حاول مجددًا لتفعيل يومك المجاني.";
 "Email reward · Ecloud Plus" = "مكافأة ربط البريد الإلكتروني · Ecloud Plus";
@@ -945,3 +945,4 @@
 "This file format isn’t supported." = "تنسيق الملف هذا غير مدعوم.";
 "Your 1 free day of Plus starts when your paid access ends." = "يبدأ يومك المجاني في Plus عند انتهاء مدة الاشتراك المدفوع.";
 "You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "ستفقد الوصول إلى هذا الحساب نهائيًا. ستظل الملفات السحابية وسجلات الطلبات محفوظة. لإيقاف الروابط النشطة، أوقف المشاركة قبل حذف الحساب.";
+"This link will stop working. The original file will stay in your cloud drive." = "سيتوقف هذا الرابط عن العمل. سيبقى الملف الأصلي في مساحة التخزين السحابية.";

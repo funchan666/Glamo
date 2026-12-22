@@ -4,7 +4,7 @@
 "New email address" = "新しいメールアドレス";
 "Enter a valid email address." = "有効なメールアドレスを入力してください。";
 "Link your email for 1 free day of Ecloud Plus" = "メールアドレスを連携すると Ecloud Plus が1日無料";
-"Once per device. Changing your email won’t earn another day." = "特典は端末ごとに1回限りです。アドレスを変更しても再付与されません。";
+"One reward per device. Linking the same email again or changing it won’t earn another day." = "特典は1台につき1回です。同じメールアドレスの再登録や変更では追加されません。";
 "Email linked. 1 free day of Ecloud Plus added." = "連携が完了し、Ecloud Plus の無料特典が1日分追加されました。";
 "Your email is linked. Try again to activate your free day." = "連携は完了しました。無料特典を有効にするにはもう一度お試しください。";
 "Email reward · Ecloud Plus" = "メール連携特典 · Ecloud Plus";
@@ -945,3 +945,4 @@
 "This file format isn’t supported." = "このファイル形式はサポートされていません。";
 "Your 1 free day of Plus starts when your paid access ends." = "有料期間の終了後にPlusを1日無料で利用できます。";
 "You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "このアカウントは今後利用できなくなります。クラウド上のファイルと注文履歴は残ります。リンクを無効にするには、削除前に共有を停止してください。";
+"This link will stop working. The original file will stay in your cloud drive." = "このリンクは使えなくなります。元のファイルはクラウドドライブに残ります。";

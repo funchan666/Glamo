@@ -4,7 +4,7 @@
 "New email address" = "Nuevo correo electrónico";
 "Enter a valid email address." = "Introduce un correo electrónico válido.";
 "Link your email for 1 free day of Ecloud Plus" = "Vincula tu correo y obtén 1 día gratis de Ecloud Plus";
-"Once per device. Changing your email won’t earn another day." = "Una vez por dispositivo. Cambiar de correo no te dará otro día.";
+"One reward per device. Linking the same email again or changing it won’t earn another day." = "Una recompensa por dispositivo. Volver a vincular el mismo correo o cambiarlo no da derecho a otro día gratis.";
 "Email linked. 1 free day of Ecloud Plus added." = "Correo vinculado. Se añadió 1 día gratis de Ecloud Plus.";
 "Your email is linked. Try again to activate your free day." = "Tu correo está vinculado. Inténtalo de nuevo para activar tu día gratis.";
 "Email reward · Ecloud Plus" = "Recompensa por vincular el correo · Ecloud Plus";
@@ -945,3 +945,4 @@
 "This file format isn’t supported." = "Este formato de archivo no es compatible.";
 "Your 1 free day of Plus starts when your paid access ends." = "Tu día gratis de Plus comienza cuando termina el periodo de pago.";
 "You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "Perderás el acceso a la cuenta de forma permanente. Se conservarán los archivos en la nube y los pedidos. Para desactivar los enlaces, deja de compartir antes de eliminar la cuenta.";
+"This link will stop working. The original file will stay in your cloud drive." = "El enlace dejará de funcionar. El archivo original seguirá en tu unidad en la nube.";

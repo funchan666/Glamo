@@ -4,7 +4,7 @@
 "New email address" = "Alamat email baru";
 "Enter a valid email address." = "Masukkan alamat email yang valid.";
 "Link your email for 1 free day of Ecloud Plus" = "Tautkan email untuk mendapatkan 1 hari gratis Ecloud Plus";
-"Once per device. Changing your email won’t earn another day." = "Hanya sekali per perangkat. Mengganti email tidak menambah hari gratis.";
+"One reward per device. Linking the same email again or changing it won’t earn another day." = "Satu hadiah per perangkat. Menautkan ulang atau mengganti email tidak menambah hari gratis.";
 "Email linked. 1 free day of Ecloud Plus added." = "Email ditautkan. 1 hari gratis Ecloud Plus telah ditambahkan.";
 "Your email is linked. Try again to activate your free day." = "Email sudah ditautkan. Coba lagi untuk mengaktifkan hari gratis Anda.";
 "Email reward · Ecloud Plus" = "Hadiah penautan email · Ecloud Plus";
@@ -945,3 +945,4 @@
 "This file format isn’t supported." = "Format file ini tidak didukung.";
 "Your 1 free day of Plus starts when your paid access ends." = "Masa gratis Plus selama 1 hari dimulai saat akses berbayar berakhir.";
 "You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "Anda akan kehilangan akses ke akun ini secara permanen. File cloud dan riwayat pesanan tetap tersimpan. Hentikan berbagi sebelum menghapus akun agar tautan aktif dinonaktifkan.";
+"This link will stop working. The original file will stay in your cloud drive." = "Tautan ini tidak akan berfungsi lagi. File asli tetap tersimpan di drive cloud.";

@@ -168,6 +168,7 @@ struct SharedCloudSaveButton: View {
         }
         .modifier(SavedVideoInvitation(invitation: $emailInvite))
         .fullScreenCover(item: $confirmation) { CloudSaveConfirmation(outcome: $0, owner: owner) }
+        .transaction(value: confirmation?.id) { $0.disablesAnimations = true }
         .onChange(of: showFailure || showSpace || emailInvite != nil || confirmation != nil) { _, presented in
             onPresentationChange(presented)
         }
@@ -1168,6 +1169,7 @@ private struct SharedDriveList: View {
         .driveDialog(isPresented: $previewDenied) { PlusInvitation(title: "Plus preview", message: "Save files to open them in Files, or preview them here with Ecloud Plus.") }
         .modifier(SavedVideoInvitation(invitation: $emailInvite))
         .fullScreenCover(item: $confirmation) { CloudSaveConfirmation(outcome: $0, owner: owner, destination: destination) }
+        .transaction(value: confirmation?.id) { $0.disablesAnimations = true }
         .fullScreenCover(isPresented: $savedPlans, onDismiss: {
             savedOffer = false
         }) {
@@ -1760,7 +1762,7 @@ private struct DriveCollectionContents: View {
             }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }.driveScreenBackground()
             .task { if safety.allows(collection) { await store.load(collection, api: api) } }
-            .driveDialog(isPresented: $reporting, maxWidth: 440) {
+            .sheet(isPresented: $reporting) {
                 ShareSafetyDialog(item: collection, source: collection.shareChannel)
             }
     }

@@ -517,28 +517,30 @@ private struct CloudNodeCover: View {
     let node: CloudDriveNode
     var wide = false
     var allowsPreview = false
-    private var localPreview: URL? {
+    private var previewVideo: URL? {
         guard wide, allowsPreview, node.coverURL == nil,
-              let url = node.playbackURL, url.isFileURL else { return nil }
+              let url = node.playbackURL,
+              url.isFileURL || (url.scheme == "https" && ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased())) else { return nil }
         return url
     }
-    @State private var preview: UIImage?
+    @State private var preview: (url: URL, image: UIImage)?
 
     var body: some View {
         if wide {
             GlamoStyle.paper.aspectRatio(1.6, contentMode: .fit).overlay {
-                if let preview, localPreview != nil {
+                if let preview, preview.url == previewVideo {
                     GeometryReader { area in
-                        Image(uiImage: preview).resizable().scaledToFill()
+                        Image(uiImage: preview.image).resizable().scaledToFill()
                             .frame(width: area.size.width, height: area.size.height)
                     }
                 } else { content }
             }
-            .task(id: localPreview) {
+            .task(id: previewVideo) {
                 preview = nil
-                guard let localPreview else { return }
-                let frame = await makeLocalThumbnail(localPreview, edge: 480)
-                if !Task.isCancelled { preview = frame }
+                guard let previewVideo,
+                      let frame = await makeVideoThumbnail(previewVideo, edge: 480),
+                      !Task.isCancelled else { return }
+                preview = (previewVideo, frame)
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(alignment: .bottomTrailing) {

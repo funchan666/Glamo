@@ -246,7 +246,7 @@ struct EmailAccountSheet: View {
                 LocalizedText("Link your email for 1 free day of Ecloud Plus")
                     .font(.glam(.headline)).foregroundStyle(DriveStyle.link)
                     .fixedSize(horizontal: false, vertical: true)
-                LocalizedText("Once per device. Changing your email won’t earn another day.")
+                LocalizedText("One reward per device. Linking the same email again or changing it won’t earn another day.")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if commerce.hasPaidAccess {

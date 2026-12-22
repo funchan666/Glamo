@@ -76,6 +76,8 @@ enum ModelContractChecks {
         precondition(empty.cloudStoragePolicy?.baseGB == 5)
         precondition(empty.cloudStoragePolicy?.dailyRewardLimit == 3)
         precondition(empty.cloudStoragePolicy?.rewardGB == 2)
+        precondition(empty.cloudStoragePolicy?.capacityBytes(isPlus: false, rewardCount: 0) == 5_000_000_000)
+        precondition(empty.cloudStoragePolicy?.capacityBytes(isPlus: false, rewardCount: 1) == 7_000_000_000)
 
         func policy(_ fields: String) throws -> CloudStoragePolicy {
             try decoder.decode(CloudStoragePolicy.self, from: Data(fields.utf8))

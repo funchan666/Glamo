@@ -1596,7 +1596,7 @@ struct DriveThumbnail: View {
         .task(id: movie.id) {
             frame = nil
             guard !movie.isAudio else { return }
-            frame = await makeLocalThumbnail(library.url(for: movie), edge: 480)
+            frame = await makeVideoThumbnail(library.url(for: movie), edge: 480)
         }
     }
 }
@@ -1949,23 +1949,23 @@ struct DriveActivityView: View {
                 if library.importingVideo {
                     Button { library.cancelImport() } label: { LocalizedText("Cancel").font(.glam(.subheadline)) }
                         .buttonStyle(PressStyle()).foregroundStyle(DriveStyle.link).frame(minHeight: 44)
-                } else {
-                    IconButton(symbol: .close, label: "Close", glyphSize: 15) { dismissedBatch = batch?.id }
+                } else if batch?.failures.isEmpty == true {
+                    ModalCloseButton { dismissedBatch = batch?.id }
                 }
             }
             if let batch, let progress {
                 if library.importingVideo {
                     DriveMeter(value: progress, thickness: 6)
                     if !batch.currentName.isEmpty {
-                        Text(verbatim: batch.currentName).font(.glam(.caption))
-                            .foregroundStyle(GlamoStyle.secondary).lineLimit(2)
+                        Text(verbatim: batch.currentName).font(.glam(.subheadline, weight: .semibold))
+                            .foregroundStyle(GlamoStyle.ink).lineLimit(2).truncationMode(.middle)
                     }
                 }
                 let failureCount = batch.failures.count
                 LocalizedText("Imported %@ of %@",
                               max(0, batch.processed - failureCount - batch.removedFailures).formatted(.number.locale(locale)),
                               batch.total.formatted(.number.locale(locale)))
-                    .font(.glam(.subheadline, weight: .semibold)).monospacedDigit()
+                    .font(.glam(.footnote)).monospacedDigit().foregroundStyle(DriveStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if failureCount > 0 {
                     LocalizedText("%@ failed", failureCount.formatted(.number.locale(locale)))

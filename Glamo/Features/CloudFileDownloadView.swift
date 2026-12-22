@@ -742,7 +742,9 @@ struct ActiveShareRows: View {
                 if let code = target.item.fields["externalLinks"]?.text.nilIfBlank {
                     LocalizedText("Share code: %@", code).font(.glam(.footnote)).lineLimit(2).truncationMode(.middle).privacySensitive()
                 }
-                LocalizedText("This link will stop working. Your original files will stay in your cloud drive.")
+                LocalizedText(target.item.collection()?.isFolder == false
+                              ? "This link will stop working. The original file will stay in your cloud drive."
+                              : "This link will stop working. Your original files will stay in your cloud drive.")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                 if removalFailed {
                     ErrorNote(message: "Couldn’t confirm that sharing stopped. Refresh to check the link.")

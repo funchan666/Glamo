@@ -4,7 +4,7 @@
 "New email address" = "New email address";
 "Enter a valid email address." = "Enter a valid email address.";
 "Link your email for 1 free day of Ecloud Plus" = "Link your email for 1 free day of Ecloud Plus";
-"Once per device. Changing your email won’t earn another day." = "Once per device. Changing your email won’t earn another day.";
+"One reward per device. Linking the same email again or changing it won’t earn another day." = "One reward per device. Linking the same email again or changing it won’t earn another day.";
 "Email linked. 1 free day of Ecloud Plus added." = "Email linked. 1 free day of Ecloud Plus added.";
 "Your email is linked. Try again to activate your free day." = "Your email is linked. Try again to activate your free day.";
 "Email reward · Ecloud Plus" = "Email reward · Ecloud Plus";
@@ -945,3 +945,4 @@
 "This file format isn’t supported." = "This file format isn’t supported.";
 "Your 1 free day of Plus starts when your paid access ends." = "Your 1 free day of Plus starts when your paid access ends.";
 "You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links." = "You’ll permanently lose access to this account. Cloud files and order records will remain. Stop sharing before you delete the account to disable active links.";
+"This link will stop working. The original file will stay in your cloud drive." = "This link will stop working. The original file will stay in your cloud drive.";
