@@ -660,11 +660,10 @@ private struct CloudSpaceUsageSummary: View {
                     }
                 } else {
                     LocalizedText("Total cloud space: %@", total)
-                    LocalizedText(capacity.isRefreshing || capacity.refreshError == nil
-                                  ? "Calculating…" : "Cloud space could not be calculated.")
+                    LocalizedText(capacity.isRefreshing ? "Calculating…" : capacity.refreshError ?? "Calculating…")
                 }
             } else {
-                LocalizedText(capacity.isRefreshing ? "Calculating…" : "Cloud space could not be calculated.")
+                LocalizedText(capacity.isRefreshing ? "Calculating…" : CloudSpaceError.missingPlan.localizedDescription)
             }
         }
         .driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
@@ -770,8 +769,12 @@ struct CloudSpaceNotice: View {
         }
         .padding(20).foregroundStyle(DriveStyle.ink)
         .task(id: api.session?.userId) {
-            guard !insufficient, api.session != nil else { return }
-            await commerce.refreshCloudPolicy()
+            guard !insufficient, let owner = api.session?.userId else { return }
+            if capacity.capacityBytes == nil || commerce.storageMembership == nil {
+                try? await capacity.ensurePlan(commerce: commerce, owner: owner)
+            } else {
+                await commerce.refreshCloudPolicy()
+            }
         }
         .onDisappear {
             if !ads.isPresenting { pendingTask?.cancel() }

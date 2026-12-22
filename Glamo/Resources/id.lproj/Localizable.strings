@@ -765,6 +765,9 @@
 "Locked" = "Terkunci";
 "This item is locked. Free up cloud space to unlock it." = "Item ini terkunci. Kosongkan ruang cloud untuk membukanya.";
 "Cloud space could not be calculated." = "Ruang cloud tidak dapat dihitung.";
+"Your cloud drive hasn’t finished syncing. Try again shortly." = "Sinkronisasi drive cloud belum selesai. Coba lagi sebentar lagi.";
+"Couldn’t verify your storage limit. Check your connection and try again." = "Batas penyimpanan tidak dapat diverifikasi. Periksa koneksi Anda dan coba lagi.";
+"The size of “%@” in your cloud drive is unavailable. Try again shortly." = "Ukuran “%@” di drive cloud belum tersedia. Coba lagi sebentar lagi.";
 "A storage reward is unavailable right now." = "Tambahan ruang dari iklan saat ini tidak tersedia.";
 "The ad could not load. Please try again." = "Iklan gagal dimuat. Coba lagi.";
 "The storage reward could not be added." = "Ruang tambahan tidak dapat diberikan.";

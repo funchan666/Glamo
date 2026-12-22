@@ -87,6 +87,8 @@ enum ModelContractChecks {
         precondition(sample.capacityBytes(isPlus: false, rewardCount: 5) == 20_000_000_000)
         precondition(sample.capacityBytes(isPlus: true, rewardCount: 5) == 10_000_000_000_000)
         precondition(sample.capacityBytes(isPlus: nil, rewardCount: 0) == nil)
+        let padded = try policy(#"{"favoriteBaseLimit":" 1.00 ","dailyWatchLimit":"1.0","firstAdRewardWatchCount":" 2 "}"#)
+        precondition(padded.baseGB == 1 && padded.dailyRewardLimit == 1 && padded.rewardGB == 2)
         let legacy = try policy(#"{"favoriteBaseLimit":null,"unlimitedAfterAdCount":"8","dailyWatchLimit":null}"#)
         precondition(legacy.baseGB == 8 && legacy.dailyRewardLimit == 3)
         let changed = try policy(#"{"favoriteBaseLimit":0,"unlimitedAfterAdCount":8,"firstAdRewardWatchCount":4}"#)
@@ -162,6 +164,29 @@ enum ModelContractChecks {
         restored.rememberFiles([bound], owner: owner)
         precondition(restored.pendingWrites(owner: owner).isEmpty)
         precondition(restored.size(for: missing, owner: owner) == 155_438)
+
+        let legacyFile = try node("null", link: "")
+        let source = try decoder.decode(LandingResource.self, from: Data(#"{"netDiskInfo":{"id":"12","fileSize":7200000,"isFolder":false}}"#.utf8))
+        let nested = try decoder.decode(CloudDriveNode.self, from: Data(#"{"id":3,"parentId":0,"isFolder":false,"netDiskInfo":{"id":12}}"#.utf8))
+        let data = source.storageFile!
+        var index = CloudFileSizeIndex()
+        index.add(sourceID: data.sourceID, link: data.link, bytes: data.bytes)
+        precondition(index.size(for: legacyFile) == 7_200_000)
+        precondition(index.size(for: nested) == 7_200_000)
+        precondition(index.size(for: changedSource) == nil)
+        index.add(sourceID: "12", link: nil, bytes: 8_000_000)
+        precondition(index.size(for: legacyFile) == nil)
+        index.add(sourceID: nil, link: "https://example.com/clip", bytes: 7_200_000)
+        precondition(index.size(for: missing) == nil)
+        let noID = try node("0", flow: "0")
+        precondition(index.size(for: noID) == 7_200_000)
+        restored.rememberFiles([try legacyFile.verifiedBinding(expectedBytes: 7_200_000)], owner: owner)
+        let relaunched = ConfirmedCloudSizes(defaults: defaults)
+        precondition(relaunched.size(for: legacyFile, owner: owner) == 7_200_000)
+        let unidentified = try node("null", flow: "0", link: "")
+        precondition(relaunched.size(for: unidentified, owner: owner) == nil)
+        precondition(relaunched.size(for: changedSource, owner: owner) == nil)
+        precondition(relaunched.size(for: legacyFile, owner: ServiceID("second")) == nil)
     }
 
     private static func checkAdFrequencyLimits(decoder: JSONDecoder) throws {

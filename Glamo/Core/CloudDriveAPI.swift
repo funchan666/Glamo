@@ -22,6 +22,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
 
     private let sourceName: String?
     private let sourceID: ServiceID?
+    private let nestedSourceID: ServiceID?
     private let coverImage: String?
     private let coverUrl: String?
     private let videoCover: String?
@@ -39,7 +40,8 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
 
     var flowNetDiskId: String? { sourceID?.value }
     var storageSourceID: String? {
-        guard let id = flowNetDiskId?.nilIfBlank, id != "0" else { return nil }
+        if let id = flowNetDiskId?.nilIfBlank, id != "0" { return id }
+        guard !isFolder, let id = nestedSourceID?.value.nilIfBlank, id != "0" else { return nil }
         return id
     }
     var createTime: String? { timestamp?.value }
@@ -125,15 +127,16 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         isFolder = folder
         externalLinks = try fields.decodeIfPresent(String.self, forKey: .externalLinks)
         childrenSyncStatus = try? integer(.childrenSyncStatus).flatMap { Int(exactly: $0) }
+        let detail = try? fields.nestedContainer(keyedBy: CodingKeys.self, forKey: .netDiskInfo)
         let direct = (try? fields.decode(ServiceID.self, forKey: .fileSize))?.value.cloudFileBytes
         if let direct, direct > 0 {
             fileSize = direct
         } else {
-            let detail = try? fields.nestedContainer(keyedBy: CodingKeys.self, forKey: .netDiskInfo)
             fileSize = (try? detail?.decode(ServiceID.self, forKey: .fileSize))?.value.cloudFileBytes ?? direct
         }
         sourceName = try fields.decodeIfPresent(String.self, forKey: .sourceName)
         sourceID = try fields.decodeIfPresent(ServiceID.self, forKey: .sourceID)
+        nestedSourceID = try? detail?.decode(ServiceID.self, forKey: .id)
         timestamp = try fields.decodeIfPresent(ServiceID.self, forKey: .timestamp)
         coverImage = try? fields.decode(String.self, forKey: .coverImage)
         coverUrl = try? fields.decode(String.self, forKey: .coverUrl)
@@ -191,6 +194,7 @@ final class ConfirmedCloudSizes {
         let flowID: String?
         let bytes: Int64
         var link: String? = nil
+        var requiresSource: Bool? = nil
     }
     private let defaults: UserDefaults
     private var loadedOwner: ServiceID?
@@ -211,6 +215,7 @@ final class ConfirmedCloudSizes {
         load(owner)
         guard let entry = entries.first(where: { $0.nodeID == node.id }), entry.bytes > 0 else { return nil }
         if let flowID = entry.flowID, let current = node.storageSourceID, current != flowID { return nil }
+        if entry.requiresSource == true, entry.flowID != node.storageSourceID { return nil }
         if let link = entry.link, link != node.externalLinks?.nilIfBlank { return nil }
         return entry.bytes
     }
@@ -229,9 +234,10 @@ final class ConfirmedCloudSizes {
 
     func rememberFiles(_ nodes: [CloudDriveNode], owner: ServiceID) {
         let files = nodes.compactMap { node -> Entry? in
-            guard !node.isFolder, let bytes = node.fileSize, bytes > 0,
-                  let link = node.externalLinks?.nilIfBlank else { return nil }
-            return Entry(nodeID: node.id, flowID: node.storageSourceID, bytes: bytes, link: link)
+            guard !node.isFolder, let bytes = node.fileSize, bytes > 0 else { return nil }
+            let link = node.externalLinks?.nilIfBlank
+            guard link != nil || node.storageSourceID != nil else { return nil }
+            return Entry(nodeID: node.id, flowID: node.storageSourceID, bytes: bytes, link: link, requiresSource: link == nil)
         }
         store(files, owner: owner)
     }

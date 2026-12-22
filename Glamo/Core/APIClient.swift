@@ -595,6 +595,10 @@ final class APIClient: ObservableObject {
     }
 
     func previewBinding(link: String, owner: ServiceID) async throws -> Int64 {
+        try await bindingPreview(link: link, owner: owner).bytes
+    }
+
+    func bindingPreview(link: String, owner: ServiceID) async throws -> (count: Int64, bytes: Int64) {
         struct Preview: Decodable {
             let fileCount: ServiceID
             let selectedBytes: ServiceID
@@ -605,7 +609,7 @@ final class APIClient: ObservableObject {
         guard let count = Int64(preview.fileCount.value), count >= 0,
               let size = preview.selectedBytes.value.cloudFileBytes,
               count == 0 || size > 0 else { throw GlamoError.invalidResponse }
-        return size
+        return (count, size)
     }
 
     func bindingSize(link: String, file: DriveCollection, owner: ServiceID) async throws -> Int64 {

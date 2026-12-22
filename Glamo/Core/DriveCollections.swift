@@ -204,11 +204,17 @@ struct LandingResource: Decodable {
         return fields["fileSize"]?.text.cloudFileBytes ?? nested
     }
 
+    var storageFile: (sourceID: String?, link: String?, bytes: Int64)? {
+        let disk = fields["netDiskInfo"]?.object ?? fields
+        guard (disk["isFolder"]?.flag ?? fields["isFolder"]?.flag) == false,
+              let bytes = listedBytes, bytes > 0 else { return nil }
+        let id = disk["id"]?.text.nilIfBlank
+        return (id == "0" ? nil : id, bindingLinks.source ?? shortLinkAliases.first, bytes)
+    }
+
     var listedFile: (link: String, bytes: Int64)? {
-        guard (fields["netDiskInfo"]?.object["isFolder"]?.flag ?? fields["isFolder"]?.flag) == false,
-              let bytes = listedBytes, bytes > 0,
-              let link = bindingLinks.source ?? shortLinkAliases.first else { return nil }
-        return (link, bytes)
+        guard let file = storageFile, let link = file.link else { return nil }
+        return (link, file.bytes)
     }
 
     func collection(id requestedID: String? = nil, inheritedSort: String? = nil,

@@ -2,12 +2,16 @@ import Combine
 import Foundation
 
 enum CloudSpaceError: LocalizedError {
-    case insufficientSpace, unavailable
+    case insufficientSpace, unavailable, incompleteListing, missingPlan
+    case missingSize(String)
 
     var errorDescription: String? {
         switch self {
         case .insufficientSpace: return L10n.text("Not enough cloud space")
         case .unavailable: return L10n.text("Cloud space could not be calculated.")
+        case .incompleteListing: return L10n.text("Your cloud drive hasn’t finished syncing. Try again shortly.")
+        case .missingPlan: return L10n.text("Couldn’t verify your storage limit. Check your connection and try again.")
+        case .missingSize(let name): return L10n.format("The size of “%@” in your cloud drive is unavailable. Try again shortly.", [name])
         }
     }
 }
@@ -215,6 +219,21 @@ final class CloudSpaceStore: ObservableObject {
         return node(forLink: link, owner: owner)
     }
 
+    func ensurePlan(commerce: CommerceStore, owner: ServiceID) async throws {
+        let api = commerce.api
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+        let invalidPolicy = commerce.release?.cloudStoragePolicy.map { $0.baseGB == nil } ?? false
+        if commerce.storageMembership == nil || commerce.release == nil || (invalidPolicy && !commerce.hasVerifiedMembership) {
+            await commerce.refresh()
+        }
+        try Task.checkCancellation()
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+        configure(owner: owner, isPlus: commerce.storageMembership, policy: commerce.release?.cloudStoragePolicy)
+        guard capacityBytes != nil, commerce.release != nil || commerce.hasVerifiedMembership else {
+            throw CloudSpaceError.missingPlan
+        }
+    }
+
     func refreshPlanAndUsage(commerce: CommerceStore, owner: ServiceID) async throws {
         let api = commerce.api
         guard api.session?.userId == owner else { throw GlamoError.unauthorized }
@@ -271,7 +290,7 @@ final class CloudSpaceStore: ObservableObject {
                         self.defaults.set(bytes, forKey: self.usageKey(owner))
                     }
                 } else {
-                    self.refreshError = CloudSpaceError.unavailable.localizedDescription
+                    self.refreshError = updated.usageError.localizedDescription
                 }
                 self.confirmedCopies = nil
                 self.recalculateLocks()
@@ -401,7 +420,8 @@ final class CloudSpaceStore: ObservableObject {
         var savedVideo = false
     }
 
-    func saveSelection(_ items: [DriveCollection], api: APIClient, owner: ServiceID, parentID: Int64 = 0, repeatSaved: Bool = false) async throws -> BatchResult {
+    func saveSelection(_ items: [DriveCollection], api: APIClient, owner: ServiceID, parentID: Int64 = 0,
+                       repeatSaved: Bool = false, isCurrent: () -> Bool = { true }) async throws -> BatchResult {
         guard !isSaving else { throw CloudSpaceError.unavailable }
         pendingSaves += 1
         defer { pendingSaves -= 1 }
@@ -413,13 +433,17 @@ final class CloudSpaceStore: ObservableObject {
         var revision = plan.revision
         for start in stride(from: 0, to: links.count, by: 100) {
             try Task.checkCancellation()
+            guard isCurrent() else { throw CancellationError() }
             updateDay()
             guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
             guard revision == api.cloudDriveRevision, let remainingBytes else {
-                result.failure = CloudSpaceError.unavailable
+                let error: CloudSpaceError = capacityBytes == nil ? .missingPlan : currentInventory?.usageError ?? .incompleteListing
+                if start == 0 { throw error }
+                result.failure = error
                 break
             }
             guard outstanding <= remainingBytes else {
+                if start == 0 { throw CloudSpaceError.insufficientSpace }
                 result.failure = CloudSpaceError.insufficientSpace
                 break
             }
@@ -481,9 +505,9 @@ final class CloudSpaceStore: ObservableObject {
     func prepareForWrite(api: APIClient, owner: ServiceID) async throws {
         guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
         try await refresh(api: api, owner: owner)
-        guard self.owner == owner, api.session?.userId == owner, usedBytes != nil else {
-            throw CloudSpaceError.unavailable
-        }
+        guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
+        guard let currentInventory else { throw CloudSpaceError.incompleteListing }
+        guard currentInventory.totalBytes != nil else { throw currentInventory.usageError }
     }
 }
 
@@ -503,6 +527,14 @@ private struct CloudSpaceInventory {
     let idsByLink: [String: [Int64]]
     let totalBytes: Int64?
     let subtreeBytes: [Int64: Int64]
+    var usageError: CloudSpaceError {
+        let unknown = nodes.values.lazy.filter { node in
+            guard !node.isFolder, let group = groupForNode[node.id] else { return false }
+            return subtreeBytes[node.id] == nil && subtreeBytes[group] == nil
+        }
+        guard let node = unknown.min(by: { $0.id < $1.id }) else { return .incompleteListing }
+        return .missingSize(String(node.name.prefix(64)))
+    }
     var recoveredFiles: [CloudDriveNode] {
         nodes.values.compactMap { node in
             guard !node.isFolder, node.measuredFileBytes == nil, let bytes = subtreeBytes[node.id], bytes > 0 else { return nil }
@@ -525,25 +557,36 @@ private struct CloudSpaceInventory {
     static func load(api: APIClient, owner: ServiceID, resolving link: String?,
                      previous: Self?, reloadNodes: Bool) async throws -> Self {
         let writes = api.confirmedCloudSizes.pendingWrites(owner: owner)
-        func allPages(parentID: Int64?) async throws -> [CloudDriveNode] {
-            var seen = Set<Int64>()
-            var result: [CloudDriveNode] = []
+        func readPages(parentID: Int64?, pageSize: Int) async throws -> [CloudDriveNode] {
+            var seen: [Int64: CloudDriveNode] = [:]
             var page = 1
             var expected: Int?
             while true {
                 try Task.checkCancellation()
-                let response = try await api.cloudDrivePage(parentID: parentID, keyword: nil, page: page, owner: owner, pageSize: 100)
-                guard expected == nil || response.total == expected else { throw CloudSpaceError.unavailable }
+                let response = try await api.cloudDrivePage(parentID: parentID, keyword: nil, page: page, owner: owner, pageSize: pageSize)
+                guard expected == nil || response.total == expected else { throw CloudSpaceError.incompleteListing }
                 expected = response.total
+                let previousCount = seen.count
                 for node in response.list {
-                    guard parentID == nil || parentID == node.parentId, seen.insert(node.id).inserted else {
-                        throw CloudSpaceError.unavailable
+                    guard parentID == nil || parentID == node.parentId else { throw CloudSpaceError.incompleteListing }
+                    if let existing = seen[node.id] {
+                        guard existing.parentId == node.parentId, existing.isFolder == node.isFolder,
+                              existing.childrenSyncStatus == node.childrenSyncStatus, existing.fileSize == node.fileSize,
+                              existing.matchesStorageFile(node) else { throw CloudSpaceError.incompleteListing }
+                        continue
                     }
-                    result.append(node)
+                    seen[node.id] = node
                 }
-                if result.count == response.total { return result }
-                guard !response.list.isEmpty, result.count < response.total else { throw CloudSpaceError.unavailable }
+                if seen.count == response.total { return Array(seen.values) }
+                guard seen.count > previousCount, seen.count < response.total else { throw CloudSpaceError.incompleteListing }
                 page += 1
+            }
+        }
+
+        func allPages(parentID: Int64?) async throws -> [CloudDriveNode] {
+            do { return try await readPages(parentID: parentID, pageSize: 100) }
+            catch CloudSpaceError.incompleteListing {
+                return try await readPages(parentID: parentID, pageSize: CloudDrivePage.pageSize)
             }
         }
 
@@ -588,13 +631,13 @@ private struct CloudSpaceInventory {
             }
             expanded.insert(folder.id)
             for child in children {
-                guard nodes[child.id] == nil else { throw CloudSpaceError.unavailable }
+                guard nodes[child.id] == nil else { throw CloudSpaceError.incompleteListing }
                 nodes[child.id] = child
                 if child.isFolder { pending.append(child) }
             }
         }
         try Task.checkCancellation()
-        guard writes.keys.allSatisfy({ nodes[$0] != nil }) else { throw CloudSpaceError.unavailable }
+        guard writes.keys.allSatisfy({ nodes[$0] != nil }) else { throw CloudSpaceError.incompleteListing }
         var recoveredSizes: [Int64: Int64] = [:]
         if let previous {
             for node in nodes.values where !node.isFolder && (node.fileSize ?? 0) <= 0 {
@@ -621,7 +664,7 @@ private struct CloudSpaceInventory {
                 guard node.isBoundFolder, node.childrenSyncStatus != 2 else { continue }
             }
             guard let link = node.externalLinks?.nilIfBlank else { continue }
-            let source = SizeSource(link: link, isFolder: node.isFolder)
+            let source = SizeSource(link: DriveCollection.linkID(link), isFolder: node.isFolder)
             if let bytes = recoveredSizes[node.id] ?? node.fileSize, bytes > 0 {
                 if !node.isFolder, shareSizes[source] == nil {
                     shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
@@ -683,20 +726,90 @@ private struct CloudSpaceInventory {
             guard let bytes = shareSizes[source]?.bytes else { continue }
             for id in ids { recoveredSizes[id] = bytes }
         }
-        let missingIDs = Set(nodes.values.compactMap { node -> Int64? in
-            guard !node.isFolder, node.measuredFileBytes == nil, recoveredSizes[node.id] == nil else { return nil }
-            return coveredByFolder(node) ? nil : node.id
-        })
-        if !missingIDs.isEmpty, let listing = try? await allPages(parentID: nil) {
-            for file in listing where missingIDs.contains(file.id) {
-                guard let original = nodes[file.id], original.parentId == file.parentId, !file.isFolder,
-                      original.storageSourceID == file.storageSourceID, original.externalLinks == file.externalLinks,
-                      let bytes = file.fileSize, bytes > 0 else { continue }
-                recoveredSizes[file.id] = bytes
+        func needsSize(_ node: CloudDriveNode) -> Bool {
+            !node.isFolder && node.measuredFileBytes == nil && recoveredSizes[node.id] == nil && !coveredByFolder(node)
+        }
+        var missing = nodes.values.filter(needsSize)
+        if !missing.isEmpty {
+            var known = CloudFileSizeIndex()
+            for node in nodes.values where !node.isFolder {
+                known.add(sourceID: node.storageSourceID, link: node.externalLinks, bytes: recoveredSizes[node.id] ?? node.fileSize)
+            }
+            for node in missing { recoveredSizes[node.id] = known.size(for: node) }
+            missing = missing.filter(needsSize)
+            if !missing.isEmpty, let listing = try? await allPages(parentID: nil) {
+                for file in listing where !file.isFolder {
+                    guard let original = nodes[file.id], !original.isFolder, original.parentId == file.parentId,
+                          original.matchesStorageFile(file), let bytes = file.fileSize, bytes > 0 else { continue }
+                    if needsSize(original) { recoveredSizes[file.id] = bytes }
+                    known.add(sourceID: file.storageSourceID, link: file.externalLinks, bytes: bytes)
+                }
+                for node in missing where needsSize(node) { recoveredSizes[node.id] = known.size(for: node) }
             }
         }
+        let parents = Set(missing.filter(needsSize).map(\.parentId))
+        if !parents.isEmpty {
+            let byParent = Dictionary(grouping: nodes.values, by: \.parentId)
+            for id in parents {
+                try Task.checkCancellation()
+                guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+                guard let folder = nodes[id], folder.isBoundFolder,
+                      let raw = folder.externalLinks?.nilIfBlank, let children = byParent[id] else { continue }
+                let link = DriveCollection.linkID(raw)
+                let unknown = children.filter(needsSize)
+                let index: CloudFileSizeIndex?
+                do { index = try await sourceFiles(api: api, link: link, owner: owner) }
+                catch is CancellationError { throw CancellationError() }
+                catch GlamoError.unauthorized { throw GlamoError.unauthorized }
+                catch is CloudSpaceError { continue }
+                catch { index = nil }
+                for node in unknown { recoveredSizes[node.id] = index?.size(for: node) }
+                try Task.checkCancellation()
+                let measured: [Int64] = children.compactMap { recoveredSizes[$0.id] ?? $0.measuredFileBytes }
+                guard index == nil, folder.childrenSyncStatus == 2, children.allSatisfy({ !$0.isFolder }),
+                      let known = sum(measured), let preview = try? await api.bindingPreview(link: link, owner: owner),
+                      preview.count == Int64(children.count), preview.bytes >= known,
+                      preview.bytes - known >= Int64(unknown.count) else { continue }
+                recoveredSizes[id] = preview.bytes
+            }
+        }
+        guard api.session?.userId == owner else { throw GlamoError.unauthorized }
         try Task.checkCancellation()
         return try Self(nodes: nodes, recoveredSizes: recoveredSizes, shareSizes: shareSizes, expanded: expanded)
+    }
+
+    @MainActor
+    private static func sourceFiles(api: APIClient, link: String, owner: ServiceID) async throws -> CloudFileSizeIndex {
+        var index = CloudFileSizeIndex()
+        var page = 1
+        var expected: Int?
+        var count = 0
+        var seen = Set<String>()
+        while true {
+            try Task.checkCancellation()
+            guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+            let response = try await api.collectionPage(link: link, page: page)
+            if let total = response.total {
+                guard let number = Int(total.value), number >= 0, expected == nil || expected == number else {
+                    throw CloudSpaceError.unavailable
+                }
+                expected = number
+            }
+            let previous = seen.count
+            for file in response.list.compactMap(\.storageFile) {
+                if let id = file.sourceID ?? file.link { seen.insert(id) }
+                index.add(sourceID: file.sourceID, link: file.link, bytes: file.bytes)
+            }
+            count += response.list.count
+            if let expected {
+                if count == expected { return index }
+                guard !response.list.isEmpty, count < expected else { throw CloudSpaceError.unavailable }
+            } else if !response.hasMore(after: page) {
+                return index
+            }
+            guard seen.count > previous else { throw CloudSpaceError.incompleteListing }
+            page += 1
+        }
     }
 
     private init(nodes: [Int64: CloudDriveNode], recoveredSizes: [Int64: Int64],
@@ -733,7 +846,7 @@ private struct CloudSpaceInventory {
                 sizes[node.id] = bytes
             } else {
                 let parts = (children[node.id] ?? []).map { sizes[$0.id] }
-                if node.isBoundFolder, node.childrenSyncStatus != 2, parts.isEmpty || parts.contains(nil) {
+                if node.isBoundFolder, (node.childrenSyncStatus != 2 && parts.isEmpty) || parts.contains(nil) {
                     sizes[node.id] = recoveredSizes[node.id].flatMap { $0 > 0 || parts.isEmpty ? $0 : nil }
                 } else {
                     sizes[node.id] = Self.sum(parts)
@@ -795,7 +908,39 @@ private struct CloudSpaceInventory {
     }
 }
 
+struct CloudFileSizeIndex {
+    private var bySource: [String: Int64] = [:]
+    private var byLink: [String: Int64] = [:]
+
+    mutating func add(sourceID: String?, link: String?, bytes: Int64?) {
+        guard let bytes, bytes > 0 else { return }
+        if let id = sourceID?.nilIfBlank, id != "0" {
+            bySource[id] = bySource[id].map { $0 == bytes ? bytes : 0 } ?? bytes
+        }
+        if let raw = link?.nilIfBlank, let key = DriveCollection.linkID(raw).nilIfBlank {
+            byLink[key] = byLink[key].map { $0 == bytes ? bytes : 0 } ?? bytes
+        }
+    }
+
+    func size(for node: CloudDriveNode) -> Int64? {
+        guard !node.isFolder else { return nil }
+        let source = node.storageSourceID.flatMap { bySource[$0] }
+        let link = node.externalLinks.flatMap { byLink[DriveCollection.linkID($0)] }
+        if let source, let link, source != link { return nil }
+        guard let value = source ?? link, value > 0 else { return nil }
+        return value
+    }
+}
+
 private extension CloudDriveNode {
+    func matchesStorageFile(_ other: CloudDriveNode) -> Bool {
+        if let a = storageSourceID, let b = other.storageSourceID, a != b { return false }
+        if let a = externalLinks?.nilIfBlank, let b = other.externalLinks?.nilIfBlank,
+           DriveCollection.linkID(a) != DriveCollection.linkID(b) { return false }
+        if let a = createTime, let b = other.createTime, a != b { return false }
+        return true
+    }
+
     var measuredFileBytes: Int64? {
         guard let fileSize, fileSize > 0 || (externalLinks?.nilIfBlank == nil && !isUploadedMovie) else { return nil }
         return fileSize

@@ -765,6 +765,9 @@
 "Locked" = "Bloqueado";
 "This item is locked. Free up cloud space to unlock it." = "Este item está bloqueado. Libere espaço na nuvem para desbloqueá-lo.";
 "Cloud space could not be calculated." = "Não foi possível calcular o espaço na nuvem.";
+"Your cloud drive hasn’t finished syncing. Try again shortly." = "A sincronização da nuvem ainda não terminou. Tente novamente em instantes.";
+"Couldn’t verify your storage limit. Check your connection and try again." = "Não foi possível verificar seu limite de armazenamento. Confira a conexão e tente novamente.";
+"The size of “%@” in your cloud drive is unavailable. Try again shortly." = "O tamanho de “%@” na nuvem não está disponível. Tente novamente em instantes.";
 "A storage reward is unavailable right now." = "Não é possível ganhar espaço com anúncios agora.";
 "The ad could not load. Please try again." = "Não foi possível carregar o anúncio. Tente novamente.";
 "The storage reward could not be added." = "Não foi possível adicionar o espaço temporário.";

@@ -823,7 +823,7 @@ struct CloudDriveEditor: View {
         if capacity.isRefreshing {
             ProgressView().accessibilityLabel("Calculating…")
         } else {
-            ErrorNote(message: "Cloud space could not be calculated.")
+            ErrorNote(message: capacity.refreshError ?? "Cloud space could not be calculated.")
             Button { Task { try? await capacity.refreshPlanAndUsage(commerce: commerce, owner: owner) } } label: {
                 LocalizedText("Retry")
             }.buttonStyle(DriveEmptyActionStyle())

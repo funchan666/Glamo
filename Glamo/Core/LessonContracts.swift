@@ -231,7 +231,7 @@ struct CloudStoragePolicy: Decodable, Equatable {
         func field(_ key: CodingKeys, fallback: Int?, maximum: Int = .max) -> Int? {
             if !box.contains(key) || (try? box.decodeNil(forKey: key)) == true { return fallback }
             guard let raw = try? box.decode(ServiceID.self, forKey: key),
-                  let value = Int(raw.value), value >= 0, value <= maximum else { return nil }
+                  let value = raw.value.cloudFileBytes.flatMap({ Int(exactly: $0) }), value <= maximum else { return nil }
             return value
         }
         let legacy = field(.legacyBaseGB, fallback: Self.standard.baseGB, maximum: Self.maximumGB)

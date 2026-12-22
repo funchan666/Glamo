@@ -765,6 +765,9 @@
 "Locked" = "잠김";
 "This item is locked. Free up cloud space to unlock it." = "이 항목은 잠겨 있습니다. 잠금을 해제하려면 클라우드 공간을 확보하세요.";
 "Cloud space could not be calculated." = "클라우드 공간을 계산할 수 없습니다.";
+"Your cloud drive hasn’t finished syncing. Try again shortly." = "클라우드 드라이브 동기화가 아직 끝나지 않았습니다. 잠시 후 다시 시도하세요.";
+"Couldn’t verify your storage limit. Check your connection and try again." = "저장 공간 한도를 확인할 수 없습니다. 연결 상태를 확인하고 다시 시도하세요.";
+"The size of “%@” in your cloud drive is unavailable. Try again shortly." = "클라우드에 있는 ‘%@’의 크기를 확인할 수 없습니다. 잠시 후 다시 시도하세요.";
 "A storage reward is unavailable right now." = "지금은 광고로 공간을 추가할 수 없습니다.";
 "The ad could not load. Please try again." = "광고를 불러오지 못했습니다. 다시 시도하세요.";
 "The storage reward could not be added." = "임시 저장 공간을 추가하지 못했습니다.";

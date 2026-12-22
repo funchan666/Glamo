@@ -765,6 +765,9 @@
 "Locked" = "ロック中";
 "This item is locked. Free up cloud space to unlock it." = "この項目はロックされています。クラウドに空きを作ると解除できます。";
 "Cloud space could not be calculated." = "クラウドの空き容量を計算できませんでした。";
+"Your cloud drive hasn’t finished syncing. Try again shortly." = "クラウドドライブの同期が完了していません。しばらくしてからもう一度お試しください。";
+"Couldn’t verify your storage limit. Check your connection and try again." = "ストレージの上限を確認できませんでした。接続を確認してもう一度お試しください。";
+"The size of “%@” in your cloud drive is unavailable. Try again shortly." = "クラウド内の「%@」のサイズを取得できません。しばらくしてからもう一度お試しください。";
 "A storage reward is unavailable right now." = "現在、広告による容量追加は利用できません。";
 "The ad could not load. Please try again." = "広告を読み込めませんでした。もう一度お試しください。";
 "The storage reward could not be added." = "一時容量を追加できませんでした。";

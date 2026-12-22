@@ -765,6 +765,9 @@
 "Locked" = "مقفل";
 "This item is locked. Free up cloud space to unlock it." = "هذا العنصر مقفل. أفرغ مساحة في السحابة لفتحه.";
 "Cloud space could not be calculated." = "تعذّر حساب المساحة السحابية.";
+"Your cloud drive hasn’t finished syncing. Try again shortly." = "لم تكتمل مزامنة ملفاتك السحابية. حاول مرة أخرى بعد قليل.";
+"Couldn’t verify your storage limit. Check your connection and try again." = "تعذّر التحقق من حدّ التخزين. تحقّق من اتصالك وحاول مرة أخرى.";
+"The size of “%@” in your cloud drive is unavailable. Try again shortly." = "حجم الملف «%@» في السحابة غير متاح. حاول مرة أخرى بعد قليل.";
 "A storage reward is unavailable right now." = "لا تتوفر مكافأة التخزين الآن.";
 "The ad could not load. Please try again." = "تعذّر تحميل الإعلان. حاول مرة أخرى.";
 "The storage reward could not be added." = "تعذّرت إضافة مساحة التخزين المؤقتة.";
