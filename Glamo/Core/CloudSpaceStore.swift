@@ -237,8 +237,8 @@ final class CloudSpaceStore: ObservableObject {
             }
             return
         }
-        if !force, let inventory = currentInventory, !inventory.needsLookup(link) { return }
-        let reloadNodes = force || currentInventory == nil
+        let reloadNodes = force || usedBytes == nil
+        if !reloadNodes, let inventory = currentInventory, !inventory.needsLookup(link) { return }
         let previous = inventory
         loading?.task.cancel()
         let ticket = UUID()
@@ -258,8 +258,9 @@ final class CloudSpaceStore: ObservableObject {
                 try Task.checkCancellation()
                 guard self.generation == ticket, self.owner == owner, api.session?.userId == owner,
                       api.cloudDriveRevision == revision else { throw CancellationError() }
-                self.loadedRevision = revision
                 self.inventory = updated
+                self.loadedRevision = revision
+                api.confirmedCloudSizes.confirmListing(owner: owner, listed: Set(updated.nodes.keys))
                 if let bytes = updated.totalBytes {
                     if self.lastKnownUsage != bytes {
                         self.lastKnownUsage = bytes
@@ -272,6 +273,7 @@ final class CloudSpaceStore: ObservableObject {
                 self.recalculateLocks()
             } catch {
                 if self.generation == ticket, api.cloudDriveRevision == revision, !(error is CancellationError) {
+                    self.loadedRevision = nil
                     self.refreshError = error.localizedDescription
                 }
                 throw error
@@ -352,16 +354,16 @@ final class CloudSpaceStore: ObservableObject {
                 sizes[link] = bytes
             }
         }
-        let missing = links.filter { sizes[$0] == nil }
+        let missing = zip(links, files).filter { sizes[$0.0] == nil }
         try await withThrowingTaskGroup(of: (String, Int64).self) { group in
             var queue = missing.makeIterator()
             var running = 0
             while true {
                 try Task.checkCancellation()
-                while running < 4, let link = queue.next() {
+                while running < 4, let (link, file) = queue.next() {
                     running += 1
                     group.addTask {
-                        let size = try await api.previewBinding(link: link, owner: owner)
+                        let size = try await api.bindingSize(link: link, file: file, owner: owner)
                         return (link, size)
                     }
                 }
@@ -473,8 +475,7 @@ final class CloudSpaceStore: ObservableObject {
 
     func prepareForWrite(api: APIClient, owner: ServiceID) async throws {
         guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
-        let needsRetry = hasCurrentInventory && (usedBytes == nil || refreshError != nil)
-        try await refresh(api: api, owner: owner, force: needsRetry)
+        try await refresh(api: api, owner: owner)
         guard self.owner == owner, api.session?.userId == owner, usedBytes != nil else {
             throw CloudSpaceError.unavailable
         }
