@@ -13,7 +13,7 @@ Open `Glamo.xcodeproj` and select the shared `Glamo` scheme. The minimum deploym
 ## Storage and purchases
 
 - Imported videos are copied into the app's local library. Existing files are read from the same index. Folders, file names, and viewing positions live in that index.
-- Ecloud Plus removes ads. Plus also offers up to 10 TB of cloud storage and faster transfers. Cloud space uses the guest’s saved file sizes. Free accounts have 5 GB and can claim 2 GB of temporary space once per day after finishing a rewarded ad. The daily reset is 04:00 UTC. Local imports stay on the device. Uploading to the cloud requires a separate selection and confirmation. Open Plus to see available plans and restore purchases.
+- Ecloud Plus removes ads. Plus also offers up to 10 TB of cloud storage and faster transfers. Cloud space uses the guest’s saved file sizes. The service sets the base storage, daily reward limit and space per reward for free accounts. The daily reset is 04:00 UTC. Local imports stay on the device. Uploading to the cloud requires a separate selection and confirmation. Open Plus to see available plans and restore purchases.
 - The app uses the production API. StoreKit supplies product metadata and local prices for the existing product IDs. The purchase distribution channel and server receipt configuration determine sandbox behavior.
 
 ## Service configuration
@@ -33,7 +33,3 @@ Debug and Release share `GLAMO_ADS_TEST_MODE` in `Config/Glamo.xcconfig`. With `
 - Include Pangle DSP, Liftoff and Unity Ads in the applicable AdMob privacy partner lists. The adapters consume UMP consent signals. Before AdMob starts, the app disables Pangle personalized ads, opts out of data sale for Vungle and requests opt-out and contextual ads for Unity. Review the privacy disclosures against the distributed SDKs and dashboard settings.
 - To [test mediation](https://developers.google.com/admob/ios/test-ads#testing_with_mediation), register a test device and enable test mode on each partner **before** using Ecloud's own units. In Ad Inspector, test each source separately. Check that a completed rewarded ad grants storage once and that skipping it grants none.
 - When updating adapters, refresh the attribution IDs in `Glamo/Resources/Info.plist` from [Google](https://developers.google.com/admob/ios/privacy/strategies), [Pangle](https://www.pangleglobal.com/integration/ios14-readiness), [Liftoff](https://vungle-static-assets.s3.amazonaws.com/dashboard/admin/prod/skadnetworkids.xml) and [Unity](https://skan.mz.unity3d.com/v3/partner/skadnetworks.plist.json).
-
-## Verification
-
-Source, project settings, asset references and localization tables were reviewed. Builds, import and playback on iPhone, rotation and folding behavior, and Apple Sandbox transactions remain to be verified.
