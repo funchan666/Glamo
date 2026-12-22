@@ -257,7 +257,7 @@ struct EmailAccountSheet: View {
             }
         } else {
             LocalizedText("Verify your email to link it to this Ecloud account.")
-                .font(.glam(.body)).fixedSize(horizontal: false, vertical: true)
+                .font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
         }
     }
 
