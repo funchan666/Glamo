@@ -1060,13 +1060,15 @@ private struct ClipPage: View {
             .padding(.top, compact ? 4 : 8).padding(.bottom, 4)
             .padding(insets)
             .allowsHitTesting(!options).accessibilityHidden(options)
-            .overlay {
-                if options {
-                    Color.black.opacity(0.45).ignoresSafeArea().onTapGesture(perform: closeOptions)
-                        .accessibilityHidden(true)
-                    playerOptions(landscape: landscape, bottomClearance: scrollControls ? 0 : footerHeight)
-                        .padding(insets)
-                }
+
+            if options {
+                Color.black.opacity(0.45)
+                    .frame(width: viewport.size.width, height: viewport.size.height)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: closeOptions)
+                    .accessibilityHidden(true)
+                playerOptions(landscape: landscape, bottomClearance: scrollControls ? 0 : footerHeight)
+                    .padding(insets)
             }
         }
     }
