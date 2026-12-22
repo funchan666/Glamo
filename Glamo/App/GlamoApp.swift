@@ -80,18 +80,20 @@ private struct CloudSpaceLifecycle: ViewModifier {
             .onChange(of: phase) { _, newPhase in
                 if newPhase == .active {
                     commerce.reloadEmailBonus()
-                    Task { await commerce.recheckRestoredAccess() }
+                    Task { await commerce.refreshAccessOnReturn() }
                     configure()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 commerce.objectWillChange.send()
+                Task { await commerce.refreshAccessOnReturn() }
                 configure()
             }
             .task(id: phase == .active ? deadline : nil) {
                 guard phase == .active else { return }
                 do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
                 catch { return }
+                if deadline == expiry { await commerce.refresh() }
                 commerce.objectWillChange.send()
                 configure()
             }

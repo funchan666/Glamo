@@ -45,11 +45,12 @@ final class CommerceStore: NSObject, ObservableObject {
         static let key = "Ecloud.emailBonus.v1"
         let owner: String
         let expires: Date
+        var remaining: TimeInterval?
         var starts: Date { expires.addingTimeInterval(-86_400) }
 
         var isActive: Bool {
             let now = Date()
-            return starts <= now && now < expires
+            return remaining == nil && starts <= now && now < expires
         }
 
         static func load() throws -> Self? {
@@ -85,14 +86,9 @@ final class CommerceStore: NSObject, ObservableObject {
         guard let emailBonus, emailBonus.owner == api.session?.userId.value else { return nil }
         return emailBonus
     }
-    private var bonusExpiration: Date? {
-        guard let bonus = accountBonus else { return nil }
-        guard bonus.isActive || (accountExpiration ?? .distantPast) >= bonus.starts else { return nil }
-        return bonus.expires
-    }
+    var hasReservedBonus: Bool { accountBonus?.remaining != nil }
     var nextAccessChange: Date? {
-        let now = Date()
-        return [accountExpiration, accountBonus?.starts, accountBonus?.expires].compactMap { $0 }.filter { $0 > now }.min()
+        expiration.flatMap { $0 > Date() ? $0 : nil }
     }
     private var accountExpiration: Date? {
         guard let current = api.session?.userId.value else { return nil }
@@ -103,14 +99,18 @@ final class CommerceStore: NSObject, ObservableObject {
               restoredAccess.expires > Date() else { return nil }
         return restoredAccess.expires
     }
-    var expiration: Date? { [accountExpiration, bonusExpiration].compactMap { $0 }.max() }
+    var expiration: Date? {
+        if hasPaidAccess { return accountExpiration }
+        return accountBonus?.isActive == true ? accountBonus?.expires : nil
+    }
     var hasPaidAccess: Bool { accountExpiration.map { $0 > Date() } ?? false }
     var premium: Bool { expiration.map { $0 > Date() } ?? false }
 
     func reloadEmailBonus() {
         do {
             let saved = try EmailBonus.load()
-            if emailBonus?.expires != saved?.expires || emailBonus?.owner != saved?.owner { emailBonus = saved }
+            if emailBonus?.expires != saved?.expires || emailBonus?.owner != saved?.owner
+                || emailBonus?.remaining != saved?.remaining { emailBonus = saved }
             if canOfferEmailBonus != (saved == nil) { canOfferEmailBonus = saved == nil }
         } catch {
             canOfferEmailBonus = false
@@ -125,12 +125,34 @@ final class CommerceStore: NSObject, ObservableObject {
             canOfferEmailBonus = false
             return false
         }
-        let start = max(Date(), accountExpiration ?? .distantPast)
-        let grant = EmailBonus(owner: owner.value, expires: start.addingTimeInterval(86_400))
+        let deferReward = hasPaidAccess || !rightsVerified || ownerID != owner.value || restoring
+        try saveBonus(EmailBonus(owner: owner.value, expires: deferReward ? .distantPast : Date().addingTimeInterval(86_400),
+                                 remaining: deferReward ? 86_400 : nil))
+        return true
+    }
+
+    private func saveBonus(_ grant: EmailBonus) throws {
         try SecureStorage.write(JSONEncoder().encode(grant), key: EmailBonus.key)
         emailBonus = grant
         canOfferEmailBonus = false
-        return true
+    }
+
+    private func reconcileBonus(canResume: Bool) {
+        guard let bonus = accountBonus else { return }
+        let now = Date()
+        do {
+            if hasPaidAccess {
+                guard bonus.remaining == nil, bonus.expires > now else { return }
+                let remaining = min(86_400, bonus.expires.timeIntervalSince(now))
+                try saveBonus(EmailBonus(owner: bonus.owner, expires: .distantPast, remaining: remaining))
+            } else if canResume, rightsVerified, ownerID == bonus.owner {
+                let remaining = bonus.remaining ?? (bonus.starts > now ? 86_400 : 0)
+                guard remaining > 0 else { return }
+                try saveBonus(EmailBonus(owner: bonus.owner, expires: now.addingTimeInterval(min(86_400, remaining))))
+            }
+        } catch {
+            self.error = "Couldn’t update your Plus reward. Please try again."
+        }
     }
     var hasVerifiedRightsForCurrentAccount: Bool {
         (rightsVerified && ownerID != nil && ownerID == api.session?.userId.value)
@@ -167,7 +189,7 @@ final class CommerceStore: NSObject, ObservableObject {
         entitlementObserver = Task { [weak self] in
             for await _ in StoreKit.Transaction.updates {
                 guard let self, !Task.isCancelled else { return }
-                await self.recheckRestoredAccess()
+                await self.refresh()
             }
         }
     }
@@ -175,14 +197,27 @@ final class CommerceStore: NSObject, ObservableObject {
 
     private func accessKey(_ owner: String) -> String { "Ecloud.restoredSubscription.v1." + owner }
 
-    func recheckRestoredAccess() async {
-        guard let owner = api.session?.userId.value, !restoring,
-              let originalID = UserDefaults.standard.string(forKey: accessKey(owner)) else { return }
-        await checkAppleSubscription(owner: owner, originalID: originalID)
+    func refreshAccessOnReturn() async {
+        guard let owner = api.session?.userId.value, !restoring else { return }
+        if hasReservedBonus || (accountBonus?.starts ?? .distantPast) > Date()
+            || serverExpiration != nil || UserDefaults.standard.string(forKey: accessKey(owner)) != nil {
+            await refresh()
+        }
+    }
+
+    private func recheckRestoredAccess() async -> Bool {
+        guard let owner = api.session?.userId.value, !restoring else { return false }
+        var ids = Set(records.compactMap { record -> String? in
+            guard record.owner.userId.value == owner, !record.confirmedIDs.isEmpty else { return nil }
+            return record.originalTransactionID
+        })
+        if let restored = UserDefaults.standard.string(forKey: accessKey(owner)) { ids.insert(restored) }
+        guard !ids.isEmpty else { return true }
+        return await checkAppleSubscription(owner: owner, originalIDs: ids)
     }
 
     @discardableResult
-    private func checkAppleSubscription(owner: String, originalID: String?) async -> Bool {
+    private func checkAppleSubscription(owner: String, originalIDs: Set<String>?) async -> Bool {
         let check = UUID()
         accessCheck = check
         let plans = Set(policy?.products.map(\.id) ?? [])
@@ -195,13 +230,25 @@ final class CommerceStore: NSObject, ObservableObject {
             guard transaction.appBundleID == api.configuration.bundleID,
                   transaction.productType == .autoRenewable, plans.contains(transaction.productID),
                   transaction.revocationDate == nil, !transaction.isUpgraded,
-                  originalID == nil || originalID == String(transaction.originalID),
-                  let expires = transaction.expirationDate, expires > Date(),
-                  expires > (best?.expires ?? .distantPast) else { continue }
+                  originalIDs?.contains(String(transaction.originalID)) ?? true,
+                  var expires = transaction.expirationDate else { continue }
+            if expires <= Date() {
+                guard let status = await transaction.subscriptionStatus,
+                      case .verified(let current) = status.transaction, current.id == transaction.id,
+                      case .verified(let renewal) = status.renewalInfo,
+                      renewal.originalTransactionID == transaction.originalID else {
+                    unverified = true
+                    continue
+                }
+                guard status.state == .inGracePeriod, let graceEnd = renewal.gracePeriodExpirationDate,
+                      graceEnd > Date() else { continue }
+                expires = graceEnd
+            }
+            guard expires > (best?.expires ?? .distantPast) else { continue }
             best = RestoredAccess(owner: owner, originalID: String(transaction.originalID), expires: expires)
         }
         guard !Task.isCancelled, accessCheck == check, owner == api.session?.userId.value else { return false }
-        restoredAccess = best
+        if best != nil || !unverified { restoredAccess = best }
         if let best {
             UserDefaults.standard.set(best.originalID, forKey: accessKey(owner))
         }
@@ -294,7 +341,7 @@ final class CommerceStore: NSObject, ObservableObject {
         }
         quota.configure(userID: userID, policy: policy, remote: nil)
         guard userID != nil else { return }
-        await recheckRestoredAccess()
+        let appleVerified = await recheckRestoredAccess()
         guard refreshID == id, !Task.isCancelled, api.session?.userId.value == userID else { return }
         error = nil
         async let configurationRequest = api.releaseConfiguration()
@@ -322,6 +369,7 @@ final class CommerceStore: NSObject, ObservableObject {
             storageProfileOwner = nil
             if self.error == nil { self.error = error.localizedDescription }
         }
+        reconcileBonus(canResume: appleVerified)
         retryPending()
     }
     func loadSubscriptionPrices() async {
@@ -597,6 +645,8 @@ final class CommerceStore: NSObject, ObservableObject {
         guard api.session?.userId == owner else { return }
         if let refreshTask { await refreshTask.value }
         guard api.session?.userId == owner, ownerID == owner.value else { return }
+        let appleVerified = await recheckRestoredAccess()
+        guard api.session?.userId == owner, ownerID == owner.value else { return }
         do {
             let rights = try await api.rights()
             guard api.session?.userId == owner, ownerID == owner.value else { return }
@@ -605,10 +655,12 @@ final class CommerceStore: NSObject, ObservableObject {
             rightsVerified = true
             error = nil
             message = hasPaidAccess ? "Purchase confirmed." : "Purchase confirmed. Plus access has not updated yet."
+            reconcileBonus(canResume: appleVerified)
         } catch {
             guard api.session?.userId == owner else { return }
             self.error = nil
-            message = "Purchase confirmed. Plus access has not updated yet."
+            message = hasPaidAccess ? "Purchase confirmed." : "Purchase confirmed. Plus access has not updated yet."
+            reconcileBonus(canResume: false)
         }
     }
     private func refreshReceipt() async throws {
@@ -698,7 +750,7 @@ extension CommerceStore: SKProductsRequestDelegate, SKRequestDelegate, SKPayment
             guard restoring, let owner = restoreOwner else { return }
             defer { finishRestore() }
             guard api.session?.userId.value == owner else { return }
-            let verified = await checkAppleSubscription(owner: owner, originalID: nil)
+            let verified = await checkAppleSubscription(owner: owner, originalIDs: nil)
             guard api.session?.userId.value == owner else { return }
             if verified {
                 for transaction in queue.transactions where transaction.transactionState == .restored {
@@ -709,6 +761,7 @@ extension CommerceStore: SKProductsRequestDelegate, SKRequestDelegate, SKPayment
             }
             await refresh(afterEntitlementChange: true)
             guard api.session?.userId.value == owner else { return }
+            reconcileBonus(canResume: verified)
             message = nil
             if hasPaidAccess {
                 error = nil

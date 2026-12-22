@@ -887,8 +887,8 @@
 "Delete account?" = "هل تريد حذف الحساب؟";
 "Account deleted" = "تم حذف الحساب";
 "Create a new guest account" = "إنشاء حساب ضيف جديد";
-"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "احفظ ملفاتك أولًا. ستفقد الوصول إلى هذا الحساب وسيُحذف ملفك الشخصي. ستبقى الملفات السحابية والمشاركات والطلبات، وقد تظل روابط المشاركة فعالة.";
-"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "لن يؤدي حذف الحساب إلى إلغاء اشتراكات Apple. يمكنك إدارتها بشكل منفصل أدناه.";
+"You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links." = "ستفقد الوصول إلى حسابك نهائيًا. ستبقى الملفات السحابية والمشاركات والطلبات. أوقف المشاركة أولًا لتعطيل الروابط.";
+"Apple subscriptions continue until you cancel them." = "تستمر اشتراكات Apple حتى تلغيها.";
 "Account deletion could not be confirmed. Please try again." = "تعذر تأكيد حذف الحساب. حاول مجددًا.";
 "Account deleted. Local cleanup will resume before you create a new account." = "تم حذف الحساب. سيُستأنف تنظيف البيانات المحلية قبل إنشاء حساب جديد.";
 "Your Plus subscription is active." = "اشتراك Plus نشط.";
@@ -900,7 +900,7 @@
 "Spam or fraud" = "رسائل مزعجة أو احتيال";
 "Privacy or copyright" = "الخصوصية أو حقوق النشر";
 "Other" = "أخرى";
-"Review the reason and share codes in your email app, then send the report to" = "راجع السبب ورموز المشاركة في تطبيق البريد ثم أرسل البلاغ إلى";
+"Sending a report hides this share on this device. Review the reason and share codes before sending to" = "سيُخفى هذا المحتوى على جهازك عند إرسال البلاغ. راجع السبب ورموز المشاركة قبل إرساله إلى";
 "Report by email" = "إبلاغ بالبريد الإلكتروني";
 "No email app opened. Copy the report and send it to the address above." = "تعذر فتح تطبيق البريد. انسخ البلاغ وأرسله إلى العنوان أعلاه.";
 "Copy report" = "نسخ البلاغ";
@@ -918,3 +918,10 @@
 "This link will stop working. Your original files will stay in your cloud drive." = "سيتوقف هذا الرابط عن العمل. ستبقى ملفاتك الأصلية في مساحة التخزين السحابي.";
 "Couldn’t confirm that sharing stopped. Refresh to check the link." = "تعذر تأكيد إيقاف المشاركة. حدّث القائمة للتحقق من الرابط.";
 "Sharing stopped" = "تم إيقاف المشاركة";
+"Report sent to Ecloud." = "تم إرسال البلاغ إلى Ecloud.";
+"Couldn’t send the report. Please try again." = "تعذّر إرسال البلاغ. حاول مرة أخرى.";
+"I sent the email" = "أرسلت البريد الإلكتروني";
+"Your free day starts after your paid access ends." = "يبدأ يومك المجاني بعد انتهاء عضويتك المدفوعة.";
+"Your email reward will apply after your paid access ends." = "ستُفعّل مكافأة ربط البريد الإلكتروني بعد انتهاء عضويتك المدفوعة.";
+"Email linked. Your free day is saved." = "تم ربط البريد الإلكتروني وحفظ يومك المجاني.";
+"Couldn’t update your Plus reward. Please try again." = "تعذّر تحديث مكافأة Plus. حاول مرة أخرى.";

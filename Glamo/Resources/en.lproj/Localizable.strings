@@ -887,8 +887,8 @@
 "Delete account?" = "Delete account?";
 "Account deleted" = "Account deleted";
 "Create a new guest account" = "Create a new guest account";
-"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work.";
-"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below.";
+"You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links." = "You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links.";
+"Apple subscriptions continue until you cancel them." = "Apple subscriptions continue until you cancel them.";
 "Account deletion could not be confirmed. Please try again." = "Account deletion could not be confirmed. Please try again.";
 "Account deleted. Local cleanup will resume before you create a new account." = "Account deleted. Local cleanup will resume before you create a new account.";
 "Your Plus subscription is active." = "Your Plus subscription is active.";
@@ -900,7 +900,7 @@
 "Spam or fraud" = "Spam or fraud";
 "Privacy or copyright" = "Privacy or copyright";
 "Other" = "Other";
-"Review the reason and share codes in your email app, then send the report to" = "Review the reason and share codes in your email app, then send the report to";
+"Sending a report hides this share on this device. Review the reason and share codes before sending to" = "Sending a report hides this share on this device. Review the reason and share codes before sending to";
 "Report by email" = "Report by email";
 "No email app opened. Copy the report and send it to the address above." = "No email app opened. Copy the report and send it to the address above.";
 "Copy report" = "Copy report";
@@ -918,3 +918,10 @@
 "This link will stop working. Your original files will stay in your cloud drive." = "This link will stop working. Your original files will stay in your cloud drive.";
 "Couldn’t confirm that sharing stopped. Refresh to check the link." = "Couldn’t confirm that sharing stopped. Refresh to check the link.";
 "Sharing stopped" = "Sharing stopped";
+"Report sent to Ecloud." = "Report sent to Ecloud.";
+"Couldn’t send the report. Please try again." = "Couldn’t send the report. Please try again.";
+"I sent the email" = "I sent the email";
+"Your free day starts after your paid access ends." = "Your free day starts after your paid access ends.";
+"Your email reward will apply after your paid access ends." = "Your email reward will apply after your paid access ends.";
+"Email linked. Your free day is saved." = "Email linked. Your free day is saved.";
+"Couldn’t update your Plus reward. Please try again." = "Couldn’t update your Plus reward. Please try again.";

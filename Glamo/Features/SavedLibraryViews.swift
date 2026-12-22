@@ -968,7 +968,7 @@ private struct ShareSafetyDialog: View {
                     }.buttonStyle(PressStyle()).accessibilityAddTraits(choice == reason ? .isSelected : [])
                 }
             }
-            LocalizedText("Review the reason and share codes in your email app, then send the report to")
+            LocalizedText("Sending a report hides this share on this device. Review the reason and share codes before sending to")
                 .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
             Text(verbatim: ShareSafety.contact).textSelection(.enabled).font(.glam(.footnote, weight: .medium))
             if failed { ErrorNote(message: "Couldn’t send the report. Please try again.") }

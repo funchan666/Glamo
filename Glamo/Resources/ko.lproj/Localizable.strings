@@ -887,8 +887,8 @@
 "Delete account?" = "계정을 삭제할까요?";
 "Account deleted" = "계정이 삭제되었습니다";
 "Create a new guest account" = "새 게스트 계정 만들기";
-"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "필요한 파일을 먼저 저장하세요. 계정에 더 이상 접근할 수 없으며 프로필이 삭제됩니다. 클라우드 파일, 공유 내역과 주문은 보관되며 공유 링크는 계속 작동할 수 있습니다.";
-"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "계정을 삭제해도 Apple 구독은 취소되지 않습니다. 아래에서 별도로 관리할 수 있습니다.";
+"You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links." = "이 계정에 다시 접근할 수 없습니다. 클라우드 파일, 공유 내역 및 주문은 유지됩니다. 링크를 비활성화하려면 먼저 공유를 중지하세요.";
+"Apple subscriptions continue until you cancel them." = "Apple 구독은 직접 취소할 때까지 유지됩니다.";
 "Account deletion could not be confirmed. Please try again." = "계정 삭제를 확인할 수 없습니다. 다시 시도하세요.";
 "Account deleted. Local cleanup will resume before you create a new account." = "계정이 삭제되었습니다. 새 계정을 만들기 전에 기기 데이터 정리를 다시 시도합니다.";
 "Your Plus subscription is active." = "Plus 구독이 활성화되었습니다.";
@@ -900,7 +900,7 @@
 "Spam or fraud" = "스팸 또는 사기";
 "Privacy or copyright" = "개인정보 또는 저작권 침해";
 "Other" = "기타";
-"Review the reason and share codes in your email app, then send the report to" = "메일 앱에서 사유와 공유 코드를 확인한 후 아래 주소로 신고를 보내세요.";
+"Sending a report hides this share on this device. Review the reason and share codes before sending to" = "신고를 보내면 이 기기에서 해당 공유 항목이 숨겨집니다. 사유와 공유 코드를 확인한 후 아래 주소로 보내세요.";
 "Report by email" = "이메일로 신고";
 "No email app opened. Copy the report and send it to the address above." = "메일 앱을 열 수 없습니다. 신고 내용을 복사해 위 주소로 보내세요.";
 "Copy report" = "신고 내용 복사";
@@ -918,3 +918,10 @@
 "This link will stop working. Your original files will stay in your cloud drive." = "이 링크는 더 이상 작동하지 않습니다. 원본 파일은 클라우드 드라이브에 남아 있습니다.";
 "Couldn’t confirm that sharing stopped. Refresh to check the link." = "공유 중지 여부를 확인할 수 없습니다. 새로고침하여 링크를 확인하세요.";
 "Sharing stopped" = "공유가 중지되었습니다";
+"Report sent to Ecloud." = "Ecloud에 신고를 보냈습니다.";
+"Couldn’t send the report. Please try again." = "신고를 보내지 못했습니다. 다시 시도하세요.";
+"I sent the email" = "이메일을 보냈어요";
+"Your free day starts after your paid access ends." = "유료 이용 기간이 끝나면 무료 혜택 1일이 시작됩니다.";
+"Your email reward will apply after your paid access ends." = "유료 이용 기간이 끝나면 이메일 연결 혜택이 적용됩니다.";
+"Email linked. Your free day is saved." = "이메일이 연결되었고 무료 혜택 1일이 적립되었습니다.";
+"Couldn’t update your Plus reward. Please try again." = "Plus 혜택을 업데이트하지 못했습니다. 다시 시도하세요.";

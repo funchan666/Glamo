@@ -553,8 +553,8 @@ private struct DeleteAccountDialog: View {
         VStack(alignment: .leading, spacing: 14) {
             LocalizedText("Delete account?").font(.glam(.title2, weight: .semibold)).accessibilityAddTraits(.isHeader)
             LocalizedText("Account ID · %@", owner.value).font(.glam(.footnote)).privacySensitive()
-            LocalizedText("Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work.")
-            LocalizedText("Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below.")
+            LocalizedText("You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links.")
+            LocalizedText("Apple subscriptions continue until you cancel them.")
             Button { managing = true } label: { LocalizedText("Manage subscription") }
                 .buttonStyle(DriveEmptyActionStyle())
             if let error { ErrorNote(message: error) }

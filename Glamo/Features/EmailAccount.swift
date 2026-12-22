@@ -237,6 +237,11 @@ struct EmailAccountSheet: View {
                 LocalizedText("Once per device. Changing your email won’t earn another day.")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if commerce.hasPaidAccess {
+                    LocalizedText("Your free day starts after your paid access ends.")
+                        .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         } else {
             LocalizedText("Verify your email to link it to this Ecloud account.")
@@ -248,7 +253,11 @@ struct EmailAccountSheet: View {
         guard api.session?.userId == owner else { return }
         do {
             let granted = try commerce.grantEmailBonus(owner: owner)
-            result = granted ? "Email linked. 1 free day of Ecloud Plus added." : "Email linked."
+            if granted && commerce.hasReservedBonus {
+                result = "Email linked. Your free day is saved."
+            } else {
+                result = granted ? "Email linked. 1 free day of Ecloud Plus added." : "Email linked."
+            }
             retryBonusFor = nil
         } catch {
             result = "Email linked."

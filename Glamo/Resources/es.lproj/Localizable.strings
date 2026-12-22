@@ -887,8 +887,8 @@
 "Delete account?" = "¿Eliminar tu cuenta?";
 "Account deleted" = "Cuenta eliminada";
 "Create a new guest account" = "Crear una cuenta de invitado";
-"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "Guarda tus archivos antes de continuar. Perderás el acceso a esta cuenta y se eliminará tu perfil. Se conservarán los archivos en la nube, los elementos compartidos y los pedidos. Los enlaces compartidos podrían seguir activos.";
-"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "Eliminar tu cuenta no cancela las suscripciones de Apple. Puedes gestionarlas por separado a continuación.";
+"You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links." = "Perderás el acceso para siempre. Se conservarán los archivos en la nube, los recursos compartidos y los pedidos. Deja de compartir antes de eliminar la cuenta para desactivar los enlaces.";
+"Apple subscriptions continue until you cancel them." = "Las suscripciones de Apple siguen activas hasta que las canceles.";
 "Account deletion could not be confirmed. Please try again." = "No se ha podido confirmar la eliminación. Inténtalo de nuevo.";
 "Account deleted. Local cleanup will resume before you create a new account." = "Cuenta eliminada. Se reanudará la limpieza de datos locales antes de crear otra cuenta.";
 "Your Plus subscription is active." = "Tu suscripción a Plus está activa.";
@@ -900,7 +900,7 @@
 "Spam or fraud" = "Spam o fraude";
 "Privacy or copyright" = "Privacidad o derechos de autor";
 "Other" = "Otro motivo";
-"Review the reason and share codes in your email app, then send the report to" = "Revisa el motivo y los códigos en tu app de correo y envía la denuncia a";
+"Sending a report hides this share on this device. Review the reason and share codes before sending to" = "Al enviar el reporte, se ocultará este contenido en el dispositivo. Revisa el motivo y los códigos antes de enviarlo a";
 "Report by email" = "Denunciar por correo";
 "No email app opened. Copy the report and send it to the address above." = "No se ha podido abrir el correo. Copia la denuncia y envíala a la dirección anterior.";
 "Copy report" = "Copiar denuncia";
@@ -918,3 +918,10 @@
 "This link will stop working. Your original files will stay in your cloud drive." = "Este enlace dejará de funcionar. Tus archivos originales se conservarán en la nube.";
 "Couldn’t confirm that sharing stopped. Refresh to check the link." = "No se pudo confirmar si se dejó de compartir. Actualiza la lista para comprobar el enlace.";
 "Sharing stopped" = "Se dejó de compartir";
+"Report sent to Ecloud." = "Reporte enviado a Ecloud.";
+"Couldn’t send the report. Please try again." = "No se pudo enviar el reporte. Inténtalo de nuevo.";
+"I sent the email" = "Ya envié el correo";
+"Your free day starts after your paid access ends." = "Tu día gratis comienza cuando finalice tu acceso de pago.";
+"Your email reward will apply after your paid access ends." = "La recompensa por vincular tu correo se aplicará cuando termine tu acceso de pago.";
+"Email linked. Your free day is saved." = "Correo vinculado. Tu día gratis está reservado.";
+"Couldn’t update your Plus reward. Please try again." = "No se pudo actualizar tu recompensa de Plus. Inténtalo de nuevo.";

@@ -237,6 +237,10 @@ struct MembershipView: View {
                 LocalizedText("Access through %@", date)
                     .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
             }
+            if commerce.hasReservedBonus {
+                LocalizedText("Your email reward will apply after your paid access ends.")
+                    .font(.glam(.subheadline)).foregroundStyle(GlamoStyle.secondary)
+            }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .glamoGlass(in: RoundedRectangle(cornerRadius: 20), tint: GlamoStyle.paperMuted)
     }

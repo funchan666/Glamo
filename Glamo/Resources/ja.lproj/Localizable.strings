@@ -887,8 +887,8 @@
 "Delete account?" = "アカウントを削除しますか？";
 "Account deleted" = "アカウントを削除しました";
 "Create a new guest account" = "新しいゲストアカウントを作成";
-"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "必要なファイルを先に保存してください。アカウントにアクセスできなくなり、プロフィールが削除されます。クラウドのファイル、共有情報、注文履歴は残り、共有リンクは引き続き使える場合があります。";
-"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "アカウントを削除しても、Appleのサブスクリプションは解約されません。以下から別途管理できます。";
+"You’ll lose access permanently. Cloud files, shares and orders remain. Stop sharing first to disable your links." = "このアカウントには二度とアクセスできません。クラウドファイル、共有情報、注文履歴は残ります。リンクを無効にするには、先に共有を停止してください。";
+"Apple subscriptions continue until you cancel them." = "Appleのサブスクリプションは解約するまで継続します。";
 "Account deletion could not be confirmed. Please try again." = "削除を確認できませんでした。もう一度お試しください。";
 "Account deleted. Local cleanup will resume before you create a new account." = "アカウントを削除しました。新しいアカウントの作成前に端末内のデータの整理を再開します。";
 "Your Plus subscription is active." = "Plusのサブスクリプションは有効です。";
@@ -900,7 +900,7 @@
 "Spam or fraud" = "スパムまたは詐欺";
 "Privacy or copyright" = "プライバシーまたは著作権の侵害";
 "Other" = "その他";
-"Review the reason and share codes in your email app, then send the report to" = "メールアプリで理由と共有コードを確認し、次の宛先に報告を送信してください。";
+"Sending a report hides this share on this device. Review the reason and share codes before sending to" = "報告すると、この端末でこの共有が非表示になります。理由と共有コードを確認し、次の宛先に送信してください。";
 "Report by email" = "メールで報告";
 "No email app opened. Copy the report and send it to the address above." = "メールアプリを開けません。報告内容をコピーして上記の宛先に送信してください。";
 "Copy report" = "報告内容をコピー";
@@ -918,3 +918,10 @@
 "This link will stop working. Your original files will stay in your cloud drive." = "このリンクは使用できなくなります。元のファイルはクラウドドライブに残ります。";
 "Couldn’t confirm that sharing stopped. Refresh to check the link." = "共有の停止を確認できませんでした。更新してリンクをご確認ください。";
 "Sharing stopped" = "共有を停止しました";
+"Report sent to Ecloud." = "Ecloudに報告を送信しました。";
+"Couldn’t send the report. Please try again." = "報告を送信できませんでした。もう一度お試しください。";
+"I sent the email" = "メールを送信しました";
+"Your free day starts after your paid access ends." = "有料期間が終了すると、1日分の無料特典が始まります。";
+"Your email reward will apply after your paid access ends." = "メール連携特典は有料期間の終了後に適用されます。";
+"Email linked. Your free day is saved." = "メールアドレスを連携し、1日分の無料特典を確保しました。";
+"Couldn’t update your Plus reward. Please try again." = "Plus特典を更新できませんでした。もう一度お試しください。";
