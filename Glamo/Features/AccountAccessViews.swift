@@ -689,9 +689,9 @@ private struct AccountHelpView: View {
     @State private var expanded: String? = "Add files"
     @State private var websiteError: String?
     private let topics: [(String, String)] = [
-        ("Add files", "In Files, choose Cloud drive to upload files or On this device to import videos. Tap + and select Files or Photos."),
-        ("Clear cache", "Clears cached responses and expired sharing copies. Your library videos, folders and recent sharing copies are kept."),
-        ("Ecloud Plus", "Ecloud Plus includes up to 10 TB, ad-free playback, previews and MP4 or M4A export.")
+        ("Add files", "In Files, choose Cloud drive to upload or On this device to import. Tap + and choose Files or Photos."),
+        ("Clear cache", "Clearing the cache removes temporary data and expired copies. Your files and folders stay where they are."),
+        ("Ecloud Plus", "Plus includes up to 10 TB of cloud storage, faster transfers, larger uploads and no daily save limit. Enjoy ad-free playback, shared file previews and MP4 or M4A export.")
     ]
 
     var body: some View {

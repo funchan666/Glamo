@@ -580,7 +580,7 @@ struct DriveBrowser: View {
         Button(action: { openImportSources() }) {
             HStack(spacing: 7) {
                 Glyph(symbol: .driveAdd, size: 15, tint: GlamoStyle.onAccent)
-                LocalizedText(library.importingVideo ? "Importing…" : "Import videos")
+                LocalizedText(library.importingVideo ? "Importing…" : "Import files")
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -608,10 +608,10 @@ struct DriveBrowser: View {
             }
             if addingInCloud && !uploadOnly { newFolderAction }
             if !uploadOnly && !addingInCloud {
-                importSourceButton(.files, title: "Import from Files", detail: "Select one or more videos.",
+                importSourceButton(.files, title: "Import from Files", detail: "Choose one or more files.",
                                    glyph: .driveFolder, tint: GlamoStyle.paper)
                     .accessibilityIdentifier("video.importFiles")
-                importSourceButton(.photos, title: "Import from Photos", detail: "Choose a video from Photos.",
+                importSourceButton(.photos, title: "Import from Photos", detail: "Choose a file from Photos.",
                                    glyph: .photo, tint: GlamoStyle.paper)
                     .accessibilityIdentifier("video.importPhotos")
             }
@@ -1034,7 +1034,7 @@ struct DriveBrowser: View {
 
     private var emptyOpenedFolder: some View {
         DriveWorkspaceEmpty(artwork: "DriveFolderArtwork", artworkWidth: 136, title: "This folder is empty",
-                            message: "Import videos from Files or Photos.") {
+                            message: "Import files from Files or Photos.") {
             VStack(spacing: 10) {
                 importButton
                 Button { showNewFolder = true } label: { LocalizedText("New folder") }
@@ -1708,7 +1708,7 @@ enum DriveActivityFilter: String, CaseIterable {
     var emptyMessage: String {
         switch self {
         case .all: "Imports, downloads and exports appear here."
-        case .imports: "Import videos from Files or Photos."
+        case .imports: "Import files from Files or Photos."
         case .exports: "Export a video or audio file to see it here."
         case .downloads: "Save an online video to make it available offline."
         case .failed: "Failed transfers appear here."
@@ -1854,7 +1854,7 @@ struct DriveActivityView: View {
                             title: filter.emptyTitle, message: filter.emptyMessage) {
             switch filter {
             case .all:
-                Button { filter = .imports } label: { LocalizedText("Import videos") }
+                Button { filter = .imports } label: { LocalizedText("Import files") }
                     .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
                 Button(action: browse) { LocalizedText("Browse files") }
                     .buttonStyle(DriveEmptyActionStyle())
@@ -2605,7 +2605,7 @@ struct DriveItemSheet: View {
         case .folder(let folder):
             let containsItems = library.directItemCount(in: folder) > 0
             let explanation = containsItems
-                ? "Files and nested folders will move up one level. Your videos will not be deleted."
+                ? "Files and subfolders will move up one level. No files will be deleted."
                 : "The empty folder will be removed from Ecloud."
             return ("Delete folder", explanation, containsItems)
         }

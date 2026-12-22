@@ -13,7 +13,7 @@ struct VideoSearchGuideSheet: View {
                 Glyph(symbol: .help, size: 22, tint: DriveStyle.link).accessibilityHidden(true)
                 LocalizedText("Search your files").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
             }
-            FeatureRow(symbol: .search, title: "Search files", detail: "Enter a file or folder name to filter your library as you type.")
+            FeatureRow(symbol: .search, title: "Search files", detail: "Enter a file or folder name to see matching results.")
             FeatureRow(symbol: .link, title: "Copy the URL", detail: "Copy the file link from the share menu or address bar.")
             FeatureRow(symbol: .copy, title: "Paste it here", detail: "Paste the link or code, then tap Search.")
             FeatureRow(symbol: .driveFolder, title: "Choose files", detail: "Save files to open them in Files, or preview them here with Ecloud Plus.")

@@ -850,7 +850,7 @@ private struct ShareReportMail: UIViewControllerRepresentable {
     let finish: (MFMailComposeResult) -> Void
 
     @MainActor
-    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+    final class Coordinator: NSObject, @preconcurrency MFMailComposeViewControllerDelegate {
         let finish: (MFMailComposeResult) -> Void
         init(finish: @escaping (MFMailComposeResult) -> Void) { self.finish = finish }
 
