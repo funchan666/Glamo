@@ -434,6 +434,8 @@ private struct DriveRemoteVideoRow: View {
 
 struct DriveRemoteVideoRows: View {
     let clips: [LessonClip]
+    @EnvironmentObject private var safety: ShareSafety
+    @State private var reporting: DriveCollection?
     var viewingHistory = false
     var playbackQueue: [LessonClip]? = nil
     var searchContinuation: SearchPlaybackContinuation? = nil
@@ -452,6 +454,8 @@ struct DriveRemoteVideoRows: View {
     @State private var adGuide = false
 
     private var canPlay: Bool { commerce.canPlaySharedPreview(owner: sharedOwner) }
+    private var sharedListing: Bool { sharedOwner != nil || searchContinuation != nil }
+    private var visibleClips: [LessonClip] { sharedListing ? clips.filter { safety.allowsClip($0) } : clips }
 
     var body: some View {
         Group {
@@ -459,6 +463,9 @@ struct DriveRemoteVideoRows: View {
         }
         .foregroundStyle(DriveStyle.ink)
         .interstitialGuide(isPresented: $adGuide, ads: ads)
+        .driveDialog(item: $reporting, maxWidth: 440) { item in
+            ShareSafetyDialog(item: item, source: item.shareChannel)
+        }
         .fullScreenCover(item: $playing) { request in
             LinkedVideoView(search: searchContinuation?.query ?? "", initialClips: request.clips,
                             selectedClipID: request.selectedID, initialSearchPage: searchContinuation)
@@ -478,13 +485,23 @@ struct DriveRemoteVideoRows: View {
 
     private var rows: some View {
         Group {
-            ForEach(clips) { clip in
-                if clip.id != clips.first?.id {
+            let items = visibleClips
+            ForEach(items) { clip in
+                if clip.id != items.first?.id {
                     DriveRowSeparator(leading: viewingHistory ? 88 : 56)
                 }
                 if fileListStyle || sharedOwner != nil {
-                    DriveRemoteVideoRow(clip: clip, viewingHistory: viewingHistory,
-                                        play: canPlay ? { open(clip) } : nil)
+                    HStack(spacing: 4) {
+                        DriveRemoteVideoRow(clip: clip, viewingHistory: viewingHistory,
+                                            play: canPlay ? { open(clip) } : nil)
+                        if sharedListing && clip.isDirect != true {
+                            IconButton(symbol: .driveMore, label: "Report or block", tint: DriveStyle.secondary, glyphSize: 16) {
+                                reporting = DriveCollection(id: clip.id, title: clip.title, coverURL: clip.coverURL,
+                                                           isFolder: false, clip: clip, externalLinks: clip.shortLink,
+                                                           shareChannel: clip.channel.nilIfBlank)
+                            }
+                        }
+                    }
                 } else { savedRow(clip) }
             }
         }
@@ -493,6 +510,7 @@ struct DriveRemoteVideoRows: View {
     private func open(_ clip: LessonClip) {
         guard canPlay, playing == nil else { return }
         var queue = playbackQueue ?? clips
+        if sharedListing { queue = queue.filter { safety.allowsClip($0) } }
         if !queue.contains(where: { $0.id == clip.id }) { queue.insert(clip, at: 0) }
         let request = RemotePlaybackRequest(clips: queue, selectedID: clip.id)
         pauseLocalPlayback()
@@ -1348,7 +1366,7 @@ private struct SharedDriveList: View {
         var more = hasMore
         while more, let parent {
             let result = try await api.collectionPage(link: parent.listingLink, page: page, sort: parent.sort)
-            let loaded = result.list.compactMap { $0.collection() }
+            let loaded = result.list.compactMap { $0.collection(inheritedChannel: parent.shareChannel ?? parent.listingLink) }
             let files = loaded.filter { seen.insert($0.id).inserted }
             guard loaded.count == result.list.count, !files.isEmpty || result.list.isEmpty else { throw GlamoError.invalidResponse }
             items += files

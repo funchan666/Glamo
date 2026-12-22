@@ -82,7 +82,9 @@ private final class FeedStore: ObservableObject {
             try Task.checkCancellation()
             guard token == generation else { return }
             var seen = Set(entries.map { $0.clip.id })
-            entries += response.list.compactMap { $0.collection() }.filter { api.shareSafety.allows($0) }
+            entries += response.list.compactMap {
+                $0.collection(inheritedChannel: collection.shareChannel ?? collection.listingLink)
+            }.filter { api.shareSafety.allows($0) }
                 .compactMap(\.clip).filter { seen.insert($0.id).inserted }
                 .map { .init(id: UUID().uuidString, clip: $0) }
             hasMore = !response.list.isEmpty && (response.total.flatMap { Int($0.value) }.map { collectionPage * 10 < $0 } ?? (response.list.count >= 10))
@@ -604,7 +606,7 @@ struct LinkedVideoView: View {
     }
 
     private func authorizedSharedClip(_ clip: LessonClip, owner: ServiceID) async throws -> LessonClip {
-        guard api.shareSafety.allowsClip(clip) else { throw GlamoError.service("This share is hidden.") }
+        guard ownedCloudPlayback || api.shareSafety.allowsClip(clip) else { throw GlamoError.service("This share is hidden.") }
         let canPreviewUnsaved = !ownedCloudPlayback && commerce.hasVerifiedMembership
         guard let link = clip.shortLink?.nilIfBlank else {
             guard canPreviewUnsaved else { throw GlamoError.service("Preview unavailable for this file.") }

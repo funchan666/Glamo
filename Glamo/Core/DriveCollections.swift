@@ -172,7 +172,8 @@ struct LandingResource: Decodable {
         return [link]
     }
 
-    func collection(id requestedID: String? = nil, inheritedSort: String? = nil, searchHit: Bool = false) -> DriveCollection? {
+    func collection(id requestedID: String? = nil, inheritedSort: String? = nil,
+                    inheritedChannel: String? = nil, searchHit: Bool = false) -> DriveCollection? {
         let disk = fields["netDiskInfo"]?.object ?? fields
         let extra = fields["extraInfo"]?.object ?? [:]
         guard let folder = disk["isFolder"]?.flag ?? fields["isFolder"]?.flag ?? (searchHit ? false : nil) else { return nil }
@@ -198,7 +199,9 @@ struct LandingResource: Decodable {
         let kind = Self.mediaKind(mime: disk["mimeType"]?.text ?? fields["mimeType"]?.text, name: name,
                                   file: file ?? original, stream: stream, preview: preview) ?? (movie ? .video : nil)
         let thumbnail = cover ?? WebAddress.cover(disk["previewUrl"]?.text) ?? (kind == .image ? file ?? original : nil)
-        let channel = extra["externalLinks"]?.text.nilIfBlank ?? fields["advertisementInfo"]?.object["externalLinks"]?.text.nilIfBlank
+        let channel = extra["externalLinks"]?.text.nilIfBlank
+            ?? fields["advertisementInfo"]?.object["externalLinks"]?.text.nilIfBlank
+            ?? inheritedChannel
         var clip: LessonClip?
         if !folder, kind == .video, let source = stream ?? file ?? original ?? preview {
             clip = LessonClip(id: id, title: name, playbackURL: source, coverURL: thumbnail,
@@ -409,7 +412,9 @@ final class DriveCollectionStore: ObservableObject {
             try Task.checkCancellation()
             guard token == generation else { return }
             var seen = Set(requestedPage == 1 ? [] : items.map(\.id))
-            let parsed = response.list.compactMap { $0.collection(inheritedSort: collection.sort) }
+            let parsed = response.list.compactMap {
+                $0.collection(inheritedSort: collection.sort, inheritedChannel: collection.shareChannel ?? collection.listingLink)
+            }
                 .filter { seen.insert($0.id).inserted }
             if requestedPage == 1 {
                 items = parsed.sorted { a, b in
