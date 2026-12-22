@@ -330,7 +330,7 @@ extension APIClient {
             guard session?.userId == owner else { throw GlamoError.unauthorized }
             var size: Int64 = 0
             for link in links {
-                guard let file = details[link], !file.isFolder, let bytes = file.byteCount else {
+                guard let file = details[link], !file.isFolder, let bytes = file.byteCount, bytes > 0 else {
                     throw CloudSpaceError.unavailable
                 }
                 let (newSize, overflow) = size.addingReportingOverflow(bytes)
@@ -358,7 +358,7 @@ extension APIClient {
                 guard let child = entry.collection(), seen.insert(child.id).inserted else {
                     throw CloudSpaceError.unavailable
                 }
-                if let known = child.byteCount, known > 0 || (!child.isFolder && known == 0) {
+                if let known = child.byteCount, known > 0 {
                     let (newSize, overflow) = size.addingReportingOverflow(known)
                     guard !overflow else { throw CloudSpaceError.unavailable }
                     size = newSize

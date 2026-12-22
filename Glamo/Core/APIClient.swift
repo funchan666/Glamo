@@ -426,7 +426,7 @@ final class APIClient: ObservableObject {
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
         if let detail, detail.isFolder != isFolder { throw CloudSpaceError.unavailable }
-        if let knownBytes, knownBytes > 0 || (!isFolder && knownBytes == 0) { return knownBytes }
+        if let knownBytes, knownBytes > 0 { return knownBytes }
 
         let key = CloudSizeKey(resource: CloudDetailKey(owner: owner, link: link), isFolder: isFolder)
         let now = ContinuousClock.now
@@ -444,7 +444,7 @@ final class APIClient: ObservableObject {
             if let detail { resource = detail }
             else { resource = try await cloudResourceDetail(link: link, owner: owner) }
             guard resource.isFolder == isFolder else { throw CloudSpaceError.unavailable }
-            if let bytes = resource.byteCount, bytes > 0 || (!isFolder && bytes == 0) { return bytes }
+            if let bytes = resource.byteCount, bytes > 0 { return bytes }
             guard isFolder else { throw CloudSpaceError.unavailable }
             return try await folderBytes(link: resource.listingLink, owner: owner)
         }
@@ -575,13 +575,15 @@ final class APIClient: ObservableObject {
         do {
             let bytes = try await previewBinding(link: link, owner: owner)
             if bytes > 0 || (file.isFolder && (file.byteCount ?? 0) == 0) { return bytes }
-        } catch let error as CloudDriveServiceError where [404, 405, 501].contains(error.code) {
-        } catch GlamoError.invalidResponse {
+        } catch {
+            switch error {
+            case GlamoError.invalidResponse: break
+            case let service as CloudDriveServiceError where [404, 405, 501].contains(service.code): break
+            default: throw error
+            }
         }
-        let bytes = try await bytesToSave(link: link, knownBytes: file.byteCount, isFolder: file.isFolder,
-                                          owner: owner, detail: file.isFolder ? file : nil)
-        guard bytes > 0 || file.isFolder else { throw CloudSpaceError.unavailable }
-        return bytes
+        return try await bytesToSave(link: link, knownBytes: file.byteCount, isFolder: file.isFolder,
+                                     owner: owner, detail: file.isFolder ? file : nil)
     }
 
     func bindCloudLinks(_ links: [String], parentID: Int64, owner: ServiceID) async throws -> [CloudDriveNode] {

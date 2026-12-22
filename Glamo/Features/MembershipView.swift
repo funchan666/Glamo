@@ -657,6 +657,8 @@ private struct CloudSpaceUsageSummary: View {
                     }
                 } else {
                     LocalizedText("Total cloud space: %@", total)
+                    LocalizedText(capacity.isRefreshing || capacity.refreshError == nil
+                                  ? "Calculating…" : "Cloud space could not be calculated.")
                 }
             } else {
                 LocalizedText(capacity.isRefreshing ? "Calculating…" : "Cloud space could not be calculated.")
@@ -668,30 +670,6 @@ private struct CloudSpaceUsageSummary: View {
             guard let owner = capacity.owner, api.session?.userId == owner else { return }
             try? await capacity.refresh(api: api, owner: owner)
         }
-    }
-}
-
-private struct CloudSpaceBalance: View {
-    @EnvironmentObject private var capacity: CloudSpaceStore
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        Group {
-            if let total = capacity.capacityBytes, let available = capacity.remainingBytes {
-                LocalizedText("%@ available of %@",
-                              driveBytes(available),
-                              total.formatted(.byteCount(style: .file).locale(locale)))
-            } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    if let total = capacity.capacityBytes {
-                        LocalizedText("Total cloud space: %@", total.formatted(.byteCount(style: .file).locale(locale)))
-                    }
-                    LocalizedText(capacity.isRefreshing ? "Calculating…" : "Cloud space could not be calculated.")
-                }
-            }
-        }
-        .driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
-        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -744,7 +722,8 @@ struct CloudSpaceNotice: View {
                 Button { dismiss() } label: { LocalizedText("OK") }.buttonStyle(DriveDialogButtonStyle(primary: true))
             } else {
                 balance
-                if !commerce.hasVerifiedRightsForCurrentAccount || (capacity.remainingBytes == nil && !capacity.isRefreshing) {
+                if !capacity.isRefreshing && (!commerce.hasVerifiedRightsForCurrentAccount
+                    || capacity.capacityBytes == nil || capacity.refreshError != nil) {
                     Button { pendingTask = Task { await reload() } } label: { LocalizedText("Retry") }
                         .buttonStyle(DriveDialogButtonStyle()).disabled(working)
                 }
@@ -807,8 +786,11 @@ struct CloudSpaceNotice: View {
 
     @ViewBuilder private var balance: some View {
         CloudSpaceUsageSummary()
-        if insufficient && (capacity.remainingBytes != nil || capacity.displayedUsage == nil) {
-            CloudSpaceBalance()
+        if let total = capacity.capacityBytes, let available = capacity.remainingBytes {
+            LocalizedText("%@ available of %@", driveBytes(available),
+                          total.formatted(.byteCount(style: .file).locale(locale)))
+                .driveFont(14, relativeTo: .footnote).monospacedDigit().foregroundStyle(DriveStyle.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

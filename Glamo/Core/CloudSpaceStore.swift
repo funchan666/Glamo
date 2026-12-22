@@ -563,6 +563,10 @@ private struct CloudSpaceInventory {
             let children: [CloudDriveNode]
             do {
                 children = try await contents(of: folder.id)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch GlamoError.unauthorized {
+                throw GlamoError.unauthorized
             } catch {
                 try Task.checkCancellation()
                 guard folder.isBoundFolder, !locatingLink, folder.childrenSyncStatus != 2,
@@ -582,7 +586,7 @@ private struct CloudSpaceInventory {
         if let previous {
             for node in nodes.values where !node.isFolder && (node.fileSize ?? 0) <= 0 {
                 guard let old = previous.nodes[node.id], !old.isFolder,
-                      let flowID = node.flowNetDiskId?.nilIfBlank, flowID != "0", old.flowNetDiskId == flowID,
+                      let flowID = node.flowNetDiskId, old.flowNetDiskId == flowID,
                       old.externalLinks == node.externalLinks,
                       let bytes = previous.subtreeBytes[node.id], bytes > 0 else { continue }
                 recoveredSizes[node.id] = bytes
@@ -602,13 +606,12 @@ private struct CloudSpaceInventory {
             }
         }
         try Task.checkCancellation()
-        let parentsWithChildren = Set(nodes.values.map(\.parentId))
         var shareSizes: [SizeSource: RecoveredSize] = [:]
         var missingSizes: [SizeSource: [Int64]] = [:]
         for node in nodes.values {
             try Task.checkCancellation()
             if node.isFolder {
-                guard node.isBoundFolder, node.childrenSyncStatus != 2, !parentsWithChildren.contains(node.id) else { continue }
+                guard node.isBoundFolder, node.childrenSyncStatus != 2 else { continue }
             }
             guard let link = node.externalLinks?.nilIfBlank else { continue }
             let source = SizeSource(link: link, isFolder: node.isFolder)
@@ -647,7 +650,7 @@ private struct CloudSpaceInventory {
                 try Task.checkCancellation()
                 while running < 2, let (source, detail) = pending.next() {
                     group.addTask(priority: .utility) {
-                        if let bytes = try? await api.previewBinding(link: source.link, owner: owner) {
+                        if let bytes = try? await api.previewBinding(link: source.link, owner: owner), bytes > 0 || source.isFolder {
                             return (source, bytes)
                         }
                         try Task.checkCancellation()
@@ -659,7 +662,7 @@ private struct CloudSpaceInventory {
                 }
                 guard let (source, bytes) = try await group.next() else { break }
                 running -= 1
-                if let bytes {
+                if let bytes, bytes > 0 || source.isFolder {
                     shareSizes[source] = RecoveredSize(bytes: bytes, expires: ContinuousClock.now.advanced(by: .seconds(60)))
                 }
             }
@@ -705,10 +708,13 @@ private struct CloudSpaceInventory {
                 sizes[node.id] = recoveredSizes[node.id] ?? node.fileSize.flatMap { $0 >= minimumSize ? $0 : nil }
             } else if node.isBoundFolder, let bytes = node.fileSize, bytes > 0 {
                 sizes[node.id] = bytes
-            } else if node.isBoundFolder, node.childrenSyncStatus != 2, children[node.id] == nil {
-                sizes[node.id] = recoveredSizes[node.id]
             } else {
-                sizes[node.id] = Self.sum((children[node.id] ?? []).map { sizes[$0.id] })
+                let parts = (children[node.id] ?? []).map { sizes[$0.id] }
+                if node.isBoundFolder, node.childrenSyncStatus != 2, parts.isEmpty || parts.contains(nil) {
+                    sizes[node.id] = recoveredSizes[node.id].flatMap { $0 > 0 || parts.isEmpty ? $0 : nil }
+                } else {
+                    sizes[node.id] = Self.sum(parts)
+                }
             }
         }
         let dated = groupRoots.map { (node: $0, date: LandingResource.creationDate($0.createTime)) }
