@@ -205,11 +205,11 @@ final class CommerceStore: NSObject, ObservableObject {
         if let best {
             UserDefaults.standard.set(best.originalID, forKey: accessKey(owner))
         }
-        return best != nil || !unverified
+        return !unverified
     }
 
     func deleteAccount(owner: ServiceID, library: LibraryStore) async throws {
-        guard !busy, !preparingPurchase, !restoring, owner == api.session?.userId else {
+        guard !busy, !preparingPurchase, !restoring, processing.isEmpty, owner == api.session?.userId else {
             throw GlamoError.service("A previous purchase is still pending. Wait for it to finish.")
         }
         try await api.deleteAccount(owner: owner)
@@ -450,7 +450,11 @@ final class CommerceStore: NSObject, ObservableObject {
             error = "Subscription information is being prepared. Please try again later."; return
         }
         guard SKPaymentQueue.canMakePayments() else { error = "Purchases are not allowed on this device."; return }
-        guard !SKPaymentQueue.default().transactions.contains(where: { $0.transactionState != .failed }) else {
+        let transactions = SKPaymentQueue.default().transactions
+        if transactions.contains(where: { $0.transactionState == .restored }) {
+            error = "Purchase is awaiting confirmation. Use Restore purchases to try again."; return
+        }
+        guard !transactions.contains(where: { $0.transactionState != .failed }) else {
             error = "A previous purchase is still pending. Wait for it to finish."; return
         }
         busy = true
@@ -476,7 +480,7 @@ final class CommerceStore: NSObject, ObservableObject {
     }
     func restore() {
         guard !busy, !preparingPurchase, !api.deletingAccount else { return }
-        guard let owner = api.session?.userId, ledgerAvailable else { error = "Your connection or purchase records are not ready. Please try again shortly."; return }
+        guard let owner = api.session?.userId, policy != nil else { error = "Your connection or purchase records are not ready. Please try again shortly."; return }
         let queue = SKPaymentQueue.default()
         let pending = queue.transactions.filter { transaction in
             guard transaction.transactionState == .purchased,
@@ -501,7 +505,7 @@ final class CommerceStore: NSObject, ObservableObject {
         if processing.isEmpty { busy = false }
     }
     func retryPending() {
-        guard ledgerAvailable else { return }
+        guard ledgerAvailable, !api.deletingAccount, !api.needsNewVisitor else { return }
         for record in records where record.failure != nil {
             Task { await reportFailure(recordID: record.id) }
         }
@@ -510,7 +514,7 @@ final class CommerceStore: NSObject, ObservableObject {
         }
     }
     private func reportFailure(recordID: String) async {
-        guard !processingFailures.contains(recordID),
+        guard !api.deletingAccount, !api.needsNewVisitor, !processingFailures.contains(recordID),
               let record = records.first(where: { $0.id == recordID }),
               let failure = record.failure else { return }
         processingFailures.insert(recordID)
@@ -547,7 +551,8 @@ final class CommerceStore: NSObject, ObservableObject {
         return candidates.count == 1 ? candidates.first : nil
     }
     private func confirm(_ transaction: SKPaymentTransaction) async {
-        guard ledgerAvailable, let transactionID = transaction.transactionIdentifier, processing.insert(transactionID).inserted else { return }
+        guard ledgerAvailable, !api.deletingAccount, !api.needsNewVisitor,
+              let transactionID = transaction.transactionIdentifier, processing.insert(transactionID).inserted else { return }
         busy = true
         defer {
             processing.remove(transactionID)
@@ -577,8 +582,9 @@ final class CommerceStore: NSObject, ObservableObject {
                     "status": "purchased", "transactionId": transactionID]
                     .merging(record.billing.verificationFields) { _, value in value }
                 try await api.confirmPurchaseStatus(body: body, owner: owner)
+                guard let currentIndex = records.firstIndex(where: { $0.id == record.id }) else { return }
                 var confirmed = records
-                confirmed[index].confirmedIDs.insert(transactionID)
+                confirmed[currentIndex].confirmedIDs.insert(transactionID)
                 try save(confirmed)
             } catch {
                 message = nil

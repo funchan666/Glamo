@@ -562,11 +562,11 @@ private struct DeleteAccountDialog: View {
                 Button { dismiss() } label: { LocalizedText("OK") }
                     .buttonStyle(DriveDialogButtonStyle(primary: true))
             } else {
-                DriveDialogActions {
-                    Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                VStack(spacing: 8) {
                     Button(action: delete) {
                         if working { ProgressView() } else { LocalizedText("Delete account") }
                     }.buttonStyle(DriveDialogButtonStyle(destructive: true))
+                    Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
                 }
             }
         }
@@ -579,6 +579,10 @@ private struct DeleteAccountDialog: View {
 
     private func delete() {
         guard !working, api.session?.userId == owner else { return }
+        guard !commerce.busy, !commerce.preparingPurchase else {
+            error = "A previous purchase is still pending. Wait for it to finish."
+            return
+        }
         working = true
         error = nil
         Task {
