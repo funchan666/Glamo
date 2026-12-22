@@ -948,5 +948,6 @@
 "Save here" = "Save here";
 "This file format isn’t supported." = "This file format isn’t supported.";
 "Your 1 free day of Plus starts when your paid access ends." = "Your 1 free day of Plus starts when your paid access ends.";
-"Cloud files, orders and active share links will remain after you permanently delete your account." = "Cloud files, orders and active share links will remain after you permanently delete your account.";
+"You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first.";
 "This link will stop working. The original file will stay in your cloud drive." = "This link will stop working. The original file will stay in your cloud drive.";
+"A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete.";

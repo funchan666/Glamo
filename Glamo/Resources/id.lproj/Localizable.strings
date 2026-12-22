@@ -948,5 +948,6 @@
 "Save here" = "Simpan di sini";
 "This file format isn’t supported." = "Format file ini tidak didukung.";
 "Your 1 free day of Plus starts when your paid access ends." = "Masa gratis Plus selama 1 hari dimulai saat akses berbayar berakhir.";
-"Cloud files, orders and active share links will remain after you permanently delete your account." = "Setelah akun dihapus permanen, file di cloud, pesanan, dan tautan berbagi yang aktif tetap ada.";
+"You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "Anda akan kehilangan akses ke akun ini. Jika ingin menghapus file di cloud atau berhenti berbagi, lakukan terlebih dahulu.";
 "This link will stop working. The original file will stay in your cloud drive." = "Tautan ini tidak akan berfungsi lagi. File asli tetap tersimpan di drive cloud.";
+"A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "Ada pembelian yang tertunda. Jika Anda menghapus akun sekarang, gunakan “Pulihkan pembelian” dengan Akun Apple yang sama setelah pembelian selesai.";

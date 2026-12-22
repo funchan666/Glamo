@@ -948,5 +948,6 @@
 "Save here" = "여기에 저장";
 "This file format isn’t supported." = "지원되지 않는 파일 형식입니다.";
 "Your 1 free day of Plus starts when your paid access ends." = "유료 이용 기간이 끝나면 Plus 무료 1일이 시작됩니다.";
-"Cloud files, orders and active share links will remain after you permanently delete your account." = "계정을 영구 삭제해도 클라우드 파일과 주문 내역은 남고 공유 링크는 계속 유효합니다.";
+"You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "이 계정에 더 이상 접근할 수 없습니다. 클라우드 파일을 삭제하거나 공유를 중지하려면 먼저 해당 작업을 완료하세요.";
 "This link will stop working. The original file will stay in your cloud drive." = "이 링크는 더 이상 사용할 수 없습니다. 원본 파일은 클라우드 드라이브에 남습니다.";
+"A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "처리 중인 구매가 있습니다. 지금 계정을 삭제하면 구매 완료 후 같은 Apple 계정으로 ‘구매 복원’을 선택하세요.";

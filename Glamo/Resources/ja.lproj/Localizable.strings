@@ -948,5 +948,6 @@
 "Save here" = "ここに保存";
 "This file format isn’t supported." = "このファイル形式はサポートされていません。";
 "Your 1 free day of Plus starts when your paid access ends." = "有料期間の終了後にPlusを1日無料で利用できます。";
-"Cloud files, orders and active share links will remain after you permanently delete your account." = "アカウントを完全に削除しても、クラウドのファイルと注文履歴は残り、共有リンクは引き続き有効です。";
+"You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "このアカウントは使えなくなります。クラウド上のファイルの削除や共有の停止は、先に行ってください。";
 "This link will stop working. The original file will stay in your cloud drive." = "このリンクは使えなくなります。元のファイルはクラウドドライブに残ります。";
+"A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "保留中の購入があります。今アカウントを削除する場合は、購入完了後に同じApple Accountで「購入を復元」を選んでください。";

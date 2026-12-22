@@ -196,6 +196,52 @@ struct IOSBillingConfiguration: Codable {
         return fields
     }
 }
+
+struct PurchaseFailure: Codable {
+    let status: String
+    let transactionID: String
+    let receipt: String
+}
+
+struct PurchaseRecord: Codable {
+    let id: String
+    let orderID: String
+    let productID: String
+    let owner: VisitorSession?
+    let apiHost: String
+    let billing: IOSBillingConfiguration
+    var originalTransactionID: String?
+    var transactionIDs: Set<String> = []
+    var confirmedIDs: Set<String> = []
+    var abandoned = false
+    var failure: PurchaseFailure?
+
+    var pending: PendingPurchase? {
+        let outstanding = transactionIDs.subtracting(confirmedIDs)
+        guard !outstanding.isEmpty || (!abandoned && transactionIDs.isEmpty && confirmedIDs.isEmpty) else { return nil }
+        return PendingPurchase(recordID: id, transactionIDs: outstanding)
+    }
+
+    func afterDeleting(ownerID: String) -> Self? {
+        guard owner?.userId.value == ownerID else { return self }
+        guard let pending else { return nil }
+        return Self(id: id, orderID: orderID, productID: productID, owner: nil, apiHost: apiHost,
+                    billing: .empty, originalTransactionID: originalTransactionID, transactionIDs: pending.transactionIDs)
+    }
+
+    func afterRestoring(transactionID: String) -> Self? {
+        guard owner == nil else { return self }
+        var remaining = self
+        remaining.transactionIDs.remove(transactionID)
+        return remaining.transactionIDs.isEmpty ? nil : remaining
+    }
+}
+
+struct PendingPurchase: Hashable {
+    let recordID: String
+    let transactionIDs: Set<String>
+}
+
 struct CloudStoragePolicy: Decodable, Equatable {
     private static let gb: Int64 = 1_000_000_000
     private static let maximumGB = Int(Int64.max / gb)

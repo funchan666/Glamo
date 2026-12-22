@@ -536,12 +536,17 @@ private struct DeleteAccountDialog: View {
     @State private var managing = false
     @State private var working = false
     @State private var error: String?
+    @State private var pendingOrders: Set<PendingPurchase> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             LocalizedText("Delete account?").font(.glam(.title2, weight: .semibold)).accessibilityAddTraits(.isHeader)
             LocalizedText("Account ID · %@", owner.value).font(.glam(.footnote)).privacySensitive()
-            LocalizedText("Cloud files, orders and active share links will remain after you permanently delete your account.")
+            if pendingOrders.isEmpty {
+                LocalizedText("You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first.")
+            } else {
+                LocalizedText("A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete.")
+            }
             LocalizedText("Apple subscriptions continue until you cancel them.")
             Button { managing = true } label: { LocalizedText("Manage subscription") }
                 .buttonStyle(DriveDialogButtonStyle())
@@ -552,7 +557,7 @@ private struct DeleteAccountDialog: View {
             } else {
                 VStack(spacing: 8) {
                     Button(action: delete) {
-                        if working { ProgressView() } else { LocalizedText(error == nil ? "Delete account" : "Try again") }
+                        if working { ProgressView() } else { LocalizedText("Delete account") }
                     }.buttonStyle(DriveDialogButtonStyle(destructive: true))
                     Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
                 }
@@ -577,9 +582,15 @@ private struct DeleteAccountDialog: View {
             defer { working = false }
             do {
                 try await access.perform("Delete account") {
-                    try await commerce.deleteAccount(owner: owner, library: library)
+                    try await commerce.deleteAccount(owner: owner, library: library, acknowledged: pendingOrders)
                 }
                 dismiss()
+            } catch DeletionPurchaseIssue.pending(let orders) {
+                pendingOrders = orders
+            } catch DeletionPurchaseIssue.processing {
+                self.error = "A previous purchase is still pending. Wait for it to finish."
+            } catch DeletionPurchaseIssue.unavailable {
+                self.error = "Purchase recovery storage is unavailable. Purchases are paused to protect existing orders."
             } catch {
                 self.error = api.needsNewVisitor
                     ? "Account deleted. Local cleanup will resume before you create a new account."

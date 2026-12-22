@@ -948,5 +948,6 @@
 "Save here" = "Guardar aquí";
 "This file format isn’t supported." = "Este formato de archivo no es compatible.";
 "Your 1 free day of Plus starts when your paid access ends." = "Tu día gratis de Plus comienza cuando termina el periodo de pago.";
-"Cloud files, orders and active share links will remain after you permanently delete your account." = "Al eliminar tu cuenta de forma permanente, se conservan los archivos en la nube, los pedidos y los enlaces compartidos activos.";
+"You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "Perderás el acceso a esta cuenta. Si quieres eliminar archivos de la nube o dejar de compartirlos, hazlo antes de continuar.";
 "This link will stop working. The original file will stay in your cloud drive." = "El enlace dejará de funcionar. El archivo original seguirá en tu unidad en la nube.";
+"A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "Hay una compra pendiente. Si eliminas tu cuenta ahora, usa «Restaurar compras» con la misma cuenta de Apple cuando se complete la compra.";

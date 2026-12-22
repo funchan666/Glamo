@@ -23,6 +23,7 @@ enum ModelContractChecks {
         try checkAdFrequencyLimits(decoder: decoder)
         try checkCloudPolicy(decoder: decoder)
         try checkCloudSizes(decoder: decoder)
+        try checkPurchaseRecovery(decoder: decoder)
         let missingInterval = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":1,"config":{}}"#.utf8))
         precondition(missingInterval.maxHourlyImps == nil)
         let now = Date(timeIntervalSince1970: 1000)
@@ -50,6 +51,43 @@ enum ModelContractChecks {
         precondition(restoredBilling.verificationFields["iosVerifyShareKey"] as? String == "test-verification-key")
         precondition(restoredBilling.verificationFields["sandBoxTest"] as? Bool == true)
         print("PASS: URL schemes, entitlement timestamps, ad intervals, rolling ad limits, optional billing configuration")
+    }
+
+    private static func checkPurchaseRecovery(decoder: JSONDecoder) throws {
+        let legacy = Data(#"{"id":"binding","orderID":"order","productID":"monthly","owner":{"userId":"first","accessToken":"token"},"apiHost":"https://example.invalid","billing":{"iosVerifyShareKey":"key"},"transactionIDs":[],"confirmedIDs":[],"abandoned":false}"#.utf8)
+        var order = try decoder.decode(PurchaseRecord.self, from: legacy)
+        let deferred = try unwrapPending(order)
+        precondition(deferred.transactionIDs.isEmpty)
+        precondition(order.afterDeleting(ownerID: "second")?.owner?.accessToken == "token")
+        let awaiting = order.afterDeleting(ownerID: "first")
+        precondition(awaiting?.id == order.id && awaiting?.owner == nil)
+        precondition(awaiting?.afterRestoring(transactionID: "approved") == nil)
+        order.abandoned = true
+        precondition(order.afterDeleting(ownerID: "first") == nil)
+        order.abandoned = false
+        order.transactionIDs = ["prior", "paid", "renewal"]
+        order.confirmedIDs = ["prior"]
+        order.originalTransactionID = "prior"
+        let charged = try unwrapPending(order)
+        precondition(!Set([charged]).isSubset(of: [deferred]))
+        precondition(charged.transactionIDs == ["paid", "renewal"])
+        order.failure = PurchaseFailure(status: "error", transactionID: "other", receipt: "receipt")
+        let data = try JSONEncoder().encode(order.afterDeleting(ownerID: "first"))
+        let saved = try decoder.decode(PurchaseRecord.self, from: data)
+        precondition(saved.owner == nil && saved.failure == nil && saved.billing.iosVerifyShareKey == nil)
+        precondition(saved.orderID == order.orderID && saved.originalTransactionID == "prior")
+        precondition(saved.confirmedIDs.isEmpty && saved.transactionIDs == charged.transactionIDs)
+        precondition(saved.afterDeleting(ownerID: "first")?.pending == charged)
+        let remaining = saved.afterRestoring(transactionID: "paid")
+        precondition(remaining?.transactionIDs == ["renewal"])
+        precondition(remaining?.afterRestoring(transactionID: "renewal") == nil)
+        order.confirmedIDs = order.transactionIDs
+        precondition(order.pending == nil && order.afterDeleting(ownerID: "first") == nil)
+    }
+
+    private static func unwrapPending(_ order: PurchaseRecord) throws -> PendingPurchase {
+        guard let pending = order.pending else { throw GlamoError.invalidResponse }
+        return pending
     }
 
     private static func checkCloudPolicy(decoder: JSONDecoder) throws {

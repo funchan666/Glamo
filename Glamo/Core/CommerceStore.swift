@@ -2,24 +2,10 @@ import Foundation
 import Combine
 import StoreKit
 
-private struct PurchaseFailure: Codable {
-    let status: String
-    let transactionID: String
-    let receipt: String
-}
-
-private struct PurchaseRecord: Codable {
-    let id: String
-    let orderID: String
-    let productID: String
-    let owner: VisitorSession
-    let apiHost: String
-    let billing: IOSBillingConfiguration
-    var originalTransactionID: String?
-    var transactionIDs: Set<String> = []
-    var confirmedIDs: Set<String> = []
-    var abandoned = false
-    var failure: PurchaseFailure?
+enum DeletionPurchaseIssue: Error {
+    case processing
+    case unavailable
+    case pending(Set<PendingPurchase>)
 }
 
 @MainActor
@@ -31,6 +17,7 @@ final class CommerceStore: NSObject, ObservableObject {
     @Published private var restoredAccess: RestoredAccess?
     private struct RestoredAccess {
         let owner: String
+        let transactionID: String
         let originalID: String
         let productID: String
         let autoRenews: Bool?
@@ -69,7 +56,7 @@ final class CommerceStore: NSObject, ObservableObject {
     let api: APIClient
     let quota: QuotaStore
     private var records: [PurchaseRecord] = []
-    private var ledgerAvailable = true
+    private var ledgerAvailable = false
     private var releaseConfigurationError: String?
     private var productsRequest: SKProductsRequest?
     private var productContinuation: CheckedContinuation<SKProduct, Error>?
@@ -79,6 +66,9 @@ final class CommerceStore: NSObject, ObservableObject {
     private var receiptContinuation: CheckedContinuation<Void, Error>?
     private var processing: Set<String> = []
     private var processingFailures: Set<String> = []
+    private let finished = NSHashTable<SKPaymentTransaction>.weakObjects()
+    private var finishedPurchaseIDs: Set<String> = []
+    private var checkingDeletion = false
     private var restoring = false
     private var ownerID: String?
     private var refreshID = UUID()
@@ -197,14 +187,15 @@ final class CommerceStore: NSObject, ObservableObject {
         self.quota = quota
         super.init()
         reloadEmailBonus()
-        do {
-            policy = try CommerceConfiguration.load()
-            if let data = try SecureStorage.read("purchase-ledger") { records = try JSONDecoder().decode([PurchaseRecord].self, from: data) }
-        } catch {
-            ledgerAvailable = false
+        do { policy = try CommerceConfiguration.load() }
+        catch { self.error = "Purchase configuration could not be loaded. Please try again." }
+        do { try loadLedgerIfNeeded() }
+        catch {
             self.error = "Purchase recovery storage is unavailable. Purchases are paused to protect existing orders."
         }
-        SKPaymentQueue.default().add(self)
+        let queue = SKPaymentQueue.default()
+        queue.add(self)
+        processTransactions(queue.transactions)
         entitlementObserver = Task { [weak self] in
             for await _ in StoreKit.Transaction.updates {
                 guard let self, !Task.isCancelled else { return }
@@ -218,6 +209,10 @@ final class CommerceStore: NSObject, ObservableObject {
 
     func refreshAccessOnReturn() async {
         guard let owner = api.session?.userId.value, !restoring else { return }
+        if !ledgerAvailable {
+            do { try loadLedgerIfNeeded() } catch { return }
+            retryPending()
+        }
         if hasReservedBonus || (accountBonus?.starts ?? .distantPast) > Date()
             || serverExpiration != nil || UserDefaults.standard.string(forKey: accessKey(owner)) != nil {
             await refresh()
@@ -227,7 +222,7 @@ final class CommerceStore: NSObject, ObservableObject {
     private func recheckRestoredAccess() async -> Bool {
         guard let owner = api.session?.userId.value, !restoring else { return false }
         var ids = Set(records.compactMap { record -> String? in
-            guard record.owner.userId.value == owner, !record.confirmedIDs.isEmpty else { return nil }
+            guard record.owner?.userId.value == owner, !record.confirmedIDs.isEmpty else { return nil }
             return record.originalTransactionID
         })
         if let restored = UserDefaults.standard.string(forKey: accessKey(owner)) { ids.insert(restored) }
@@ -271,21 +266,80 @@ final class CommerceStore: NSObject, ObservableObject {
                 expires = graceEnd
             }
             guard expires > (best?.expires ?? .distantPast) else { continue }
-            best = RestoredAccess(owner: owner, originalID: String(transaction.originalID),
+            best = RestoredAccess(owner: owner, transactionID: String(transaction.id), originalID: String(transaction.originalID),
                                   productID: transaction.productID, autoRenews: renews, expires: expires)
         }
         guard !Task.isCancelled, accessCheck == check, owner == api.session?.userId.value else { return false }
         if best != nil || !unverified { restoredAccess = best }
         if let best {
             UserDefaults.standard.set(best.originalID, forKey: accessKey(owner))
+            finishRecoveredTransactions(for: best)
         }
         return !unverified
     }
 
-    func deleteAccount(owner: ServiceID, library: LibraryStore) async throws {
-        guard !busy, !preparingPurchase, !restoring, processing.isEmpty, owner == api.session?.userId else {
-            throw GlamoError.service("A previous purchase is still pending. Wait for it to finish.")
+    private func ledgerForDeletion(owner: String) -> [PurchaseRecord] {
+        var snapshot = records
+        for transaction in SKPaymentQueue.default().transactions where transaction.transactionState == .purchased {
+            guard let id = transaction.transactionIdentifier,
+                  let index = purchaseRecordIndex(for: transaction, transactionID: id),
+                  snapshot[index].owner?.userId.value == owner else { continue }
+            snapshot[index].originalTransactionID = transaction.original?.transactionIdentifier ?? id
+            snapshot[index].transactionIDs.insert(id)
         }
+        return snapshot
+    }
+
+    private func checkOrdersBeforeDeletion(owner: ServiceID, acknowledged: Set<PendingPurchase>) async throws {
+        do { try loadLedgerIfNeeded() } catch { throw DeletionPurchaseIssue.unavailable }
+        let queue = SKPaymentQueue.default()
+        guard !queue.transactions.contains(where: { $0.transactionState == .purchasing }) else {
+            throw DeletionPurchaseIssue.processing
+        }
+        let snapshot = ledgerForDeletion(owner: owner.value)
+        if snapshot.contains(where: { $0.owner?.userId == owner }) {
+            do { try save(snapshot) } catch { throw DeletionPurchaseIssue.unavailable }
+        }
+        for record in snapshot where record.owner?.userId == owner {
+            try Task.checkCancellation()
+            guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+            if record.failure != nil { await reportFailure(recordID: record.id) }
+            guard let pending = record.pending, !acknowledged.contains(pending) else { continue }
+            for id in pending.transactionIDs {
+                guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+                do {
+                    try await verifyPurchase(record, transactionID: id)
+                } catch GlamoError.storage {
+                    throw DeletionPurchaseIssue.unavailable
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    continue
+                }
+                if let transaction = queue.transactions.first(where: {
+                    $0.transactionState == .purchased && $0.transactionIdentifier == id
+                }) {
+                    finish(transaction)
+                }
+            }
+        }
+    }
+
+    func deleteAccount(owner: ServiceID, library: LibraryStore, acknowledged: Set<PendingPurchase>) async throws {
+        guard !checkingDeletion, !busy, !preparingPurchase, !restoring, processing.isEmpty,
+              processingFailures.isEmpty, owner == api.session?.userId else {
+            throw DeletionPurchaseIssue.processing
+        }
+        checkingDeletion = true
+        defer { checkingDeletion = false }
+        try await checkOrdersBeforeDeletion(owner: owner, acknowledged: acknowledged)
+        try Task.checkCancellation()
+        guard owner == api.session?.userId, !busy, processing.isEmpty, processingFailures.isEmpty,
+              !SKPaymentQueue.default().transactions.contains(where: { $0.transactionState == .purchasing }) else {
+            throw DeletionPurchaseIssue.processing
+        }
+        let pending = Set(ledgerForDeletion(owner: owner.value).compactMap { $0.owner?.userId == owner ? $0.pending : nil })
+        guard pending.isSubset(of: acknowledged) else { throw DeletionPurchaseIssue.pending(pending) }
         try await api.deleteAccount(owner: owner)
         refreshID = UUID()
         refreshTask?.cancel()
@@ -307,6 +361,10 @@ final class CommerceStore: NSObject, ObservableObject {
 
     func finishDeletionCleanup(library: LibraryStore) throws {
         guard let owner = api.cleanupOwner, api.session == nil else { return }
+        try loadLedgerIfNeeded()
+        if records.contains(where: { $0.owner?.userId.value == owner }) {
+            try save(ledgerForDeletion(owner: owner).compactMap { $0.afterDeleting(ownerID: owner) })
+        }
         UserDefaults.standard.removeObject(forKey: accessKey(owner))
         try SecureStorage.remove("visitor")
         try SecureStorage.remove("installation")
@@ -315,9 +373,6 @@ final class CommerceStore: NSObject, ObservableObject {
         if let grant = try EmailBonus.load(), grant.owner == owner {
             let used = EmailBonus(owner: "", expires: .distantPast)
             try SecureStorage.write(JSONEncoder().encode(used), key: EmailBonus.key)
-        }
-        if records.contains(where: { $0.owner.userId.value == owner }) {
-            try save(records.filter { $0.owner.userId.value != owner })
         }
         try library.updateLibrary {
             $0.history.removeAll()
@@ -409,7 +464,7 @@ final class CommerceStore: NSObject, ObservableObject {
     }
 
     func purchase(planID: String) async {
-        guard !busy, !preparingPurchase, !api.deletingAccount else { return }
+        guard !busy, !preparingPurchase, !checkingDeletion, !api.deletingAccount else { return }
         error = nil
         message = nil
         guard let owner = api.session else { error = "Your connection is not ready. Please try again shortly."; return }
@@ -523,8 +578,8 @@ final class CommerceStore: NSObject, ObservableObject {
             error = "Subscription information is being prepared. Please try again later."; return
         }
         guard SKPaymentQueue.canMakePayments() else { error = "Purchases are not allowed on this device."; return }
-        let transactions = SKPaymentQueue.default().transactions
-        if transactions.contains(where: { $0.transactionState == .restored }) {
+        let transactions = SKPaymentQueue.default().transactions.filter { !hasFinished($0) }
+        if transactions.contains(where: { $0.transactionState == .restored || $0.transactionState == .purchased }) {
             error = "Purchase is awaiting confirmation. Use Restore purchases to try again."; return
         }
         guard !transactions.contains(where: { $0.transactionState != .failed }) else {
@@ -552,14 +607,14 @@ final class CommerceStore: NSObject, ObservableObject {
         } catch { self.error = error.localizedDescription; busy = false }
     }
     func restore() {
-        guard !busy, !preparingPurchase, !api.deletingAccount else { return }
+        guard !busy, !preparingPurchase, !checkingDeletion, !api.deletingAccount else { return }
         guard let owner = api.session?.userId, policy != nil else { error = "Your connection or purchase records are not ready. Please try again shortly."; return }
         let queue = SKPaymentQueue.default()
         let pending = queue.transactions.filter { transaction in
             guard transaction.transactionState == .purchased,
                   let transactionID = transaction.transactionIdentifier,
                   let index = purchaseRecordIndex(for: transaction, transactionID: transactionID) else { return false }
-            return records[index].owner.userId == owner
+            return records[index].owner?.userId == owner
         }
         restoring = true
         restoreOwner = owner.value
@@ -578,23 +633,23 @@ final class CommerceStore: NSObject, ObservableObject {
         if processing.isEmpty { busy = false }
     }
     func retryPending() {
-        guard ledgerAvailable, !api.deletingAccount, !api.needsNewVisitor else { return }
+        guard ledgerAvailable, !checkingDeletion, !api.deletingAccount, !api.needsNewVisitor else { return }
         for record in records where record.failure != nil {
             Task { await reportFailure(recordID: record.id) }
         }
-        for transaction in SKPaymentQueue.default().transactions where transaction.transactionState == .purchased {
-            Task { await confirm(transaction) }
-        }
+        processTransactions(SKPaymentQueue.default().transactions.filter {
+            $0.transactionState == .purchased || $0.transactionState == .restored || $0.transactionState == .failed
+        })
     }
     private func reportFailure(recordID: String) async {
         guard !api.deletingAccount, !api.needsNewVisitor, !processingFailures.contains(recordID),
               let record = records.first(where: { $0.id == recordID }),
-              let failure = record.failure else { return }
+              let storedOwner = record.owner, let failure = record.failure else { return }
         processingFailures.insert(recordID)
         defer { processingFailures.remove(recordID) }
         do {
             guard record.apiHost == api.configuration.apiBaseURL?.absoluteString else { throw GlamoError.configuration }
-            let owner = api.session?.userId.value == record.owner.userId.value ? (api.session ?? record.owner) : record.owner
+            let owner = api.session?.userId == storedOwner.userId ? (api.session ?? storedOwner) : storedOwner
             let body: [String: Any] = [
                 "verificationData": failure.receipt, "purchaseID": record.orderID,
                 "status": failure.status, "transactionId": failure.transactionID
@@ -623,8 +678,140 @@ final class CommerceStore: NSObject, ObservableObject {
         }
         return candidates.count == 1 ? candidates.first : nil
     }
+    private func hasFinished(_ transaction: SKPaymentTransaction) -> Bool {
+        if transaction.transactionState == .purchased, let id = transaction.transactionIdentifier {
+            return finishedPurchaseIDs.contains(id)
+        }
+        return finished.contains(transaction)
+    }
+
+    private func finish(_ transaction: SKPaymentTransaction) {
+        guard !hasFinished(transaction) else { return }
+        switch transaction.transactionState {
+        case .failed, .purchased, .restored:
+            if transaction.transactionState == .purchased, let id = transaction.transactionIdentifier {
+                finishedPurchaseIDs.insert(id)
+            } else {
+                finished.add(transaction)
+            }
+            SKPaymentQueue.default().finishTransaction(transaction)
+        default: break
+        }
+    }
+
+    private func finishRecoveredTransactions(for access: RestoredAccess) {
+        guard ledgerAvailable, !checkingDeletion, access.owner == api.session?.userId.value,
+              access.expires > Date() else { return }
+        var remaining = records
+        var changed = false
+        for transaction in SKPaymentQueue.default().transactions where !hasFinished(transaction) {
+            guard transaction.transactionState == .purchased || transaction.transactionState == .restored,
+                  transaction.payment.productIdentifier == access.productID,
+                  let id = transaction.transactionIdentifier,
+                  id == access.transactionID || id == access.originalID ||
+                    (transaction.transactionState == .restored && transaction.original?.transactionIdentifier == access.originalID) else { continue }
+            if transaction.transactionState == .purchased,
+               let index = purchaseRecordIndex(for: transaction, transactionID: id) {
+                let record = records[index]
+                guard record.owner == nil, record.apiHost == api.configuration.apiBaseURL?.absoluteString else { continue }
+                remaining = remaining.compactMap { $0.id == record.id ? $0.afterRestoring(transactionID: id) : $0 }
+                changed = true
+            }
+            finish(transaction)
+        }
+        guard changed else { return }
+        do { try save(remaining) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func processTransactions(_ transactions: [SKPaymentTransaction]) {
+        if let restoredAccess, !transactions.isEmpty {
+            finishRecoveredTransactions(for: restoredAccess)
+        }
+        var purchases: [SKPaymentTransaction] = []
+        for transaction in transactions where !hasFinished(transaction) {
+            switch transaction.transactionState {
+            case .purchased, .restored:
+                let id = transaction.transactionState == .restored
+                    ? transaction.original?.transactionIdentifier : transaction.transactionIdentifier
+                if let id, let index = purchaseRecordIndex(for: transaction, transactionID: id),
+                   records[index].confirmedIDs.contains(id) {
+                    finish(transaction)
+                    if transaction.transactionState == .purchased && processing.isEmpty && !restoring { busy = false }
+                } else if transaction.transactionState == .purchased {
+                    purchases.append(transaction)
+                }
+            case .failed:
+                handleFailedPayment(transaction)
+            case .deferred:
+                if processing.isEmpty && !restoring { busy = false }
+                message = "Your purchase is waiting for approval."
+            case .purchasing: busy = true
+            @unknown default: break
+            }
+        }
+        guard !purchases.isEmpty else { return }
+        Task {
+            for purchase in purchases { await confirm(purchase) }
+        }
+    }
+
+    private func handleFailedPayment(_ transaction: SKPaymentTransaction) {
+        if processing.isEmpty && !restoring { busy = false }
+        guard ledgerAvailable else { return }
+        guard let index = records.firstIndex(where: {
+            $0.id == transaction.payment.applicationUsername && $0.productID == transaction.payment.productIdentifier
+        }) else {
+            finish(transaction)
+            return
+        }
+        let record = records[index]
+        let cancelled = (transaction.error as? SKError)?.code == .paymentCancelled
+        var next = records
+        if record.owner == nil {
+            if record.transactionIDs.isEmpty { next.remove(at: index) }
+        } else if !record.abandoned {
+            next[index].abandoned = true
+            next[index].failure = PurchaseFailure(
+                status: cancelled ? "canceled" : "error",
+                transactionID: transaction.transactionIdentifier ?? "",
+                receipt: Bundle.main.appStoreReceiptURL.flatMap { try? Data(contentsOf: $0) }?.base64EncodedString() ?? "")
+        }
+        do { try save(next) } catch { self.error = error.localizedDescription; return }
+        finish(transaction)
+        guard let owner = record.owner, !checkingDeletion else { return }
+        if api.session?.userId == owner.userId {
+            if cancelled { message = "Purchase cancelled." }
+            else { error = transaction.error?.localizedDescription ?? "Purchase could not be completed." }
+        }
+        Task { await reportFailure(recordID: record.id) }
+    }
+
+    private func verifyPurchase(_ record: PurchaseRecord, transactionID: String) async throws {
+        guard let storedOwner = record.owner,
+              record.apiHost == api.configuration.apiBaseURL?.absoluteString else { throw GlamoError.configuration }
+        if Bundle.main.appStoreReceiptURL.flatMap({ try? Data(contentsOf: $0) })?.isEmpty != false {
+            guard !checkingDeletion, api.session != nil else { throw GlamoError.invalidResponse }
+            try await refreshReceipt()
+        }
+        guard let receiptURL = Bundle.main.appStoreReceiptURL, let receipt = try? Data(contentsOf: receiptURL), !receipt.isEmpty else {
+            throw GlamoError.service("Apple’s receipt is unavailable. Retry confirmation when connected.")
+        }
+        let owner = api.session?.userId == storedOwner.userId ? (api.session ?? storedOwner) : storedOwner
+        let body: [String: Any] = ["verificationData": receipt.base64EncodedString(), "purchaseID": record.orderID,
+            "status": "purchased", "transactionId": transactionID]
+            .merging(record.billing.verificationFields) { _, value in value }
+        try await api.confirmPurchaseStatus(body: body, owner: owner)
+        guard let currentIndex = records.firstIndex(where: { $0.id == record.id && $0.owner?.userId == owner.userId }) else {
+            throw GlamoError.unauthorized
+        }
+        var confirmed = records
+        confirmed[currentIndex].confirmedIDs.insert(transactionID)
+        try save(confirmed)
+    }
     private func confirm(_ transaction: SKPaymentTransaction) async {
-        guard ledgerAvailable, !api.deletingAccount, !api.needsNewVisitor,
+        guard ledgerAvailable, !checkingDeletion, !api.deletingAccount, !api.needsNewVisitor,
+              transaction.transactionState == .purchased, !hasFinished(transaction),
               let transactionID = transaction.transactionIdentifier, processing.insert(transactionID).inserted else { return }
         busy = true
         defer {
@@ -637,36 +824,25 @@ final class CommerceStore: NSObject, ObservableObject {
             return
         }
         let record = records[index]
+        guard let owner = record.owner?.userId else {
+            message = nil
+            error = "Purchase is awaiting confirmation. Use Restore purchases to try again."
+            return
+        }
         if !record.confirmedIDs.contains(transactionID) {
             do {
-                guard record.apiHost == api.configuration.apiBaseURL?.absoluteString else { throw GlamoError.configuration }
                 var next = records
                 next[index].originalTransactionID = transaction.original?.transactionIdentifier ?? transactionID
                 next[index].transactionIDs.insert(transactionID)
                 try save(next)
-                if Bundle.main.appStoreReceiptURL.flatMap({ try? Data(contentsOf: $0) })?.isEmpty != false {
-                    try await refreshReceipt()
-                }
-                guard let receiptURL = Bundle.main.appStoreReceiptURL, let receipt = try? Data(contentsOf: receiptURL), !receipt.isEmpty else {
-                    throw GlamoError.service("Apple’s receipt is unavailable. Retry confirmation when connected.")
-                }
-                let owner = api.session?.userId == record.owner.userId ? (api.session ?? record.owner) : record.owner
-                let body: [String: Any] = ["verificationData": receipt.base64EncodedString(), "purchaseID": record.orderID,
-                    "status": "purchased", "transactionId": transactionID]
-                    .merging(record.billing.verificationFields) { _, value in value }
-                try await api.confirmPurchaseStatus(body: body, owner: owner)
-                guard let currentIndex = records.firstIndex(where: { $0.id == record.id }) else { return }
-                var confirmed = records
-                confirmed[currentIndex].confirmedIDs.insert(transactionID)
-                try save(confirmed)
+                try await verifyPurchase(record, transactionID: transactionID)
             } catch {
                 message = nil
                 self.error = "Purchase is awaiting confirmation. Use Restore purchases to try again."
                 return
             }
         }
-        SKPaymentQueue.default().finishTransaction(transaction)
-        let owner = record.owner.userId
+        finish(transaction)
         guard api.session?.userId == owner else { return }
         if let refreshTask { await refreshTask.value }
         guard api.session?.userId == owner, ownerID == owner.value else { return }
@@ -696,6 +872,14 @@ final class CommerceStore: NSObject, ObservableObject {
             request.start()
         }
     }
+    private func loadLedgerIfNeeded() throws {
+        guard !ledgerAvailable else { return }
+        if let data = try SecureStorage.read("purchase-ledger") {
+            records = try JSONDecoder().decode([PurchaseRecord].self, from: data)
+        }
+        ledgerAvailable = true
+    }
+
     private func save(_ next: [PurchaseRecord]) throws {
         guard ledgerAvailable else { throw GlamoError.storage }
         try SecureStorage.write(JSONEncoder().encode(next), key: "purchase-ledger")
@@ -735,38 +919,7 @@ extension CommerceStore: SKProductsRequestDelegate, SKRequestDelegate, SKPayment
         }
     }
     nonisolated func paymentQueue(_ queue: SKPaymentQueue, updatedTransactions transactions: [SKPaymentTransaction]) {
-        Task { @MainActor in
-            for transaction in transactions {
-                switch transaction.transactionState {
-                case .purchased: await confirm(transaction)
-                case .restored: break
-                case .failed:
-                    if processing.isEmpty && !restoring { busy = false }
-                    guard let index = records.firstIndex(where: { $0.id == transaction.payment.applicationUsername }) else {
-                        self.error = "An Apple purchase is awaiting account reconciliation. Its original order could not be identified; it has not been discarded."
-                        continue
-                    }
-                    let cancelled = (transaction.error as? SKError)?.code == .paymentCancelled
-                    var next = records
-                    next[index].abandoned = true
-                    next[index].failure = PurchaseFailure(
-                        status: cancelled ? "canceled" : "error",
-                        transactionID: transaction.transactionIdentifier ?? "",
-                        receipt: Bundle.main.appStoreReceiptURL.flatMap { try? Data(contentsOf: $0) }?.base64EncodedString() ?? "")
-                    do { try save(next) } catch { self.error = error.localizedDescription; continue }
-                    if cancelled { message = "Purchase cancelled." }
-                    else { error = transaction.error?.localizedDescription ?? "Purchase could not be completed." }
-                    queue.finishTransaction(transaction)
-                    let recordID = next[index].id
-                    Task { await reportFailure(recordID: recordID) }
-                case .deferred:
-                    if processing.isEmpty && !restoring { busy = false }
-                    message = "Your purchase is waiting for approval."
-                case .purchasing: busy = true
-                @unknown default: break
-                }
-            }
-        }
+        Task { @MainActor in processTransactions(transactions) }
     }
     nonisolated func paymentQueueRestoreCompletedTransactionsFinished(_ queue: SKPaymentQueue) {
         Task { @MainActor in
@@ -778,7 +931,7 @@ extension CommerceStore: SKProductsRequestDelegate, SKRequestDelegate, SKPayment
             if verified {
                 for transaction in queue.transactions where transaction.transactionState == .restored {
                     if policy?.products.contains(where: { $0.id == transaction.payment.productIdentifier }) == true {
-                        queue.finishTransaction(transaction)
+                        finish(transaction)
                     }
                 }
             }
