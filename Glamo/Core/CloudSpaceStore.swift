@@ -790,7 +790,11 @@ private struct CloudSpaceInventory {
         while true {
             try Task.checkCancellation()
             guard api.session?.userId == owner else { throw GlamoError.unauthorized }
-            let response = try await api.collectionPage(link: link, page: page)
+            let response: LandingResourcePage
+            do { response = try await api.collectionPage(link: link, page: page) }
+            catch is CancellationError { throw CancellationError() }
+            catch GlamoError.unauthorized { throw GlamoError.unauthorized }
+            catch where page > 1 { throw CloudSpaceError.incompleteListing }
             if let total = response.total {
                 guard let number = Int(total.value), number >= 0, expected == nil || expected == number else {
                     throw CloudSpaceError.unavailable
