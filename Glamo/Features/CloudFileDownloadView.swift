@@ -689,9 +689,20 @@ struct CloudSharePanel: View {
 }
 
 struct ActiveShareRows: View {
+    private struct ShareRemoval: Identifiable {
+        let id: String
+        let owner: ServiceID
+        let item: LandingResource
+        let title: String
+    }
+
     let showEmpty: Bool
     @EnvironmentObject private var api: APIClient
     @State private var rows: [LandingResource] = []
+    @State private var rowsOwner: ServiceID?
+    @State private var removal: ShareRemoval?
+    @State private var removing = false
+    @State private var removalFailed = false
     @State private var loading = true
     @State private var failure: String?
     @State private var attempt = 0
@@ -715,14 +726,43 @@ struct ActiveShareRows: View {
                 }
             }
         }.modifier(ToastOverlay(message: $toast))
+        .driveDialog(item: $removal, maxWidth: 420) { target in
+            VStack(alignment: .leading, spacing: 12) {
+                LocalizedText("Stop sharing?").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
+                Text(verbatim: target.title).lineLimit(3).truncationMode(.middle)
+                if let code = target.item.fields["externalLinks"]?.text.nilIfBlank {
+                    Text(verbatim: code).font(.glam(.footnote)).lineLimit(2).truncationMode(.middle).privacySensitive()
+                }
+                LocalizedText("This link will stop working. Your original files will stay in your cloud drive.")
+                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+                if removalFailed {
+                    ErrorNote(message: "Couldn’t confirm that sharing stopped. Refresh to check the link.")
+                    Button {
+                        removal = nil
+                        attempt += 1
+                    } label: { LocalizedText("Refresh") }.buttonStyle(DriveDialogButtonStyle(primary: true))
+                } else {
+                    Button { stopSharing(target) } label: {
+                        if removing { ProgressView() } else { LocalizedText("Stop sharing") }
+                    }.buttonStyle(DriveDialogButtonStyle(destructive: true))
+                }
+                Button { removal = nil } label: { LocalizedText("Cancel") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }.padding(20).foregroundStyle(DriveStyle.ink)
+                .disabled(removing).interactiveDismissDisabled(removing)
+        }
         .task(id: "\(api.session?.userId.value ?? "")-\(attempt)") {
             rows = []
+            rowsOwner = nil
+            removal = nil
+            removing = false
             failure = nil
             loading = true
             guard let owner = api.session?.userId else { loading = false; return }
             do {
                 let items = try await api.activeShares(owner: owner)
                 guard api.session?.userId == owner, !Task.isCancelled else { return }
+                rowsOwner = owner
                 rows = items
             } catch {
                 guard !Task.isCancelled else { return }
@@ -732,10 +772,30 @@ struct ActiveShareRows: View {
         }
     }
 
+    private func stopSharing(_ target: ShareRemoval) {
+        guard !removing, target.owner == api.session?.userId, target.owner == rowsOwner else { return }
+        removing = true
+        Task {
+            do {
+                try await api.stopSharing(target.item, owner: target.owner)
+                guard api.session?.userId == target.owner, removal?.id == target.id else { return }
+                rows.removeAll { $0.fields["id"]?.text == target.id }
+                removing = false
+                removal = nil
+                toast = "Sharing stopped"
+            } catch {
+                guard removal?.owner == target.owner, removal?.id == target.id else { return }
+                removing = false
+                removalFailed = true
+            }
+        }
+    }
+
     private func row(_ item: LandingResource) -> some View {
         let file = item.collection()
         let fields = item.fields
-        let name = file?.title ?? fields["folderName"]?.text ?? fields["name"]?.text ?? L10n.text("Shared files")
+        let channel = fields["channelName"]?.text.nilIfBlank ?? fields["name"]?.text.nilIfBlank
+        let name = file?.title ?? fields["folderName"]?.text.nilIfBlank ?? channel ?? L10n.text("Shared files")
         let source = fields["netDiskInfo"]?.object ?? fields
         let links = [fields["shareUrl"]?.text, fields["shortLink"]?.text, fields["landingPage"]?.text,
                      source["landingPage"]?.text, source["shortLink"]?.text]
@@ -755,6 +815,12 @@ struct ActiveShareRows: View {
                     UIPasteboard.general.string = link
                     toast = "Link copied"
                 }
+            }
+            if let id = fields["id"]?.text.nilIfBlank, let owner = rowsOwner, owner == api.session?.userId {
+                IconButton(symbol: .trash, label: "Stop sharing", tint: GlamoStyle.danger, glyphSize: 17) {
+                    removalFailed = false
+                    removal = ShareRemoval(id: id, owner: owner, item: item, title: name)
+                }.accessibilityHint(Text(verbatim: name))
             }
         }.padding(.vertical, 8)
     }

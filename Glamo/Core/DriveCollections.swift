@@ -13,7 +13,11 @@ final class ShareSafety: ObservableObject {
     func configure(_ user: ServiceID?) {
         guard owner != user else { return }
         owner = user
-        blocked = user.map { Set(UserDefaults.standard.stringArray(forKey: key($0)) ?? []) } ?? []
+        reloadBlocks()
+    }
+
+    func reloadBlocks() {
+        blocked = owner.map { Set(UserDefaults.standard.stringArray(forKey: key($0)) ?? []) } ?? []
     }
 
     func reset() {
@@ -26,10 +30,15 @@ final class ShareSafety: ObservableObject {
     }
 
     func block(_ item: DriveCollection, channel: String? = nil) {
+        saveBlock(item, channel: channel)
+        reloadBlocks()
+    }
+
+    func saveBlock(_ item: DriveCollection, channel: String? = nil) {
         guard let owner else { return }
         let links = [item.id, item.externalLinks, item.openingLink, channel].compactMap { $0?.nilIfBlank }
-        blocked.formUnion(links.map { token($0) })
-        UserDefaults.standard.set(Array(blocked), forKey: key(owner))
+        let saved = Set(UserDefaults.standard.stringArray(forKey: key(owner)) ?? [])
+        UserDefaults.standard.set(Array(saved.union(links.map { token($0) })), forKey: key(owner))
     }
 
     func isBlocked(_ reference: String?) -> Bool {

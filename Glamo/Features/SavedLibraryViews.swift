@@ -1,4 +1,5 @@
 import SwiftUI
+import MessageUI
 import Photos
 @preconcurrency import AVFoundation
 
@@ -486,6 +487,9 @@ struct DriveRemoteVideoRows: View {
     private var rows: some View {
         Group {
             let items = visibleClips
+            if items.isEmpty && !clips.isEmpty {
+                LocalizedText("This share is hidden.").font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+            }
             ForEach(items) { clip in
                 if clip.id != items.first?.id {
                     DriveRowSeparator(leading: viewingHistory ? 88 : 56)
@@ -844,15 +848,53 @@ private struct DriveRemoteDownloadOption: View {
     }
 }
 
+private struct ShareReportMail: UIViewControllerRepresentable {
+    let recipient: String
+    let subject: String
+    let report: String
+    let finish: (MFMailComposeResult) -> Void
+
+    @MainActor
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        let finish: (MFMailComposeResult) -> Void
+        init(finish: @escaping (MFMailComposeResult) -> Void) { self.finish = finish }
+
+        func mailComposeController(_ controller: MFMailComposeViewController,
+                                   didFinishWith result: MFMailComposeResult, error: Error?) {
+            finish(error == nil ? result : .failed)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let controller = MFMailComposeViewController()
+        controller.mailComposeDelegate = context.coordinator
+        controller.setToRecipients([recipient])
+        controller.setSubject(subject)
+        controller.setMessageBody(report, isHTML: false)
+        return controller
+    }
+
+    func updateUIViewController(_ controller: MFMailComposeViewController, context: Context) {}
+}
+
 private struct ShareSafetyDialog: View {
     let item: DriveCollection
     let source: String?
     @EnvironmentObject private var safety: ShareSafety
+    @EnvironmentObject private var api: APIClient
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var reason = "Harmful or explicit content"
     @State private var unavailable = false
     @State private var copied = false
+    @State private var composing = false
+    @State private var sent = false
+    @State private var failed = false
+    @State private var externalMail = false
+    @State private var reporter: ServiceID?
+    private var subject: String { "Ecloud · " + L10n.text("Report by email") }
     private let reasons = ["Harmful or explicit content", "Spam or fraud", "Privacy or copyright", "Other"]
 
     private func reference(_ value: String) -> String {
@@ -862,12 +904,51 @@ private struct ShareSafetyDialog: View {
     }
 
     private var report: String {
-        let codes = [item.id, item.externalLinks, item.openingLink, source].compactMap { $0 }
-            .map(reference).filter { !$0.isEmpty }
-        return "Ecloud\n" + L10n.text(reason) + "\n" + Set(codes).sorted().joined(separator: "\n")
+        let identifiers: [(String, String?)] = [
+            ("ID", item.id), ("externalLinks", item.externalLinks), ("landingPage", item.openingLink), ("source", source)
+        ]
+        var lines = ["Ecloud", L10n.text(reason)]
+        for (field, value) in identifiers {
+            guard let value, let code = reference(value).nilIfBlank else { continue }
+            lines.append("\(field) = \(code)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     var body: some View {
+        Group {
+            if sent {
+                VStack(spacing: 14) {
+                    Glyph(symbol: .check, size: 34, tint: .green)
+                    LocalizedText("Report sent to Ecloud.").font(.glam(.headline))
+                        .accessibilityAddTraits(.isHeader)
+                    LocalizedText("This share is hidden.").font(.glam(.subheadline))
+                        .foregroundStyle(DriveStyle.secondary)
+                    Button { dismiss() } label: { LocalizedText("Done") }
+                        .buttonStyle(DriveDialogButtonStyle(primary: true))
+                }.padding(20).multilineTextAlignment(.center)
+            } else {
+                form
+            }
+        }
+        .sheet(isPresented: $composing) {
+            ShareReportMail(recipient: ShareSafety.contact, subject: subject, report: report) { result in
+                composing = false
+                if result == .sent { reportSent() }
+                failed = result == .failed
+            }
+        }
+        .onDisappear { if sent { safety.reloadBlocks() } }
+        .onChange(of: api.session?.userId) { _, _ in composing = false; dismiss() }
+    }
+
+    private func reportSent() {
+        guard let reporter, reporter == api.session?.userId, !sent else { return }
+        safety.saveBlock(item)
+        sent = true
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             SheetHeading(title: "Report or block", inset: false) { dismiss() }
             Text(verbatim: item.title).font(.glam(.headline)).lineLimit(2).truncationMode(.middle)
@@ -876,6 +957,8 @@ private struct ShareSafetyDialog: View {
                     Button {
                         reason = choice
                         copied = false
+                        externalMail = false
+                        failed = false
                     } label: {
                         HStack {
                             LocalizedText(choice).multilineTextAlignment(.leading)
@@ -888,6 +971,7 @@ private struct ShareSafetyDialog: View {
             LocalizedText("Review the reason and share codes in your email app, then send the report to")
                 .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
             Text(verbatim: ShareSafety.contact).textSelection(.enabled).font(.glam(.footnote, weight: .medium))
+            if failed { ErrorNote(message: "Couldn’t send the report. Please try again.") }
             Button(action: email) { LocalizedText("Report by email") }
                 .buttonStyle(DriveDialogButtonStyle(primary: true))
             if unavailable {
@@ -897,6 +981,10 @@ private struct ShareSafetyDialog: View {
                     UIPasteboard.general.string = report
                     copied = true
                 } label: { LocalizedText(copied ? "Copied" : "Copy report") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }
+            if externalMail || copied {
+                Button(action: reportSent) { LocalizedText("I sent the email") }
                     .buttonStyle(DriveDialogButtonStyle())
             }
             Button {
@@ -917,13 +1005,26 @@ private struct ShareSafetyDialog: View {
     }
 
     private func email() {
+        guard let owner = api.session?.userId else { return }
+        reporter = owner
+        failed = false
+        unavailable = false
+        externalMail = false
+        copied = false
+        if MFMailComposeViewController.canSendMail() {
+            composing = true
+            return
+        }
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = ShareSafety.contact
-        components.queryItems = [URLQueryItem(name: "subject", value: "Ecloud · " + L10n.text("Report by email")),
+        components.queryItems = [URLQueryItem(name: "subject", value: subject),
                                  URLQueryItem(name: "body", value: report)]
         guard let url = components.url else { unavailable = true; return }
-        openURL(url) { accepted in unavailable = !accepted }
+        openURL(url) { accepted in
+            unavailable = !accepted
+            externalMail = accepted
+        }
     }
 }
 

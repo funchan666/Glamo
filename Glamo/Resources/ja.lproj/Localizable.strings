@@ -887,8 +887,8 @@
 "Delete account?" = "アカウントを削除しますか？";
 "Account deleted" = "アカウントを削除しました";
 "Create a new guest account" = "新しいゲストアカウントを作成";
-"This permanently removes your profile and signs you out. Cloud files, shares and orders are retained. Shared links may still work. Save your files and revoke links first." = "プロフィールは完全に削除され、ログアウトします。クラウドのファイル、共有情報、注文履歴は残り、共有リンクは引き続き使える場合があります。先にファイルを保存し、共有リンクを無効にしてください。";
-"Apple will keep billing active subscriptions. Cancel in Apple settings before deleting your account." = "契約中のサブスクリプションは引き続きAppleから請求されます。アカウントを削除する前にAppleの設定で解約してください。";
+"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "必要なファイルを先に保存してください。アカウントにアクセスできなくなり、プロフィールが削除されます。クラウドのファイル、共有情報、注文履歴は残り、共有リンクは引き続き使える場合があります。";
+"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "アカウントを削除しても、Appleのサブスクリプションは解約されません。以下から別途管理できます。";
 "Account deletion could not be confirmed. Please try again." = "削除を確認できませんでした。もう一度お試しください。";
 "Account deleted. Local cleanup will resume before you create a new account." = "アカウントを削除しました。新しいアカウントの作成前に端末内のデータの整理を再開します。";
 "Your Plus subscription is active." = "Plusのサブスクリプションは有効です。";
@@ -913,3 +913,8 @@
 "This share is hidden." = "この共有は非表示です。";
 "This item can’t be shared under the content rules." = "コンテンツ規定により、この項目は共有できません。";
 "Only share files you have permission to distribute. Abusive, explicit or harmful content is prohibited." = "配布する権利があるファイルのみ共有してください。中傷、露骨な表現、有害な内容は禁止されています。";
+"Stop sharing" = "共有を停止";
+"Stop sharing?" = "共有を停止しますか？";
+"This link will stop working. Your original files will stay in your cloud drive." = "このリンクは使用できなくなります。元のファイルはクラウドドライブに残ります。";
+"Couldn’t confirm that sharing stopped. Refresh to check the link." = "共有の停止を確認できませんでした。更新してリンクをご確認ください。";
+"Sharing stopped" = "共有を停止しました";

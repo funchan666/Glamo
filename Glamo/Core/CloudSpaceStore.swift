@@ -186,7 +186,9 @@ final class CloudSpaceStore: ObservableObject {
         guard let safety = source?.shareSafety, let inventory = currentInventory else { throw CloudSpaceError.unavailable }
         let children = current.isFolder ? Dictionary(grouping: inventory.nodes.values, by: \.parentId) : [:]
         var pending = [current]
+        var visited = Set<Int64>()
         while let item = pending.popLast() {
+            guard visited.insert(item.id).inserted else { throw CloudSpaceError.unavailable }
             guard ShareSafety.allowsName(item.name), !safety.isBlocked(item.externalLinks) else {
                 throw GlamoError.service("This item can’t be shared under the content rules.")
             }

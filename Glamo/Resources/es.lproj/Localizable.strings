@@ -887,8 +887,8 @@
 "Delete account?" = "¿Eliminar tu cuenta?";
 "Account deleted" = "Cuenta eliminada";
 "Create a new guest account" = "Crear una cuenta de invitado";
-"This permanently removes your profile and signs you out. Cloud files, shares and orders are retained. Shared links may still work. Save your files and revoke links first." = "Se eliminará tu perfil de forma permanente y se cerrará tu sesión. Se conservarán los archivos en la nube, los elementos compartidos y los pedidos. Los enlaces podrían seguir activos. Guarda tus archivos y desactiva los enlaces antes de continuar.";
-"Apple will keep billing active subscriptions. Cancel in Apple settings before deleting your account." = "Apple seguirá cobrando las suscripciones activas. Cancélalas en los ajustes de Apple antes de eliminar tu cuenta.";
+"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "Guarda tus archivos antes de continuar. Perderás el acceso a esta cuenta y se eliminará tu perfil. Se conservarán los archivos en la nube, los elementos compartidos y los pedidos. Los enlaces compartidos podrían seguir activos.";
+"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "Eliminar tu cuenta no cancela las suscripciones de Apple. Puedes gestionarlas por separado a continuación.";
 "Account deletion could not be confirmed. Please try again." = "No se ha podido confirmar la eliminación. Inténtalo de nuevo.";
 "Account deleted. Local cleanup will resume before you create a new account." = "Cuenta eliminada. Se reanudará la limpieza de datos locales antes de crear otra cuenta.";
 "Your Plus subscription is active." = "Tu suscripción a Plus está activa.";
@@ -913,3 +913,8 @@
 "This share is hidden." = "Este elemento está oculto.";
 "This item can’t be shared under the content rules." = "Las normas de contenido no permiten compartir este elemento.";
 "Only share files you have permission to distribute. Abusive, explicit or harmful content is prohibited." = "Comparte solo archivos que tengas permiso para distribuir. Se prohíbe el contenido abusivo, explícito o dañino.";
+"Stop sharing" = "Dejar de compartir";
+"Stop sharing?" = "¿Dejar de compartir?";
+"This link will stop working. Your original files will stay in your cloud drive." = "Este enlace dejará de funcionar. Tus archivos originales se conservarán en la nube.";
+"Couldn’t confirm that sharing stopped. Refresh to check the link." = "No se pudo confirmar si se dejó de compartir. Actualiza la lista para comprobar el enlace.";
+"Sharing stopped" = "Se dejó de compartir";

@@ -16,6 +16,7 @@ struct DriveBrowser: View {
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var inventory: CloudSpaceStore
+    @EnvironmentObject private var safety: ShareSafety
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -95,7 +96,7 @@ struct DriveBrowser: View {
     private var packageCollections: [DriveCollection] {
         guard currentFolderID == nil || !searchTerm.isEmpty else { return [] }
         return (library.snapshot.packageCollections ?? []).filter {
-            searchTerm.isEmpty || $0.title.localizedStandardContains(searchTerm)
+            safety.allows($0) && (searchTerm.isEmpty || $0.title.localizedStandardContains(searchTerm))
         }
     }
 
@@ -142,6 +143,12 @@ struct DriveBrowser: View {
         }
         .onChange(of: api.session == nil) { _, missing in
             if !missing { needsSearchConnection = false; searchError = nil }
+            if missing && api.needsNewVisitor {
+                leaveSearch()
+                searchRequest = nil
+                query = ""
+                linkDraft = ""
+            }
         }
         .onChange(of: cloudRequest.wrappedValue, initial: true) { _, requested in
             guard requested else { return }

@@ -887,8 +887,8 @@
 "Delete account?" = "Delete account?";
 "Account deleted" = "Account deleted";
 "Create a new guest account" = "Create a new guest account";
-"This permanently removes your profile and signs you out. Cloud files, shares and orders are retained. Shared links may still work. Save your files and revoke links first." = "This permanently removes your profile and signs you out. Cloud files, shares and orders are retained. Shared links may still work. Save your files and revoke links first.";
-"Apple will keep billing active subscriptions. Cancel in Apple settings before deleting your account." = "Apple will keep billing active subscriptions. Cancel in Apple settings before deleting your account.";
+"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work.";
+"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below.";
 "Account deletion could not be confirmed. Please try again." = "Account deletion could not be confirmed. Please try again.";
 "Account deleted. Local cleanup will resume before you create a new account." = "Account deleted. Local cleanup will resume before you create a new account.";
 "Your Plus subscription is active." = "Your Plus subscription is active.";
@@ -913,3 +913,8 @@
 "This share is hidden." = "This share is hidden.";
 "This item can’t be shared under the content rules." = "This item can’t be shared under the content rules.";
 "Only share files you have permission to distribute. Abusive, explicit or harmful content is prohibited." = "Only share files you have permission to distribute. Abusive, explicit or harmful content is prohibited.";
+"Stop sharing" = "Stop sharing";
+"Stop sharing?" = "Stop sharing?";
+"This link will stop working. Your original files will stay in your cloud drive." = "This link will stop working. Your original files will stay in your cloud drive.";
+"Couldn’t confirm that sharing stopped. Refresh to check the link." = "Couldn’t confirm that sharing stopped. Refresh to check the link.";
+"Sharing stopped" = "Sharing stopped";

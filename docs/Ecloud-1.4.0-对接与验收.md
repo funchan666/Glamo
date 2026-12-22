@@ -25,7 +25,11 @@
 | --- | --- |
 | 配置与权益 | `release-package/getV2` 使用 `name=Ecloud`，`user/get` 携带当前 `userId`。搜索、分享资源与目录仍使用 Ecloud 的 `packageName`。 |
 | 邮箱 | 复用 `user/get` 的 `email`。使用当前游客的 Bearer 令牌，向 `POST auth/send-email-code` 提交 `email`，向 `POST auth/bind-email` 提交相同的 `email` 和 4～6 位数字字符串 `code`。两次请求均要求 `code = 0` 且 `data = true`，不自动重发。绑定成功后由客户端发放 24 小时 Plus 并刷新账号权益，已有付费权益时从当前到期时间起算。按游客关联本机钥匙串中的领取记录，保留过期标记。该奖励不产生购买或续费。 |
-| iOS 验单 | 保留 StoreKit 1 交易队列、App 收据和 `/app-api/flow/rights-order/buySuccess`，同一笔订单不提交到 StoreKit 2 的 `buySuccessV2`。 |
+| 注销账号 | 我的 → 注销账号。确认后用当前游客的 Bearer 令牌调用 `POST auth/log-off`，无请求体。仅在 `code = 0` 且 `data = true` 后清理本机账号数据，保留本机文件。再次使用云端功能前由用户主动创建游客。按接口说明，网盘文件、分享和订单仍由服务端保留。注销不会取消 Apple 订阅，确认页提供管理订阅入口。 |
+| iOS 验单与恢复 | 购买保留 StoreKit 1 交易队列、App 收据和 `/app-api/flow/rights-order/buySuccess`。在 Plus 页点「恢复购买」时，即使本机没有旧订单，也会在恢复完成后只读核对 Apple 已验证的有效订阅。客户端恢复 Plus，不补建订单，不调用 `buySuccessV2`，不迁移游客云盘或邮箱赠送权益。 |
+| 停止分享 | 我的 → 我的分享。用户确认后仅对当前账号的有效分享频道用记录编号调用 `DELETE advertisement/delete?id=…`。该请求不自动重试，不删除原始云盘文件。结果不明时可刷新核对。 |
+| 分享举报与屏蔽 | 分享文件或目录的更多菜单可选择原因并打开邮件草稿，用户自行发送。邮件应用不可用时可复制举报内容。可在本机隐藏分享或屏蔽可识别的分享来源，在「帮助与反馈」解除。分享前检查文件名和高风险扩展名，已知子项一并检查。邮件由运营处理，客户端无法执行全站下架或封禁。 |
+| 相册权限 | 仅在用户主动将导出的视频存入照片时按需申请添加权限。拒绝后可以跳转设置，系统限制时显示原因。导入使用系统选择器。 |
 | 搜索与短链 | `search-check` 携带原文 `query` 和翻页游标。外部短链通过 `land-page/info_by_links` 读取详情，目录进入 `land-page/list_by_links_page`。子目录使用 `landingPage` 打开，转存优先使用 `flow_virtual_net_disk`。 |
 | 预估与批量转存 | `POST resource/bind/preview` 逐个传 `externalLinks`，读取 `fileCount`、`selectedBytes`。同批短链去重，核对目标目录已有文件及子树大小。向 `POST resource/bind/batch` 提交 `externalLinks` 数组和 `parentId`，按响应节点、短链、类型、父级和大小核对。异常时重新读取目录，避免自动重发写请求。 |
 | 上传 | `s3/multipart/init/presign/get` 传 `fileName`、`fileSize` 和 `md5`。秒传跳过分片和合并。普通上传通过 `s3/multipart/part/presign/get`、`s3/multipart/complete` 取得签名地址，合并后调用 `POST s3/tvm/complete` 核对对象键。签名请求和存储地址不附带游客令牌。 |

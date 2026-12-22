@@ -887,8 +887,8 @@
 "Delete account?" = "Hapus akun ini?";
 "Account deleted" = "Akun dihapus";
 "Create a new guest account" = "Buat akun tamu baru";
-"This permanently removes your profile and signs you out. Cloud files, shares and orders are retained. Shared links may still work. Save your files and revoke links first." = "Profil akan dihapus permanen dan Anda akan keluar. File cloud, data berbagi, dan pesanan tetap tersimpan. Tautan mungkin masih bisa dibuka. Simpan file dan nonaktifkan tautan terlebih dahulu.";
-"Apple will keep billing active subscriptions. Cancel in Apple settings before deleting your account." = "Apple akan terus menagih langganan aktif. Batalkan di pengaturan Apple sebelum menghapus akun.";
+"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "Simpan file Anda terlebih dahulu. Anda akan kehilangan akses ke akun ini dan profil Anda akan dihapus. File cloud, data berbagi, dan pesanan tetap tersimpan. Tautan berbagi mungkin masih bisa dibuka.";
+"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "Menghapus akun tidak membatalkan langganan Apple. Anda dapat mengelolanya secara terpisah di bawah ini.";
 "Account deletion could not be confirmed. Please try again." = "Penghapusan akun belum dapat dikonfirmasi. Coba lagi.";
 "Account deleted. Local cleanup will resume before you create a new account." = "Akun dihapus. Pembersihan data lokal akan dilanjutkan sebelum akun baru dibuat.";
 "Your Plus subscription is active." = "Langganan Plus Anda aktif.";
@@ -913,3 +913,8 @@
 "This share is hidden." = "Item ini disembunyikan.";
 "This item can’t be shared under the content rules." = "Item ini tidak dapat dibagikan berdasarkan aturan konten.";
 "Only share files you have permission to distribute. Abusive, explicit or harmful content is prohibited." = "Bagikan hanya file yang boleh Anda sebarkan. Konten kasar, eksplisit, atau berbahaya dilarang.";
+"Stop sharing" = "Hentikan berbagi";
+"Stop sharing?" = "Hentikan berbagi?";
+"This link will stop working. Your original files will stay in your cloud drive." = "Tautan ini tidak akan berfungsi lagi. File asli tetap tersimpan di penyimpanan cloud Anda.";
+"Couldn’t confirm that sharing stopped. Refresh to check the link." = "Status berbagi belum dapat dikonfirmasi. Segarkan untuk memeriksa tautan.";
+"Sharing stopped" = "Berbagi dihentikan";

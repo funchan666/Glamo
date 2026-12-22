@@ -887,8 +887,8 @@
 "Delete account?" = "هل تريد حذف الحساب؟";
 "Account deleted" = "تم حذف الحساب";
 "Create a new guest account" = "إنشاء حساب ضيف جديد";
-"This permanently removes your profile and signs you out. Cloud files, shares and orders are retained. Shared links may still work. Save your files and revoke links first." = "سيُحذف ملفك الشخصي نهائيًا وسيتم تسجيل خروجك. ستبقى الملفات السحابية والمشاركات والطلبات، وقد تظل الروابط فعالة. احفظ ملفاتك وألغِ روابط المشاركة أولًا.";
-"Apple will keep billing active subscriptions. Cancel in Apple settings before deleting your account." = "ستواصل Apple تحصيل رسوم الاشتراكات النشطة. ألغِها في إعدادات Apple قبل حذف حسابك.";
+"Save your files first. You’ll lose access to this account and your profile will be deleted. Cloud files, shares and orders will be kept. Shared links may still work." = "احفظ ملفاتك أولًا. ستفقد الوصول إلى هذا الحساب وسيُحذف ملفك الشخصي. ستبقى الملفات السحابية والمشاركات والطلبات، وقد تظل روابط المشاركة فعالة.";
+"Deleting your account won’t cancel any Apple subscriptions. You can manage them separately below." = "لن يؤدي حذف الحساب إلى إلغاء اشتراكات Apple. يمكنك إدارتها بشكل منفصل أدناه.";
 "Account deletion could not be confirmed. Please try again." = "تعذر تأكيد حذف الحساب. حاول مجددًا.";
 "Account deleted. Local cleanup will resume before you create a new account." = "تم حذف الحساب. سيُستأنف تنظيف البيانات المحلية قبل إنشاء حساب جديد.";
 "Your Plus subscription is active." = "اشتراك Plus نشط.";
@@ -913,3 +913,8 @@
 "This share is hidden." = "هذه المشاركة مخفية.";
 "This item can’t be shared under the content rules." = "لا تسمح قواعد المحتوى بمشاركة هذا العنصر.";
 "Only share files you have permission to distribute. Abusive, explicit or harmful content is prohibited." = "لا تشارك إلا الملفات التي تملك إذنًا بتوزيعها. يُحظر المحتوى المسيء أو الفاضح أو الضار.";
+"Stop sharing" = "إيقاف المشاركة";
+"Stop sharing?" = "هل تريد إيقاف المشاركة؟";
+"This link will stop working. Your original files will stay in your cloud drive." = "سيتوقف هذا الرابط عن العمل. ستبقى ملفاتك الأصلية في مساحة التخزين السحابي.";
+"Couldn’t confirm that sharing stopped. Refresh to check the link." = "تعذر تأكيد إيقاف المشاركة. حدّث القائمة للتحقق من الرابط.";
+"Sharing stopped" = "تم إيقاف المشاركة";

@@ -519,6 +519,17 @@ final class APIClient: ObservableObject {
         }
     }
 
+    func stopSharing(_ item: LandingResource, owner: ServiceID) async throws {
+        guard !deletingAccount, session?.userId == owner else { throw GlamoError.unauthorized }
+        guard let id = item.fields["id"]?.text.nilIfBlank, item.fields["type"]?.text == "6",
+              item.fields["sourceType"]?.text == "5", item.fields["status"]?.text == "1" else {
+            throw GlamoError.invalidResponse
+        }
+        let removed: Bool = try await perform("/app-api/ecloud/advertisement/delete", method: "DELETE",
+                                             query: ["id": id], retry: false, scope: .drive(owner))
+        guard removed else { throw GlamoError.invalidResponse }
+    }
+
     func createShare(node: CloudDriveNode, owner: ServiceID, freeLimit: Int?) async throws -> URL {
         guard node.id > 0 else { throw GlamoError.invalidResponse }
         if let freeLimit {
