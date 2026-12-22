@@ -154,7 +154,7 @@ struct AppNavigationHeader: View {
                 if let subtitle { Text(verbatim: subtitle).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary) }
             }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
             Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
-        }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8).background(.bar)
+        }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
     }
 }
 

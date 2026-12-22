@@ -125,7 +125,7 @@ struct EditorSheet: View {
                 SheetHeading(title: exportOnly ? "Export video" : initialTool == .studio ? "Video editor" : initialTool.title, inset: false) {
                     departure.request { dismiss() }
                 }
-                .pageHorizontalMargins().padding(.vertical, 8).background(.bar)
+                .pageHorizontalMargins().padding(.vertical, 8)
                 .disabled(library.importingVideo)
                 EditorWorkspace(initialMovie: initialMovie, initialTool: initialTool, exportOnly: exportOnly)
             }

@@ -1833,7 +1833,7 @@ struct RemoteVideoExportView: View {
         GeometryReader { container in
             VStack(spacing: 0) {
                 SheetHeading(title: "Export video") { if exportingFormat != nil { cancelPrompt = true } else { dismiss() } }
-                    .disabled(job != nil && exportingFormat == nil).background(.bar)
+                    .disabled(job != nil && exportingFormat == nil)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(verbatim: clip.title).font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
