@@ -916,7 +916,7 @@ private struct ShareSafetyDialog: View {
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
             if sent {
                 VStack(spacing: 14) {
                     Glyph(symbol: .check, size: 34, tint: .green)
