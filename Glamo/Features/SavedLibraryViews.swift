@@ -2106,7 +2106,7 @@ private struct SaveDestinationPicker: View {
                 path.append(folder)
                 name = ""
                 creating = false
-                try await space.refresh(api: api, owner: owner, force: true)
+                try await space.refresh(api: api, owner: owner)
             } catch { self.error = UserFacingErrorMapper.message(error) }
         }
     }

@@ -71,6 +71,11 @@ private struct CloudSpaceLifecycle: ViewModifier {
             .onChange(of: owner, initial: true) { _, _ in configure() }
             .onChange(of: commerce.storageMembership) { _, _ in configure() }
             .onChange(of: policy) { _, _ in configure() }
+            .task(id: api.cloudDriveRevision) {
+                guard api.cloudDriveRevision != 0, let owner = api.session?.userId else { return }
+                configure()
+                try? await capacity.refresh(api: api, owner: owner)
+            }
             .onChange(of: phase) { _, newPhase in
                 if newPhase == .active {
                     commerce.reloadEmailBonus()

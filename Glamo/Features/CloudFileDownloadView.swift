@@ -540,7 +540,7 @@ private struct CloudUploadForm: View {
             guard owner == api.session?.userId, commerce.hasVerifiedRightsForCurrentAccount else {
                 throw CloudSpaceError.unavailable
             }
-            try await capacity.refresh(api: api, owner: owner, force: true)
+            try await capacity.refresh(api: api, owner: owner)
             if let destination { try capacity.requireUnlocked(destination) }
             guard var free = capacity.remainingBytes else { throw CloudSpaceError.unavailable }
             let initial = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy)
@@ -575,7 +575,7 @@ private struct CloudUploadForm: View {
                 try await api.uploadCloudFile(file: url, name: url.lastPathComponent, owner: owner, parentID: destination?.id ?? 0,
                                               limits: limits, available: available, checkpoint: checkpoint,
                                               remember: { checkpoint = $0 }, preflight: { size in
-                    try await capacity.refresh(api: api, owner: owner, force: true)
+                    try await capacity.refresh(api: api, owner: owner)
                     guard commerce.hasVerifiedRightsForCurrentAccount, let free = capacity.remainingBytes else {
                         throw CloudSpaceError.unavailable
                     }
@@ -592,7 +592,7 @@ private struct CloudUploadForm: View {
                 progress = 0
                 current += 1
             }
-            try? await capacity.refresh(api: api, owner: owner, force: true)
+            try? await capacity.refresh(api: api, owner: owner)
         } catch is CancellationError { }
         catch TransferRestriction.upload { restrictedFile = validatingFile }
         catch CloudSpaceError.insufficientSpace { insufficient = true }
@@ -674,7 +674,7 @@ struct CloudSharePanel: View {
         do {
             if !commerce.hasVerifiedRightsForCurrentAccount { await commerce.refresh() }
             guard commerce.hasVerifiedRightsForCurrentAccount else { throw CloudSpaceError.unavailable }
-            try await capacity.refresh(api: api, owner: owner, force: true)
+            try await capacity.refresh(api: api, owner: owner)
             try capacity.requireShareable(node, owner: owner)
             let limits = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy)
             let created = try await api.createShare(node: node, owner: owner, freeLimit: limits.activeLinks)

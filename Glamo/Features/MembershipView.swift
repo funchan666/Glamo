@@ -604,7 +604,7 @@ private struct CloudSpaceUsageSummary: View {
         VStack(alignment: .leading, spacing: 6) {
             if let bytes = capacity.capacityBytes {
                 let total = bytes.formatted(.byteCount(style: .file).locale(locale))
-                if let used = capacity.usedBytes {
+                if let used = capacity.displayedUsage {
                     let amount = used == 0 ? "0" : driveBytes(used)
                     Text(verbatim: "\(amount) / \(total)")
                     if bytes > 0 {
@@ -757,7 +757,7 @@ struct CloudSpaceNotice: View {
         .onDisappear {
             if !ads.isPresenting { pendingTask?.cancel() }
         }
-        .fullScreenCover(isPresented: $manage, onDismiss: { Task { await reload() } }) {
+        .fullScreenCover(isPresented: $manage) {
             if let owner = capacity.owner { CloudFolderPage(node: nil, owner: owner) }
         }
         .fullScreenCover(isPresented: $paywall) {

@@ -25,6 +25,7 @@ final class CloudSpaceStore: ObservableObject {
     @Published private var dailyRewards = DailyRewards()
     @Published private(set) var nextReset = CloudSpaceStore.reset(after: Date())
     @Published private var inventory: CloudSpaceInventory?
+    @Published private var lastKnownUsage: Int64?
     @Published private var lockedIDs = Set<Int64>()
     @Published private var unknownIDs = Set<Int64>()
     private var restrictedMoveIDs = Set<Int64>()
@@ -48,6 +49,7 @@ final class CloudSpaceStore: ObservableObject {
     var baseCapacityBytes: Int64? { policy.capacityBytes(isPlus: plus, rewardCount: 0) }
     var hasCurrentInventory: Bool { currentInventory != nil }
     var usedBytes: Int64? { currentInventory?.totalBytes }
+    var displayedUsage: Int64? { usedBytes ?? lastKnownUsage }
     var remainingBytes: Int64? {
         guard let capacityBytes, let usedBytes else { return nil }
         return max(0, capacityBytes - usedBytes)
@@ -71,6 +73,8 @@ final class CloudSpaceStore: ObservableObject {
         return inventory
     }
 
+    private func usageKey(_ owner: ServiceID) -> String { "Ecloud.cloudUsedBytes.v1." + owner.value }
+
     func configure(owner: ServiceID?, isPlus: Bool?, policy: CloudStoragePolicy?) {
         let policy = policy ?? .standard
         let ownerChanged = self.owner != owner
@@ -85,6 +89,8 @@ final class CloudSpaceStore: ObservableObject {
             confirmedCopies = nil
             loadedRevision = nil
             inventory = nil
+            source = nil
+            lastKnownUsage = owner.flatMap { defaults.object(forKey: usageKey($0)) as? Int64 }
             refreshError = nil
         }
         if self.policy != policy { self.policy = policy }
@@ -210,6 +216,8 @@ final class CloudSpaceStore: ObservableObject {
         if let loading, loading.revision == revision {
             try await loading.task.value
             try Task.checkCancellation()
+            guard self.owner == owner, api.session?.userId == owner,
+                  api.cloudDriveRevision == revision else { throw CancellationError() }
             if let link, let inventory = currentInventory, inventory.needsLookup(link) {
                 try await refresh(api: api, owner: owner, resolving: link)
             }
@@ -237,13 +245,19 @@ final class CloudSpaceStore: ObservableObject {
                       api.cloudDriveRevision == revision else { throw CancellationError() }
                 self.loadedRevision = revision
                 self.inventory = updated
+                if let bytes = updated.totalBytes {
+                    if self.lastKnownUsage != bytes {
+                        self.lastKnownUsage = bytes
+                        self.defaults.set(bytes, forKey: self.usageKey(owner))
+                    }
+                } else {
+                    self.refreshError = CloudSpaceError.unavailable.localizedDescription
+                }
                 self.confirmedCopies = nil
                 self.recalculateLocks()
             } catch {
-                if self.generation == ticket {
-                    self.inventory = nil
-                    self.loadedRevision = nil
-                    if !(error is CancellationError) { self.refreshError = error.localizedDescription }
+                if self.generation == ticket, api.cloudDriveRevision == revision, !(error is CancellationError) {
+                    self.refreshError = error.localizedDescription
                 }
                 throw error
             }
@@ -370,7 +384,6 @@ final class CloudSpaceStore: ObservableObject {
         guard !isSaving else { throw CloudSpaceError.unavailable }
         pendingSaves += 1
         defer { pendingSaves -= 1 }
-        try await refresh(api: api, owner: owner, force: true)
         let plan = try await measure(items, api: api, owner: owner, parentID: parentID, repeatSaved: repeatSaved)
         var result = BatchResult()
         let links = plan.files.compactMap(\.externalLinks)
@@ -412,7 +425,7 @@ final class CloudSpaceStore: ObservableObject {
 
             try api.confirmCloudDriveChange(owner: owner)
             revision = api.cloudDriveRevision
-            do { try await refresh(api: api, owner: owner, force: true) }
+            do { try await refresh(api: api, owner: owner) }
             catch {
                 if end < links.count || failure != nil { result.failure = failure ?? error }
                 break

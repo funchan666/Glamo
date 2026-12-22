@@ -1265,7 +1265,7 @@ private struct HomeHistory: View {
         }
         .task(id: [owner?.value, space.owner?.value, String(api.cloudDriveRevision), String(retry)]) {
             guard let owner, space.owner == owner else { return }
-            try? await space.refresh(api: api, owner: owner, force: retry > 0)
+            try? await space.refresh(api: api, owner: owner, force: retry > 0 && space.refreshError != nil)
         }
     }
 
