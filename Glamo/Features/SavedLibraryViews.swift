@@ -218,7 +218,6 @@ private struct DriveRemoteListLabel<Preview: View, Metadata: View>: View {
     let title: String
     let preview: Preview
     let metadata: Metadata
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(title: String, @ViewBuilder preview: () -> Preview, @ViewBuilder metadata: () -> Metadata) {
         self.title = title
@@ -232,7 +231,6 @@ private struct DriveRemoteListLabel<Preview: View, Metadata: View>: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: title).driveFont(15, relativeTo: .subheadline)
                     .foregroundStyle(DriveStyle.ink)
-                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 1).truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
                 metadata.driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -533,7 +531,7 @@ struct DriveRemoteVideoRows: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(verbatim: library.favorites.first(where: { $0.id == clip.id })?.title ?? clip.title)
                                 .driveFont(15, relativeTo: .subheadline)
-                                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).truncationMode(.middle)
+                                .fixedSize(horizontal: false, vertical: true)
                             savedMetadata(record, clip: clip, position: position)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -566,7 +564,7 @@ struct DriveRemoteVideoRows: View {
         let bytes = viewingHistory ? nil : (record?.byteCount ?? clip.byteCount).map(driveBytes)
         let detail = [format, duration, bytes, rowDate].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 2) {
-            if !detail.isEmpty { Text(verbatim: detail).monospacedDigit().lineLimit(2) }
+            if !detail.isEmpty { Text(verbatim: detail).monospacedDigit() }
             if let record, !viewingHistory {
                 LocalizedText(record.state.title)
                     .foregroundStyle(record.state == .failed ? GlamoStyle.danger : record.state == .ready ? DriveStyle.link : DriveStyle.secondary)
@@ -577,6 +575,7 @@ struct DriveRemoteVideoRows: View {
             }
         }
         .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     static func time(_ seconds: Double) -> String {
@@ -653,7 +652,7 @@ struct DriveRemoteVideoActions: View {
             } else if deleting {
                 VStack(alignment: .leading, spacing: 14) {
                     LocalizedText("Remove offline copy?").font(.glam(.headline))
-                    Text(verbatim: title).lineLimit(2).truncationMode(.middle)
+                    Text(verbatim: title).fixedSize(horizontal: false, vertical: true)
                     if let error { ErrorNote(message: error) }
                     DriveDialogActions {
                         Button { deleting = false } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
@@ -950,7 +949,7 @@ private struct ShareSafetyDialog: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             SheetHeading(title: "Report or block", inset: false) { dismiss() }
-            Text(verbatim: item.title).font(.glam(.headline)).lineLimit(2).truncationMode(.middle)
+            Text(verbatim: item.title).font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 ForEach(reasons, id: \.self) { choice in
                     if choice != reasons.first { Divider().overlay(DriveStyle.separator) }
@@ -1070,6 +1069,7 @@ private struct SharedDriveList: View {
 
     @AppStorage("Ecloud.sharedGrid") private var grid = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
     @State private var selectByDefault = true
     @State private var exceptions = Set<String>()
     @State private var activeSave: UUID?
@@ -1107,16 +1107,24 @@ private struct SharedDriveList: View {
     var body: some View {
         Group {
             if let pageFooter {
-                ScrollView {
-                    VStack(spacing: 12) { listing; pageFooter }
-                        .padding(.horizontal, DriveStyle.pageInset).padding(.bottom, 28)
-                        .frame(maxWidth: 680).frame(maxWidth: .infinity)
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !choosingDestination {
-                        saveBar.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
+                GeometryReader { container in
+                    ScrollView {
+                        VStack(spacing: 12) { listing; pageFooter }
+                            .padding(.horizontal, DriveStyle.pageInset).padding(.bottom, 28)
                             .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                    }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if !choosingDestination {
+                            // Keep Save reachable even while the list automatically loads more pages.
+                            let actions = saveBar.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
+                                .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                            ViewThatFits(in: .vertical) {
+                                actions.fixedSize(horizontal: false, vertical: true)
+                                ScrollView { actions }.scrollBounceBehavior(.basedOnSize)
+                            }
+                            .frame(maxHeight: container.size.height / 2)
                             .background(.regularMaterial)
+                        }
                     }
                 }
             } else {
@@ -1346,10 +1354,22 @@ private struct SharedDriveList: View {
             if allSaved || canSelect || !retryFiles.isEmpty {
                 Button { choosingDestination = true } label: {
                     HStack(spacing: 8) {
-                        LocalizedText("Save to").foregroundStyle(DriveStyle.secondary)
-                        Text(verbatim: destination?.name ?? L10n.text("Cloud drive"))
-                            .lineLimit(1).truncationMode(.middle).foregroundStyle(DriveStyle.link)
-                        Spacer()
+                        let label = LocalizedText("Save to").foregroundStyle(DriveStyle.secondary)
+                        let location = Text(verbatim: destination?.name ?? L10n.text("Cloud drive"))
+                            .foregroundStyle(DriveStyle.link)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { label; location }.fixedSize()
+                            VStack(alignment: .leading, spacing: 4) {
+                                label
+                                if let destination {
+                                    DriveInlineTitle(text: destination.name).foregroundStyle(DriveStyle.link)
+                                } else {
+                                    location
+                                }
+                            }
+                        }
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary).rotationEffect(.degrees(180))
                     }.font(.glam(.subheadline)).frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(PressStyle())
@@ -1382,16 +1402,15 @@ private struct SharedDriveList: View {
                             cover(item).frame(width: 44, height: 44)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(verbatim: item.title).font(.glam(.subheadline, weight: .medium))
-                                    .lineLimit(2).truncationMode(.middle)
-                                HStack(spacing: 6) {
-                                    let size = displayedSize(item)
-                                    if item.isFolder {
-                                        LocalizedText("Folder")
-                                        if size != nil { Text(verbatim: "·") }
-                                    }
-                                    if let size { Text(verbatim: driveBytes(size)) }
-                                    badge(item)
-                                }.font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                let kind = item.isFolder ? L10n.text("Folder", language: AppLanguage.from(locale)) : nil
+                                let details = [kind, displayedSize(item).map(driveBytes)].compactMap { $0 }
+                                if !details.isEmpty {
+                                    Text(verbatim: details.joined(separator: " · "))
+                                        .font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                badge(item)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                             if item.isFolder {
                                 Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary)
@@ -1417,6 +1436,7 @@ private struct SharedDriveList: View {
         if failed || isSaved(item) {
             LocalizedText(failed ? "Failed" : "Saved")
                 .font(.glam(.caption, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(failed ? GlamoStyle.danger : Color(red: 0.01, green: 0.43, blue: 0.25))
                 .padding(.horizontal, 8).padding(.vertical, 4).background(.white, in: Capsule())
         }
@@ -1433,7 +1453,6 @@ private struct SharedDriveList: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Button { open(item) } label: {
                         Color.clear.aspectRatio(1.5, contentMode: .fit).overlay { cover(item) }
-                            .overlay(alignment: .topLeading) { badge(item).padding(5) }
                             .overlay(alignment: .bottomLeading) {
                                 if item.isFolder {
                                     Glyph(symbol: .back, size: 12, tint: DriveStyle.link)
@@ -1448,7 +1467,8 @@ private struct SharedDriveList: View {
                         Button { open(item) } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(verbatim: item.title).font(.glam(.footnote, weight: .medium))
-                                    .lineLimit(2, reservesSpace: true).truncationMode(.middle).multilineTextAlignment(.leading)
+                                    .lineLimit(2...).multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 if let size = displayedSize(item) {
                                     Text(verbatim: driveBytes(size)).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
                                 }
@@ -1456,6 +1476,7 @@ private struct SharedDriveList: View {
                         }.buttonStyle(PressStyle())
                         checkbox(item)
                     }
+                    badge(item)
                 }.padding(8).background(.white, in: RoundedRectangle(cornerRadius: 16))
             }
         }
@@ -1734,16 +1755,16 @@ private struct DriveCollectionContents: View {
                     HStack(spacing: 6) {
                         IconButton(symbol: .back, label: "Back", glass: true, glyphSize: 13, action: back)
                         LocalizedText("Shared files").driveFont(18, relativeTo: .headline, weight: .semibold)
-                            .multilineTextAlignment(.center).lineLimit(2).truncationMode(.middle)
+                            .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity)
                         IconButton(symbol: .driveMore, label: "Report or block", glass: true) { reporting = true }
                             .disabled(!safety.allows(collection))
                     }
                     if !trail.isEmpty && safety.allows(collection) {
-                        Text(verbatim: trail.joined(separator: " / "))
+                        DriveInlineTitle(text: trail.joined(separator: " / "))
                             .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
-                            .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                            .textSelection(.enabled)
                             .padding(.horizontal, 12).padding(.top, 12)
                     }
                 }
@@ -1819,7 +1840,7 @@ struct SavedVideoMoveSheet: View {
                 }
             } else {
                 Text(verbatim: library.favorites.first { $0.id == clip.id }?.title ?? clip.title)
-                    .font(.glam(.subheadline)).lineLimit(2).truncationMode(.middle)
+                    .font(.glam(.subheadline)).fixedSize(horizontal: false, vertical: true)
                 MoveDestinationHeader { error = nil; creatingFolder = true }
                 destination(nil)
                 ForEach(library.folders.sorted { path($0.id).localizedStandardCompare(path($1.id)) == .orderedAscending }) { folder in
@@ -1889,7 +1910,7 @@ struct OfflineTransferRow: View {
                     VStack(alignment: .leading, spacing: 3) {
                         if let clip {
                             Text(verbatim: clip.title).font(.glam(.subheadline, weight: .semibold))
-                                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).truncationMode(.middle)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             LocalizedText("Video").driveFont(15, relativeTo: .subheadline)
                         }
@@ -2065,7 +2086,7 @@ struct StorageManagementSheet: View {
         HStack {
             FileThumbnailOrIconView(name: name, hint: audio ? .music : .film).frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: name).font(.glam(.subheadline)).lineLimit(2).truncationMode(.middle)
+                Text(verbatim: name).font(.glam(.subheadline)).fixedSize(horizontal: false, vertical: true)
                 if let size { Text(verbatim: driveBytes(size)).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             IconButton(symbol: .trash, label: "Delete", tint: GlamoStyle.danger, action: remove)
@@ -2341,7 +2362,7 @@ private struct SaveDestinationPicker: View {
                     IconButton(symbol: .back, label: "Back") { path.removeLast(); error = nil }
                 }
                 Text(verbatim: ([L10n.text("Cloud drive")] + path.map(\.name)).joined(separator: " / "))
-                    .lineLimit(2).truncationMode(.middle).font(.glam(.subheadline))
+                    .font(.glam(.subheadline)).fixedSize(horizontal: false, vertical: true)
             }
             if creating {
                 FileNameField(title: "Enter folder name", value: $name)

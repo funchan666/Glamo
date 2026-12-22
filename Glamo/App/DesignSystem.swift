@@ -150,6 +150,21 @@ struct DriveFloatingDialog<Content: View>: View {
     }
 }
 
+/// A long path or filename must not push the controls out of a pinned header.
+struct DriveInlineTitle: View {
+    let text: String
+
+    var body: some View {
+        let title = Text(verbatim: text).fixedSize()
+        ViewThatFits(in: .horizontal) {
+            title
+            ScrollView(.horizontal) { title }
+                .scrollBounceBehavior(.basedOnSize)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct DriveSettingLabel<Label: View, Value: View>: View {
     let label: Label
     let value: Value
@@ -223,11 +238,13 @@ struct DriveDialogActions<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let content: () -> Content
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
-                                                  : AnyLayout(HStackLayout(spacing: 16))
-        layout { content() }
-            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            .minimumScaleFactor(0.75)
+        ViewThatFits(in: .horizontal) {
+            if !typeSize.isAccessibilitySize {
+                HStack(spacing: 16) { content() }
+            }
+            VStack(spacing: 8) { content() }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -826,7 +843,7 @@ struct ToastOverlay: ViewModifier {
                 HStack(spacing: 8) {
                     Glyph(symbol: .check, size: 17, tint: .green)
                     LocalizedText(message).font(.glam(.footnote, weight: .medium)).foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }.padding(.vertical, 12).padding(.horizontal, 20)
                     .background(Color(white: 0.14), in: Capsule())
                     .padding(.horizontal, 16).padding(.bottom, inset > 0 ? inset + 12 : 16)
@@ -843,6 +860,27 @@ struct ToastOverlay: ViewModifier {
     }
 }
 
+extension View {
+    // Let the hint wrap independently of the single-line editor and its submit action.
+    func driveFieldPrompt(_ title: String, isEmpty: Bool, shortTitle: String? = nil,
+                          focus: @escaping () -> Void) -> some View {
+        ZStack(alignment: .leading) {
+            if isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    if shortTitle != nil { LocalizedText(title).fixedSize() }
+                    LocalizedText(shortTitle ?? title).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(DriveStyle.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: focus)
+                .accessibilityHidden(true)
+            }
+            self.accessibilityLabel(LocalizedStringKey(title))
+        }
+    }
+}
+
 struct FileNameField: View {
     let title: String
     @Binding var value: String
@@ -852,9 +890,10 @@ struct FileNameField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            TextField(LocalizedStringKey(title), text: $value)
+            TextField("", text: $value)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .submitLabel(.done).focused($focused).onSubmit(submit)
+                .driveFieldPrompt(title, isEmpty: value.isEmpty) { focused = true }
             if !suffix.isEmpty { Text(verbatim: suffix).foregroundStyle(DriveStyle.secondary) }
             if !value.isEmpty {
                 IconButton(symbol: .close, label: "Clear", tint: DriveStyle.secondary, glyphSize: 12) {

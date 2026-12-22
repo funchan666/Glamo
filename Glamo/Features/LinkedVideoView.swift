@@ -1077,9 +1077,8 @@ private struct ClipPage: View {
     private var playerHeader: some View {
         HStack(alignment: .center, spacing: 10) {
             PlayerExitButton(action: onSwipeExit)
-            Text(verbatim: currentClip.title)
+            DriveInlineTitle(text: currentClip.title)
                 .font(.glam(.footnote, weight: .medium))
-                .lineLimit(2).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .shadow(color: .black.opacity(0.65), radius: 3, y: 1)
                 .accessibilityLabel(currentClip.title)
@@ -1285,17 +1284,13 @@ private struct ClipPage: View {
                 Glyph(symbol: symbol, size: 15, tint: .white)
                     .frame(width: 28, height: 28)
                     .background(color, in: RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 2) {
-                    LocalizedText(title).font(.glam(.subheadline, weight: .medium))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if typeSize.isAccessibilitySize, let value {
-                        Text(verbatim: value).font(.glam(.caption)).foregroundStyle(.white.opacity(0.82))
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !typeSize.isAccessibilitySize, let value {
-                    Text(verbatim: value).font(.glam(.caption)).foregroundStyle(.white.opacity(0.82))
-                        .fixedSize()
+                let label = LocalizedText(title).font(.glam(.subheadline, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let value {
+                    DriveSettingLabel(label: label, value: Text(verbatim: value)
+                        .font(.glam(.caption)).foregroundStyle(.white.opacity(0.82)))
+                } else {
+                    label.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Glyph(symbol: .back, size: 10, tint: .white.opacity(0.82)).rotationEffect(.degrees(180))
             }
@@ -1523,7 +1518,6 @@ private struct LinkedVideoQueue: View {
     let select: (String) -> Void
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.locale) private var locale
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.sharedPreviewOwner) private var sharedOwner
 
     var body: some View {
@@ -1567,7 +1561,6 @@ private struct LinkedVideoQueue: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: clip.title)
                         .font(.glam(.subheadline, weight: current ? .semibold : .medium))
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
                     if current {
                         LocalizedText("Now playing").font(.glam(.caption, weight: .semibold)).foregroundStyle(.white)
                     }

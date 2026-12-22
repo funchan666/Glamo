@@ -59,6 +59,7 @@ struct MembershipView: View {
                     .background(DriveStyle.background, ignoresSafeAreaEdges: [.horizontal, .top])
                 ScrollViewReader { scroll in
                     let footer = bottomBar(pageWidth: pageWidth, compact: paneHeight < 470 && paneWidth >= 300)
+                    let scrollFooter = typeSize.isAccessibilitySize || paneHeight < 320
                     let content = ScrollView {
                         VStack(alignment: .leading, spacing: compact ? 12 : 24) {
                             membershipHeader
@@ -77,15 +78,18 @@ struct MembershipView: View {
                         .padding(.horizontal, DriveStyle.pageInset)
                         .padding(.top, compact ? 2 : 24).padding(.bottom, 12)
                         .frame(maxWidth: pageWidth).frame(maxWidth: .infinity)
+                        if scrollFooter { footer }
                     }
                     .scrollBounceBehavior(.basedOnSize)
 
                     content.safeAreaInset(edge: .bottom, spacing: 0) {
-                        footer
-                            .background(DriveStyle.background, ignoresSafeAreaEdges: [.horizontal, .bottom])
-                            .overlay(alignment: .top) {
-                                GlamoStyle.line.frame(height: 1).allowsHitTesting(false).accessibilityHidden(true)
-                            }
+                        if !scrollFooter {
+                            footer
+                                .background(DriveStyle.background, ignoresSafeAreaEdges: [.horizontal, .bottom])
+                                .overlay(alignment: .top) {
+                                    GlamoStyle.line.frame(height: 1).allowsHitTesting(false).accessibilityHidden(true)
+                                }
+                        }
                     }
                     .onChange(of: feedback) { _, value in
                         if value != nil { scroll.scrollTo("membership.purchaseFeedback", anchor: .bottom) }
@@ -395,9 +399,7 @@ struct AccountView: View {
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var library: LibraryStore
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
-    @Environment(\.layoutDirection) private var layoutDirection
     @State private var cacheMessage: String?
     @State private var copiedAccountID = false
     @State private var paywall = false
@@ -417,11 +419,15 @@ struct AccountView: View {
 
             if api.needsNewVisitor {
                 ScrollView {
-                    NewVisitorButton()
-                        .frame(maxWidth: 420)
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 24)
-                        .containerRelativeFrame(.vertical) { height, _ in max(0, height - bottomOverlayInset) }
+                    ZStack {
+                        Color.clear.containerRelativeFrame(.vertical) { height, _ in max(0, height - bottomOverlayInset) }
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                        NewVisitorButton()
+                            .frame(maxWidth: 420)
+                            .padding(.horizontal, 28)
+                            .padding(.vertical, 24)
+                    }
+                    .padding(.bottom, bottomOverlayInset)
                 }
                 .scrollBounceBehavior(.basedOnSize)
             } else {
@@ -506,8 +512,8 @@ struct AccountView: View {
             else { Text(verbatim: "Ecloud") }
         }
         .driveFont(16, relativeTo: .subheadline, weight: .medium)
-        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-        .truncationMode(.middle)
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
         let badge = Text(verbatim: "Plus")
             .driveFont(10, relativeTo: .caption2, weight: .bold)
             .foregroundStyle(.white)
@@ -563,7 +569,7 @@ struct AccountView: View {
 
     private var disclosureChevron: some View {
         Glyph(symbol: .back, size: 10, tint: DriveStyle.secondary)
-            .rotationEffect(.degrees(layoutDirection == .rightToLeft ? 0 : 180))
+            .rotationEffect(.degrees(180))
             .frame(width: 20, height: 24)
             .accessibilityHidden(true)
     }

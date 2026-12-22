@@ -403,9 +403,8 @@ struct DriveBrowser: View {
                 IconButton(symbol: .back, label: "Parent folder", tint: DriveStyle.ink, glass: true, glyphSize: 13) {
                     openParent(of: folder)
                 }
-                Text(verbatim: folder.name)
-                    .driveFont(20, relativeTo: .headline, weight: .medium).lineLimit(2).truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true)
+                DriveInlineTitle(text: folder.name)
+                    .driveFont(20, relativeTo: .headline, weight: .medium)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
                 IconButton(symbol: .driveMore, label: "Folder options", tint: DriveStyle.ink, glass: true, glyphSize: 15) {
@@ -524,7 +523,7 @@ struct DriveBrowser: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Glyph(symbol: .back, size: 12, tint: GlamoStyle.accent)
-                        .rotationEffect(.degrees(layoutDirection == .leftToRight ? 180 : 0))
+                        .rotationEffect(.degrees(180))
                 }.padding(.horizontal, 12).frame(minHeight: 44)
                     .glamoCard(radius: 12, fill: GlamoStyle.paper).contentShape(Rectangle())
             }.buttonStyle(PressStyle())
@@ -544,7 +543,7 @@ struct DriveBrowser: View {
                 LocalizedText("Files")
                 ForEach(path) { component in
                     Glyph(symbol: .back, size: 9, tint: GlamoStyle.secondary)
-                        .rotationEffect(.degrees(layoutDirection == .leftToRight ? 180 : 0))
+                        .rotationEffect(.degrees(180))
                     Text(verbatim: component.name)
                         .foregroundStyle(component.id == folder.id ? GlamoStyle.accent : GlamoStyle.secondary)
                 }
@@ -657,7 +656,7 @@ struct DriveBrowser: View {
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Glyph(symbol: .back, size: 12, tint: GlamoStyle.accent)
-                    .rotationEffect(.degrees(layoutDirection == .leftToRight ? 180 : 0))
+                    .rotationEffect(.degrees(180))
             }
             .padding(12)
             .frame(minHeight: 68)
@@ -699,7 +698,6 @@ struct DriveBrowser: View {
             HStack(spacing: 8) {
                 if searchFocused || (showingMatches && !searchTerm.isEmpty) {
                     IconButton(symbol: .back, label: "Back", glass: true, glyphSize: 13, action: leaveSearch)
-                        .rotationEffect(.degrees(layoutDirection == .rightToLeft ? 180 : 0))
                 }
                 searchField(compact: compact)
                 if !compact, !searchTerm.isEmpty {
@@ -730,17 +728,20 @@ struct DriveBrowser: View {
     }
 
     private func searchField(compact: Bool) -> some View {
-        let prompt = compact ? "Search" : "Search files, links or codes"
         let shape = Capsule()
         return HStack(spacing: 9) {
             Glyph(symbol: .search, size: 17, tint: DriveStyle.ink)
                 .padding(.leading, 13)
-            TextField("Search files, links or codes", text: $query,
-                      prompt: Text(LocalizedStringKey(prompt)).foregroundColor(DriveStyle.secondary))
+            TextField("", text: $query)
                 .focused($searchFocused)
-                .driveFont(15, relativeTo: .subheadline).submitLabel(.search)
+                .submitLabel(.search)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .onSubmit(submitSearch)
+                .driveFieldPrompt(compact ? "Search" : "Search files, links or codes",
+                                  isEmpty: query.isEmpty, shortTitle: compact ? nil : "Search") {
+                    searchFocused = true
+                }
+                .driveFont(15, relativeTo: .subheadline)
                 .frame(minHeight: 44)
                 .accessibilityLabel("Search files, links or codes")
             if !query.isEmpty {
@@ -864,7 +865,6 @@ struct DriveBrowser: View {
                             Text(verbatim: term).driveFont(16, relativeTo: .subheadline, weight: .medium)
                                 .foregroundStyle(DriveStyle.ink)
                                 .multilineTextAlignment(.leading)
-                                .lineLimit(typeSize.isAccessibilitySize ? 3 : 2).truncationMode(.middle)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -939,8 +939,8 @@ struct DriveBrowser: View {
                     Text(verbatim: entry.name)
                         .driveFont(15, relativeTo: .subheadline, weight: .medium)
                         .foregroundStyle(DriveStyle.ink).multilineTextAlignment(.leading)
-                        .lineLimit(typeSize.isAccessibilitySize || tile ? 2 : 1, reservesSpace: tile)
-                        .truncationMode(.middle)
+                        .lineLimit((tile ? 2 : 1)...)
+                        .fixedSize(horizontal: false, vertical: true)
                     let count = library.directItemCount(in: entry)
                     LocalizedText(count == 1 ? "%@ item" : "%@ items", count.formatted())
                         .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
@@ -1401,7 +1401,7 @@ struct DriveFileCell: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: movie.displayName)
                 .font(.glam(.subheadline, weight: .semibold))
-                .multilineTextAlignment(.leading).lineLimit(2)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             if detail == nil, let position = movie.viewing {
                 Text(verbatim: position.resumeLabel).font(.glam(.caption)).monospacedDigit().foregroundStyle(DriveStyle.secondary)
             } else { DriveFileMetadata(movie: movie, detail: detail) }
@@ -1498,14 +1498,14 @@ private struct DriveBrowserFileCard: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: movie.displayName)
                                 .driveFont(15, relativeTo: .subheadline)
-                                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).truncationMode(.middle)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .multilineTextAlignment(.leading)
                                 .foregroundStyle(DriveStyle.ink)
                             let size = detail == nil ? movie.byteCount.map(driveBytes) : nil
                             let parts = [detail ?? movie.fileExtension.uppercased(), time, size].compactMap { $0?.nilIfBlank }
                             Text(verbatim: parts.joined(separator: " · "))
                                 .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
-                                .lineLimit(2)
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -1525,8 +1525,8 @@ private struct DriveBrowserFileCard: View {
     private var title: some View {
         Text(verbatim: movie.displayName)
             .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(GlamoStyle.ink)
-            .multilineTextAlignment(.leading).lineLimit(2, reservesSpace: tile)
-            .truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading).lineLimit((tile ? 2 : 1)...)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var metadata: some View {
@@ -1573,7 +1573,8 @@ private struct DriveFileMetadata: View {
                     else { [format.isEmpty ? nil : format, duration, detail ?? movie.byteCount.map(driveBytes)].compactMap { $0 } }
         Text(verbatim: parts.joined(separator: " · "))
             .font(.glam(.caption)).monospacedDigit()
-            .foregroundStyle(GlamoStyle.secondary).lineLimit(2)
+            .foregroundStyle(GlamoStyle.secondary)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -1958,7 +1959,7 @@ struct DriveActivityView: View {
                     DriveMeter(value: progress, thickness: 6)
                     if !batch.currentName.isEmpty {
                         Text(verbatim: batch.currentName).font(.glam(.subheadline, weight: .semibold))
-                            .foregroundStyle(GlamoStyle.ink).lineLimit(2).truncationMode(.middle)
+                            .foregroundStyle(GlamoStyle.ink).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 let failureCount = batch.failures.count
@@ -2382,7 +2383,7 @@ struct DriveItemSheet: View {
             case .remove:
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: currentName).driveFont(15, relativeTo: .subheadline, weight: .medium)
-                        .lineLimit(3).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                     if case .folder(let folder) = current, removalDetails.containsItems {
                         let count = library.directItemCount(in: folder)
                         LocalizedText(count == 1 ? "%@ item" : "%@ items", count.formatted())
@@ -2545,7 +2546,7 @@ struct DriveItemSheet: View {
 
     private var moveSummary: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: currentName).font(.glam(.headline)).lineLimit(2).truncationMode(.middle)
+            Text(verbatim: currentName).font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
             Divider().overlay(GlamoStyle.line)
             VStack(alignment: .leading, spacing: 3) {
                 LocalizedText("Current location")
@@ -2786,7 +2787,8 @@ struct DriveNameForm: View {
             if !creatingFolder {
                 VStack(alignment: .leading, spacing: 3) {
                     LocalizedText("Current name").driveFont(12, relativeTo: .caption, weight: .medium)
-                    Text(verbatim: startingName).driveFont(14, relativeTo: .subheadline).lineLimit(3).truncationMode(.middle)
+                    Text(verbatim: startingName).driveFont(14, relativeTo: .subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                 }.foregroundStyle(DriveStyle.secondary).accessibilityElement(children: .combine)
                     .padding(.horizontal, 16)
             }

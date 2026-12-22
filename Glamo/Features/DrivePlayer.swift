@@ -328,9 +328,8 @@ struct DrivePlayerView: View {
         HStack(spacing: 10) {
             minimizeButton(overVideo: true)
 
-            Text(verbatim: movie.displayName)
+            DriveInlineTitle(text: movie.displayName)
                 .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(.white)
-                .lineLimit(1).truncationMode(.middle)
                 .shadow(color: .black.opacity(0.68), radius: 3, y: 1)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
@@ -352,7 +351,7 @@ struct DrivePlayerView: View {
         HStack(spacing: 10) {
             minimizeButton().layoutPriority(1)
             if showsFileTitle {
-                fileTitle(movie)
+                fileTitle(movie, pinned: true)
             } else {
                 Spacer(minLength: 0)
             }
@@ -408,15 +407,18 @@ struct DrivePlayerView: View {
         .accessibilityLabel("Back to mini player")
     }
 
-    private func fileTitle(_ movie: PracticeRecording) -> some View {
+    private func fileTitle(_ movie: PracticeRecording, pinned: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: movie.displayName)
-                .font(.glam(.headline)).foregroundStyle(GlamoStyle.ink)
-                .lineLimit(typeSize.isAccessibilitySize ? 3 : 2).truncationMode(.middle)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            Group {
+                if pinned { DriveInlineTitle(text: movie.displayName) }
+                else { Text(verbatim: movie.displayName) }
+            }
+            .font(.glam(.headline)).foregroundStyle(GlamoStyle.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
             if let folder = library.folders.first(where: { $0.id == movie.folderID }) {
-                Text(verbatim: folder.name)
+                if pinned { DriveInlineTitle(text: folder.name) }
+                else { Text(verbatim: folder.name) }
             } else {
                 LocalizedText("On this device")
             }
@@ -429,7 +431,6 @@ struct DrivePlayerView: View {
 private struct DrivePlayerQueue: View {
     @ObservedObject var playback: PlaybackController
     @Binding var isExpanded: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
     let files: [PracticeRecording]
     let current: PracticeRecording
@@ -451,7 +452,6 @@ private struct DrivePlayerQueue: View {
         let summary = VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: current.displayName)
                 .font(.glam(.subheadline, weight: .medium)).foregroundStyle(GlamoStyle.ink)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
             LocalizedText(status)
                 .font(.glam(.footnote, weight: .semibold))
                 .foregroundStyle(playback.error == nil ? DriveStyle.link : GlamoStyle.danger)
@@ -548,7 +548,6 @@ private struct DriveQueueRow: View {
                 Text(verbatim: file.displayName)
                     .font(.glam(.subheadline, weight: active ? .semibold : .regular))
                     .foregroundStyle(GlamoStyle.ink)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
                 LocalizedText("Duration · %@", duration)
                     .font(.glam(.footnote)).monospacedDigit().foregroundStyle(GlamoStyle.secondary)
@@ -826,7 +825,6 @@ struct DrivePlaybackEndNotice: View {
 struct DrivePlaybackActivityNotice: View {
     let title: String
     let buffering: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var revealed = false
 
     var body: some View {
@@ -838,7 +836,6 @@ struct DrivePlaybackActivityNotice: View {
             }
             Text(verbatim: title)
                 .font(.glam(.subheadline)).foregroundStyle(.white.opacity(0.86))
-                .lineLimit(typeSize.isAccessibilitySize ? 3 : 2).truncationMode(.middle)
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -1274,7 +1271,10 @@ struct DriveVideoBottomOverlay<Content: View>: View {
         GeometryReader { canvas in
             let width: CGFloat = landscape && !typeSize.isAccessibilitySize && !centered ? 248 : 410
             let bottom = centered ? 0 : min(bottomClearance, max(0, canvas.size.height - headerHeight - 86))
-            let availableHeight = max(0, canvas.size.height - bottom - headerHeight - 24)
+            let capacity = max(0, canvas.size.height - bottom - 24)
+            let scrollHeader = headerHeight > capacity / 2
+            let availableHeight = max(0, capacity - (scrollHeader ? 0 : headerHeight))
+            let heading = header.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
             let alignment: Alignment = centered ? .center : landscape ? .bottomTrailing : .bottom
 
             ZStack {
@@ -1282,12 +1282,15 @@ struct DriveVideoBottomOverlay<Content: View>: View {
                     .contentShape(Rectangle()).onTapGesture(perform: close)
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
-                    header.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+                    if !scrollHeader { heading }
                     ScrollView {
-                        content()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8).padding(.bottom, 28)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
+                        VStack(spacing: 0) {
+                            if scrollHeader { heading }
+                            content()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8).padding(.bottom, 28)
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(height: min(bodyHeight, availableHeight))
@@ -1399,7 +1402,7 @@ struct DrivePlayerTimes: View {
         Group {
             if compact {
                 Text(verbatim: "\(elapsed) / \(total)")
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.glam(.caption2, weight: .medium))
             } else {
                 HStack(spacing: 8) {
@@ -1439,8 +1442,7 @@ struct DriveMiniPlayer: View {
                 Button(action: expand) {
                     HStack(spacing: 8) {
                         if !typeSize.isAccessibilitySize { preview }
-                        Text(verbatim: movie.displayName).font(.glam(.subheadline, weight: .semibold))
-                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).truncationMode(.middle)
+                        DriveInlineTitle(text: movie.displayName).font(.glam(.subheadline, weight: .semibold))
                             .foregroundStyle(DriveStyle.ink).frame(maxWidth: .infinity, alignment: .leading)
                         Glyph(symbol: .driveExpand, size: 17, tint: DriveStyle.link)
                     }.frame(minHeight: 44).contentShape(Rectangle())

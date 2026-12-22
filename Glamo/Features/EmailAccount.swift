@@ -300,9 +300,11 @@ struct EmailAccountSheet: View {
                 Text(verbatim: sentTo).font(.glam(.body, weight: .semibold)).privacySensitive()
                     .fixedSize(horizontal: false, vertical: true)
             }
-            TextField("Verification code", text: $code)
+            TextField("", text: $code)
                 .textContentType(.oneTimeCode).keyboardType(.numberPad)
-                .focused($focus, equals: .code).glamoField().privacySensitive()
+                .focused($focus, equals: .code)
+                .driveFieldPrompt("Verification code", isEmpty: code.isEmpty) { focus = .code }
+                .glamoField().privacySensitive()
                 .disabled(submitting)
                 .onChange(of: code) { _, value in
                     let digits = value.unicodeScalars.filter { CharacterSet.decimalDigits.contains($0) }
@@ -337,10 +339,12 @@ struct EmailAccountSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else { explanation }
-            TextField(LocalizedStringKey(linked == nil ? "Email address" : "New email address"), text: $address)
+            TextField("", text: $address)
                 .textContentType(.emailAddress).keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .focused($focus, equals: .address).submitLabel(.send).onSubmit { submit(binding: false) }
+                .driveFieldPrompt(linked == nil ? "Email address" : "New email address",
+                                  isEmpty: address.isEmpty) { focus = .address }
                 .glamoField().privacySensitive().disabled(submitting)
                 .onChange(of: address) { _, _ in error = nil }
                 .onChange(of: focus) { old, _ in

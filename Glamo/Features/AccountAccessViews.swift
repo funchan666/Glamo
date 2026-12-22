@@ -153,7 +153,8 @@ struct AppNavigationHeader: View {
                 LocalizedText(title).driveFont(18, relativeTo: .headline, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle { Text(verbatim: subtitle).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary) }
-            }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
             Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
         }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
     }
@@ -215,9 +216,8 @@ struct PolicyBrowser: View {
                 HStack(spacing: 12) {
                     IconButton(symbol: .back, label: "Back") { state.goBack() }
                         .disabled(!state.canGoBack)
-                    Text(verbatim: state.currentURL?.host ?? document.url.host ?? "")
+                    DriveInlineTitle(text: state.currentURL?.host ?? document.url.host ?? "")
                         .font(.glam(.footnote)).foregroundStyle(GlamoStyle.secondary)
-                        .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }
                 .padding(.trailing, 14)

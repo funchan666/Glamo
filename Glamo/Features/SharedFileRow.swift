@@ -11,7 +11,7 @@ struct CloudResourceFileRow: View {
                                         folder: item.isFolder, hint: item.isSharedVideo ? .film : nil)
                     .frame(width: 40, height: 40)
                 Text(verbatim: item.title).driveFont(15, relativeTo: .subheadline)
-                    .lineLimit(2).truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, 8)
@@ -186,8 +186,8 @@ struct CloudMediaHeader: View {
     var body: some View {
         HStack(spacing: 12) {
             IconButton(symbol: .back, label: "Back", tint: .primary, glass: true) { dismiss() }
-            Text(verbatim: title).driveFont(18, relativeTo: .headline, weight: .semibold)
-                .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            DriveInlineTitle(text: title).driveFont(18, relativeTo: .headline, weight: .semibold)
+                .frame(maxWidth: .infinity)
             if showsActions, let actions {
                 IconButton(symbol: .driveMore, label: "File options", tint: .primary, glass: true) { options = true }
                     .driveDialog(isPresented: $options) {

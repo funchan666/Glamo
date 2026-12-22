@@ -307,13 +307,11 @@ struct CloudDriveListing: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline)
-                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2, reservesSpace: !withCover)
-                    .truncationMode(.middle)
+                    .lineLimit((withCover ? 1 : 2)...)
                 if !detail.isEmpty {
                     Text(verbatim: detail)
                         .driveFont(12, relativeTo: .caption, weight: locked ? .semibold : .regular)
                         .foregroundStyle(locked ? GlamoStyle.danger : DriveStyle.secondary)
-                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -585,18 +583,28 @@ struct CloudFolderPage: View {
             VStack(spacing: 8) {
                 HStack {
                     IconButton(symbol: .back, label: node == nil ? "Back" : "Parent folder", glass: true) { dismiss() }
-                    Text(verbatim: title).driveFont(18, relativeTo: .headline, weight: .semibold)
-                        .lineLimit(2).truncationMode(.middle).frame(maxWidth: .infinity)
-                        .accessibilityAddTraits(.isHeader)
+                    Group {
+                        if node == nil {
+                            LocalizedText("Cloud drive").multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            DriveInlineTitle(text: title)
+                        }
+                    }
+                    .driveFont(18, relativeTo: .headline, weight: .semibold)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(.isHeader)
                     IconButton(symbol: .driveAdd, label: "Add files", glass: true) { adding = true }
                         .disabled(locked)
                 }
-                if !parentPath.isEmpty {
-                    Text(verbatim: (parentPath + [title]).joined(separator: " / "))
-                        .driveFont(13, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
                 ScrollView {
+                    if !parentPath.isEmpty {
+                        Text(verbatim: (parentPath + [title]).joined(separator: " / "))
+                            .driveFont(13, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.bottom, 8)
+                    }
                     let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
                     let width = container.size.width - pane.leading - pane.trailing
                     CloudDriveListing(owner: owner, parentID: folderID, refresh: refresh,
@@ -716,7 +724,7 @@ struct CloudDriveEditor: View {
                     }
                 }
                 .driveFont(20, relativeTo: .headline, weight: .semibold)
-                .lineLimit(3).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if mode == .actions {
                     ModalCloseButton { dismiss() }
@@ -773,7 +781,7 @@ struct CloudDriveEditor: View {
             case .move:
                 if let node {
                     LocalizedText("Moving: %@", node.name).driveFont(15, relativeTo: .body)
-                        .lineLimit(3).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                     Divider().overlay(GlamoStyle.line)
                     HStack(alignment: .center, spacing: 8) {
                         if !destinations.isEmpty {

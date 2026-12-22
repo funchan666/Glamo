@@ -601,19 +601,21 @@ private struct GlamoTabDock: View {
     }
 
     private var buttons: some View {
-        let labelLayout = compact ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 2))
-        return HStack(spacing: itemSpacing) {
+        HStack(spacing: itemSpacing) {
             ForEach(GlamoTab.allCases, id: \.self) { item in
                 let selected = selection == item
                 Button { selection = item } label: {
-                    labelLayout {
-                        Image(item.symbol.assetName).renderingMode(.template).resizable().scaledToFit()
-                            .frame(width: 20, height: 20)
-                            .accessibilityHidden(true)
-                        LocalizedText(item.name).driveFont(10, relativeTo: .caption2, weight: .medium)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2).minimumScaleFactor(0.8)
-                            .fixedSize(horizontal: false, vertical: true)
+                    let icon = Image(item.symbol.assetName).renderingMode(.template).resizable().scaledToFit()
+                        .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
+                    let title = LocalizedText(item.name).driveFont(10, relativeTo: .caption2, weight: .medium)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ViewThatFits(in: .horizontal) {
+                        if compact {
+                            HStack(spacing: 6) { icon; title.fixedSize() }
+                        }
+                        VStack(spacing: 2) { icon; title }
                     }
                     .foregroundStyle(selected ? DriveStyle.link : DriveStyle.ink)
                     .shadow(color: selected ? .clear : .white.opacity(0.7), radius: 1)

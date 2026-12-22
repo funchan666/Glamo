@@ -426,7 +426,7 @@ private struct CloudUploadForm: View {
                 VStack(alignment: .leading, spacing: 14) {
                     SheetHeading(title: "Upload limit reached", inset: false) { restrictedFile = nil }
                     Text(verbatim: file.lastPathComponent)
-                        .font(.glam(.headline)).lineLimit(2).truncationMode(.middle)
+                        .font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
                     if let size = sizes[file] {
                         Text(verbatim: driveBytes(size)).foregroundStyle(DriveStyle.secondary)
                     }
@@ -472,7 +472,7 @@ private struct CloudUploadForm: View {
                         FileThumbnailOrIconView(name: files[index].lastPathComponent).frame(width: 36, height: 36)
                         VStack(alignment: .leading) {
                             Text(verbatim: files[index].lastPathComponent).font(.glam(.subheadline))
-                                .lineLimit(2).truncationMode(.middle)
+                                .fixedSize(horizontal: false, vertical: true)
                             if let size = sizes[files[index]] {
                                 Text(verbatim: driveBytes(size)).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
                             }
@@ -487,7 +487,7 @@ private struct CloudUploadForm: View {
                     }
                 }
             } else if !finished {
-                Text(verbatim: files[current].lastPathComponent).lineLimit(2).truncationMode(.middle)
+                Text(verbatim: files[current].lastPathComponent).fixedSize(horizontal: false, vertical: true)
                 let value = (Double(current) + progress) / Double(max(1, files.count))
                 ProgressView(value: value).tint(DriveStyle.link)
                 if let size = sizes[files[current]], uploadedBytes > 0 {
@@ -627,7 +627,7 @@ struct CloudSharePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SheetHeading(title: restricted ? "Share link limit reached" : link == nil ? "Share link" : "Share link ready", inset: false) { dismiss() }
-            Text(verbatim: node.name).font(.glam(.headline)).lineLimit(3).truncationMode(.middle)
+            Text(verbatim: node.name).font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
             if !restricted {
                 LocalizedText(node.isFolder ? "Anyone with this link can access the shared files." : "Anyone with this link can access this file.")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
@@ -725,9 +725,12 @@ struct ActiveShareRows: View {
                     .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
                     .frame(maxWidth: .infinity)
             } else if rows.isEmpty && showEmpty {
-                DriveWorkspaceEmpty(artwork: "DriveLinkEmptyArtwork", artworkWidth: 136,
-                                    title: "No sharing history yet", message: "Files you share will appear here.") { EmptyView() }
-                    .containerRelativeFrame(.vertical) { height, _ in max(0, height - 40) }
+                ZStack {
+                    Color.clear.containerRelativeFrame(.vertical) { height, _ in max(0, height - 40) }
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                    DriveWorkspaceEmpty(artwork: "DriveLinkEmptyArtwork", artworkWidth: 136,
+                                        title: "No sharing history yet", message: "Files you share will appear here.") { EmptyView() }
+                }
             } else {
                 ForEach(rows.indices, id: \.self) { index in
                     if index > 0 { DriveRowSeparator() }
@@ -738,9 +741,10 @@ struct ActiveShareRows: View {
         .driveDialog(item: $removal, maxWidth: 420) { target in
             VStack(alignment: .leading, spacing: 12) {
                 LocalizedText(removalFailed ? "Couldn’t stop sharing" : "Stop sharing?").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
-                Text(verbatim: target.title).lineLimit(3).truncationMode(.middle)
+                Text(verbatim: target.title).fixedSize(horizontal: false, vertical: true)
                 if let code = target.item.fields["externalLinks"]?.text.nilIfBlank {
-                    LocalizedText("Share code: %@", code).font(.glam(.footnote)).lineLimit(2).truncationMode(.middle).privacySensitive()
+                    LocalizedText("Share code: %@", code).font(.glam(.footnote))
+                        .fixedSize(horizontal: false, vertical: true).privacySensitive()
                 }
                 LocalizedText(target.item.collection()?.isFolder == false
                               ? "This link will stop working. The original file will stay in your cloud drive."
@@ -818,7 +822,8 @@ struct ActiveShareRows: View {
             FileThumbnailOrIconView(name: name, url: item.coverURL, folder: file?.isFolder == true,
                                     hint: file?.isSharedVideo == true ? .film : nil).frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: name).font(.glam(.subheadline, weight: .medium)).lineLimit(2).truncationMode(.middle)
+                Text(verbatim: name).font(.glam(.subheadline, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
                 if let size = file?.byteCount { Text(verbatim: driveBytes(size)).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if let link {

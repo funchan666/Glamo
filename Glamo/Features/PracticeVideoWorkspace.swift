@@ -298,7 +298,7 @@ struct EditorWorkspace: View {
         let shape = RoundedRectangle(cornerRadius: 22)
         let title = Text(verbatim: completedExport?.displayName ?? movie.displayName)
             .font(.glam(.headline)).foregroundStyle(GlamoStyle.ink)
-            .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
         return VStack(spacing: 0) {
@@ -414,7 +414,8 @@ struct EditorWorkspace: View {
         return Button { tool = name } label: {
             LocalizedText(name)
                 .font(.glam(.subheadline, weight: .semibold))
-                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: !export, vertical: true)
                 .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
                 .foregroundStyle(active ? GlamoStyle.onAccent : export ? GlamoStyle.accent : GlamoStyle.ink)
                 .background(active ? GlamoStyle.accent : export ? GlamoStyle.paperMuted : .clear,
@@ -838,7 +839,7 @@ struct LocalMediaLabel: View {
             LocalMediaThumbnail(movie: movie)
             VStack(alignment: .leading, spacing: 5) {
                 Text(verbatim: movie.title).font(.glam(.subheadline, weight: .semibold))
-                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                 Text(verbatim: metadata)
                     .fixedSize(horizontal: false, vertical: true)
                 .font(.glam(.caption)).foregroundStyle(GlamoStyle.secondary)
@@ -1026,8 +1027,9 @@ struct ExportResultStatusCard<Actions: View>: View {
                     else if let source { FileThumbnailOrIconView(name: source.title, url: source.coverURL, hint: .film) }
                 }.frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: file?.displayName ?? source?.title ?? "").lineLimit(3).truncationMode(.middle)
+                    Text(verbatim: file?.displayName ?? source?.title ?? "")
                         .font(.glam(.subheadline, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
                     if let file {
                         let detail = [file.fileExtension.uppercased(), file.byteCount.map(driveBytes)].compactMap { $0 }
                         Text(verbatim: detail.joined(separator: " · ")).font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
