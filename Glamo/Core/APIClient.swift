@@ -111,7 +111,7 @@ enum InstallationIdentity {
 @MainActor
 final class APIClient: ObservableObject {
     let emailAccount = EmailAccount()
-    let uploadSizes = ConfirmedUploadSizes()
+    let confirmedCloudSizes = ConfirmedCloudSizes()
     @Published private(set) var session: VisitorSession? {
         didSet { emailAccount.configure(owner: session?.userId) }
     }
@@ -504,7 +504,7 @@ final class APIClient: ObservableObject {
             query["keyword"] = keyword
         }
         var result: CloudDrivePage = try await perform(Self.cloudResourcePath + "/tree/page", query: query, scope: .drive(owner))
-        result.applyConfirmedSizes(uploadSizes, owner: owner)
+        result.applyConfirmedSizes(confirmedCloudSizes, owner: owner)
         return result
     }
 
@@ -558,7 +558,7 @@ final class APIClient: ObservableObject {
         let deleted: Bool = try await perform(Self.cloudResourcePath, method: "DELETE", query: ["id": String(id)],
                                               retry: false, scope: .drive(owner))
         guard deleted else { throw GlamoError.invalidResponse }
-        uploadSizes.remove(owner: owner, id: id)
+        confirmedCloudSizes.remove(owner: owner, id: id)
         try confirmCloudDriveChange(owner: owner)
     }
 

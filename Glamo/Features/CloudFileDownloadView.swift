@@ -540,7 +540,7 @@ private struct CloudUploadForm: View {
             guard owner == api.session?.userId, commerce.hasVerifiedRightsForCurrentAccount else {
                 throw CloudSpaceError.unavailable
             }
-            try await capacity.refresh(api: api, owner: owner)
+            try await capacity.prepareForWrite(api: api, owner: owner)
             if let destination { try capacity.requireUnlocked(destination) }
             guard var free = capacity.remainingBytes else { throw CloudSpaceError.unavailable }
             let initial = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy)

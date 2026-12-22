@@ -109,7 +109,7 @@ extension APIClient {
                   Int64(record.parentId.value) == parentID, Int64(record.fileSize.value) == size else {
                 throw CloudVideoUploadError.confirmationUncertain
             }
-            uploadSizes.record(owner: owner, id: id, parentID: parentID, flowID: record.id?.value, bytes: size)
+            confirmedCloudSizes.record(owner: owner, id: id, parentID: parentID, flowID: record.id?.value, bytes: size)
             try confirmCloudDriveChange(owner: owner)
             progress(1)
         } catch let error as TransferRestriction { throw error }

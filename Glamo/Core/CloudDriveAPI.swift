@@ -134,9 +134,9 @@ struct CloudDrivePage: Decodable {
     let total: Int
 
     @MainActor
-    mutating func applyConfirmedSizes(_ uploads: ConfirmedUploadSizes, owner: ServiceID) {
+    mutating func applyConfirmedSizes(_ sizes: ConfirmedCloudSizes, owner: ServiceID) {
         for index in list.indices where !list[index].isFolder && (list[index].fileSize ?? 0) <= 0 {
-            if let bytes = uploads.size(for: list[index], owner: owner) {
+            if let bytes = sizes.size(for: list[index], owner: owner) {
                 list[index].fileSize = bytes
             }
         }
@@ -152,7 +152,7 @@ struct CloudDrivePage: Decodable {
 }
 
 @MainActor
-final class ConfirmedUploadSizes {
+final class ConfirmedCloudSizes {
     private struct Entry: Codable {
         let nodeID: Int64
         let flowID: String?
@@ -181,12 +181,29 @@ final class ConfirmedUploadSizes {
     }
 
     func record(owner: ServiceID, id: Int64, parentID: Int64, flowID: String?, bytes: Int64) {
+        pendingParents[owner, default: [:]][id] = parentID
+        store([Entry(nodeID: id, flowID: flowID, bytes: bytes)], owner: owner)
+    }
+
+    func recordBindings(_ nodes: [CloudDriveNode], owner: ServiceID) {
+        var files: [Entry] = []
+        for node in nodes {
+            pendingParents[owner, default: [:]][node.id] = node.parentId
+            if !node.isFolder, let bytes = node.fileSize, bytes > 0 {
+                files.append(Entry(nodeID: node.id, flowID: node.flowNetDiskId, bytes: bytes))
+            }
+        }
+        store(files, owner: owner)
+    }
+
+    private func store(_ files: [Entry], owner: ServiceID) {
+        guard !files.isEmpty else { return }
         load(owner)
-        entries.removeAll { $0.nodeID == id }
-        entries.append(Entry(nodeID: id, flowID: flowID, bytes: bytes))
+        let ids = Set(files.map(\.nodeID))
+        entries.removeAll { ids.contains($0.nodeID) }
+        entries.append(contentsOf: files)
         if entries.count > 512 { entries.removeFirst(entries.count - 512) }
         defaults.set(try? JSONEncoder().encode(entries), forKey: key(owner))
-        pendingParents[owner, default: [:]][id] = parentID
     }
 
     func awaitingGlobalListing(owner: ServiceID, listed: Set<Int64>) -> [Int64: Int64] {
@@ -195,7 +212,7 @@ final class ConfirmedUploadSizes {
     }
 
     func remove(owner: ServiceID, id: Int64) {
-        pendingParents[owner]?.removeValue(forKey: id)
+        pendingParents[owner] = pendingParents[owner]?.filter { $0.key != id && $0.value != id }
         load(owner)
         guard let index = entries.firstIndex(where: { $0.nodeID == id }) else { return }
         entries.remove(at: index)

@@ -49,7 +49,10 @@ final class CloudSpaceStore: ObservableObject {
     var baseCapacityBytes: Int64? { policy.capacityBytes(isPlus: plus, rewardCount: 0) }
     var hasCurrentInventory: Bool { currentInventory != nil }
     var usedBytes: Int64? { currentInventory?.totalBytes }
-    var displayedUsage: Int64? { usedBytes ?? lastKnownUsage }
+    var displayedUsage: Int64? {
+        guard let owner, source == nil || source?.session?.userId == owner else { return nil }
+        return usedBytes ?? lastKnownUsage
+    }
     var remainingBytes: Int64? {
         guard let capacityBytes, let usedBytes else { return nil }
         return max(0, capacityBytes - usedBytes)
@@ -311,14 +314,13 @@ final class CloudSpaceStore: ObservableObject {
     }
 
     func measure(_ items: [DriveCollection], api: APIClient, owner: ServiceID, parentID: Int64 = 0, repeatSaved: Bool = false) async throws -> Selection {
-        try await prepareSaveInventory(api: api, owner: owner)
+        try await prepareForWrite(api: api, owner: owner)
         if parentID != 0 {
             guard let folder = currentInventory?.nodes[parentID], folder.isFolder else { throw CloudSpaceError.unavailable }
             try requireUnlocked(folder)
         }
         let revision = api.cloudDriveRevision
-        guard self.owner == owner, api.session?.userId == owner, usedBytes != nil,
-              !items.isEmpty else { throw CloudSpaceError.unavailable }
+        guard !items.isEmpty else { throw CloudSpaceError.unavailable }
         var seen = Set<String>()
         var links: [String] = []
         var files: [DriveCollection] = []
@@ -418,6 +420,7 @@ final class CloudSpaceStore: ObservableObject {
                           ids.insert(node.id).inserted, valid.insert(link).inserted else { throw GlamoError.invalidResponse }
                     if before?.nodes[node.id] == nil { added.insert(link) }
                 }
+                api.confirmedCloudSizes.recordBindings(nodes, owner: owner)
                 result.confirmed.formUnion(valid)
                 result.newlySaved.formUnion(added)
                 if valid.count != batch.count { failure = GlamoError.invalidResponse }
@@ -455,9 +458,11 @@ final class CloudSpaceStore: ObservableObject {
         return result
     }
 
-    private func prepareSaveInventory(api: APIClient, owner: ServiceID) async throws {
-        if source !== api || usedBytes == nil {
-            try await refresh(api: api, owner: owner, force: currentInventory != nil)
+    func prepareForWrite(api: APIClient, owner: ServiceID) async throws {
+        guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
+        try await refresh(api: api, owner: owner, force: hasCurrentInventory && usedBytes == nil)
+        guard self.owner == owner, api.session?.userId == owner, usedBytes != nil else {
+            throw CloudSpaceError.unavailable
         }
     }
 }
@@ -545,24 +550,24 @@ private struct CloudSpaceInventory {
                   node.fileSize == nil || (node.isUploadedMovie && node.fileSize == 0) else { return nil }
             return node.parentId
         })
-        let pendingUploads = api.uploadSizes.awaitingGlobalListing(owner: owner, listed: Set(nodes.keys))
-        parents.formUnion(pendingUploads.values)
+        let pendingWrites = api.confirmedCloudSizes.awaitingGlobalListing(owner: owner, listed: Set(nodes.keys))
+        parents.formUnion(pendingWrites.values)
         for parent in parents {
             try Task.checkCancellation()
             guard let children = try? await allPages(parentID: parent) else { continue }
-            for child in children where !child.isFolder {
+            for child in children {
                 if let original = nodes[child.id] {
                     guard !original.isFolder, original.parentId == parent,
                           original.externalLinks?.nilIfBlank == nil,
                           (original.fileSize ?? 0) <= 0, (child.fileSize ?? 0) > 0 else { continue }
                     nodes[child.id] = child
-                } else if pendingUploads[child.id] == parent {
+                } else if pendingWrites[child.id] == parent {
                     nodes[child.id] = child
                 }
             }
         }
         try Task.checkCancellation()
-        guard pendingUploads.keys.allSatisfy({ nodes[$0] != nil }) else { throw CloudSpaceError.unavailable }
+        guard pendingWrites.keys.allSatisfy({ nodes[$0] != nil }) else { throw CloudSpaceError.unavailable }
         var shareSizes: [SizeSource: RecoveredSize] = [:]
         var missingSizes: [SizeSource: [Int64]] = [:]
         for node in nodes.values {
