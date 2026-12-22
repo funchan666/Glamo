@@ -498,7 +498,7 @@ private struct CloudSpaceInventory {
     let idsByLink: [String: [Int64]]
     let totalBytes: Int64?
     let subtreeBytes: [Int64: Int64]
-    private let hasUnexpandedFolders: Bool
+    private let expanded: Set<Int64>
     private let groups: [(id: Int64, bytes: Int64?)]
     var recentSaves: [CloudDriveNode] {
         groups.suffix(10).reversed().compactMap { nodes[$0.id] }
@@ -507,36 +507,27 @@ private struct CloudSpaceInventory {
 
     func needsLookup(_ link: String?) -> Bool {
         guard let link else { return false }
-        return idsByLink[link] == nil && hasUnexpandedFolders
+        return idsByLink[link] == nil && nodes.values.contains { $0.isFolder && !expanded.contains($0.id) }
     }
 
     @MainActor
     static func load(api: APIClient, owner: ServiceID, resolving link: String?,
                      previous: Self?, reloadNodes: Bool) async throws -> Self {
-        var pageSize = 50
+        let writes = api.confirmedCloudSizes.pendingWrites(owner: owner)
         func allPages(parentID: Int64?) async throws -> [CloudDriveNode] {
-            var result: [CloudDriveNode] = []
             var seen = Set<Int64>()
+            var result: [CloudDriveNode] = []
             var page = 1
             var expected: Int?
             while true {
                 try Task.checkCancellation()
-                let response: CloudDrivePage
-                do {
-                    response = try await api.cloudDrivePage(parentID: parentID, keyword: nil, page: page,
-                                                            owner: owner, pageSize: pageSize)
-                } catch let error as CloudDriveServiceError where page == 1 && pageSize != CloudDrivePage.pageSize
-                    && (error.code == 400 || error.code == 422) {
-                    pageSize = CloudDrivePage.pageSize
-                    continue
-                }
-                guard response.total >= 0, expected == nil || response.total == expected else {
-                    throw CloudSpaceError.unavailable
-                }
+                let response = try await api.cloudDrivePage(parentID: parentID, keyword: nil, page: page, owner: owner)
+                guard expected == nil || response.total == expected else { throw CloudSpaceError.unavailable }
                 expected = response.total
                 for node in response.list {
-                    guard node.id > 0, node.parentId >= 0, parentID == nil || parentID == node.parentId,
-                          seen.insert(node.id).inserted else { throw CloudSpaceError.unavailable }
+                    guard parentID == nil || parentID == node.parentId, seen.insert(node.id).inserted else {
+                        throw CloudSpaceError.unavailable
+                    }
                     result.append(node)
                 }
                 if result.count == response.total { return result }
@@ -545,23 +536,48 @@ private struct CloudSpaceInventory {
             }
         }
 
-        let initial: [CloudDriveNode]
-        if !reloadNodes, let previous { initial = Array(previous.nodes.values) }
-        else { initial = try await allPages(parentID: nil) }
-        var nodes = Dictionary(uniqueKeysWithValues: initial.map { ($0.id, $0) })
-        var expanded = Set<Int64>()
-        let locatingLink = link.map { target in !initial.contains { $0.externalLinks == target } } ?? false
-        var pending = initial
+        func contents(of parent: Int64) async throws -> [CloudDriveNode] {
+            let children = try await allPages(parentID: parent)
+            let expected = writes.filter { $0.value == parent }.keys
+            guard !expected.isEmpty, !Set(expected).isSubset(of: children.map(\.id)) else { return children }
+            try await Task.sleep(for: .milliseconds(250))
+            return try await allPages(parentID: parent)
+        }
+
+        var nodes: [Int64: CloudDriveNode]
+        var expanded: Set<Int64>
+        if !reloadNodes, let previous {
+            nodes = previous.nodes
+            expanded = previous.expanded
+        } else {
+            nodes = Dictionary(uniqueKeysWithValues: try await contents(of: 0).map { ($0.id, $0) })
+            expanded = []
+        }
+        let locatingLink = link.map { target in !nodes.values.contains { $0.externalLinks == target } } ?? false
+        var pending = nodes.values.filter(\.isFolder)
         while let folder = pending.popLast() {
-            guard folder.isBoundFolder, folder.childrenSyncStatus != 2,
-                  locatingLink || ((folder.fileSize ?? 0) <= 0 && folder.externalLinks?.nilIfBlank == nil),
-                  !expanded.contains(folder.id) else { continue }
-            let children = try await allPages(parentID: folder.id)
+            guard !expanded.contains(folder.id) else { continue }
+            let needsChildren = !folder.isBoundFolder || folder.childrenSyncStatus == 2
+                || (folder.fileSize ?? 0) <= 0 || locatingLink || writes.values.contains(folder.id)
+            guard needsChildren else { continue }
+            let children: [CloudDriveNode]
+            do {
+                children = try await contents(of: folder.id)
+            } catch {
+                try Task.checkCancellation()
+                guard folder.isBoundFolder, !locatingLink, folder.childrenSyncStatus != 2,
+                      folder.externalLinks?.nilIfBlank != nil else { throw error }
+                continue
+            }
             expanded.insert(folder.id)
-            for child in children { nodes[child.id] = child }
-            pending.append(contentsOf: children)
+            for child in children {
+                guard nodes[child.id] == nil else { throw CloudSpaceError.unavailable }
+                nodes[child.id] = child
+                if child.isFolder { pending.append(child) }
+            }
         }
         try Task.checkCancellation()
+        guard writes.keys.allSatisfy({ nodes[$0] != nil }) else { throw CloudSpaceError.unavailable }
         var recoveredSizes: [Int64: Int64] = [:]
         if let previous {
             for node in nodes.values where !node.isFolder && (node.fileSize ?? 0) <= 0 {
@@ -572,35 +588,27 @@ private struct CloudSpaceInventory {
                 recoveredSizes[node.id] = bytes
             }
         }
-        var parents = Set(nodes.values.compactMap { node -> Int64? in
-            guard !node.isFolder, recoveredSizes[node.id] == nil, node.externalLinks?.nilIfBlank == nil,
-                  (node.fileSize ?? -1) < 0 || (node.isUploadedMovie && node.fileSize == 0) else { return nil }
-            return node.parentId
-        })
-        let pendingWrites = api.confirmedCloudSizes.awaitingGlobalListing(owner: owner, listed: Set(nodes.keys))
-        parents.formUnion(pendingWrites.values)
-        for parent in parents {
-            try Task.checkCancellation()
-            guard let children = try? await allPages(parentID: parent) else { continue }
-            for child in children {
-                if let original = nodes[child.id] {
-                    guard !original.isFolder, original.parentId == parent,
-                          original.externalLinks?.nilIfBlank == nil,
-                          (original.fileSize ?? 0) <= 0, (child.fileSize ?? 0) > 0 else { continue }
-                    nodes[child.id] = child
-                } else if pendingWrites[child.id] == parent {
-                    nodes[child.id] = child
-                }
+        let missingUploads = nodes.values.filter {
+            !$0.isFolder && $0.externalLinks?.nilIfBlank == nil && recoveredSizes[$0.id] == nil
+                && ($0.fileSize == nil || ($0.isUploadedMovie && $0.fileSize == 0))
+        }
+        if !missingUploads.isEmpty, let listing = try? await allPages(parentID: nil) {
+            let missingIDs = Set(missingUploads.map(\.id))
+            for file in listing where missingIDs.contains(file.id) {
+                guard let original = nodes[file.id], original.parentId == file.parentId, !file.isFolder,
+                      original.flowNetDiskId == file.flowNetDiskId, file.externalLinks?.nilIfBlank == nil,
+                      let bytes = file.fileSize, bytes > 0 else { continue }
+                recoveredSizes[file.id] = bytes
             }
         }
         try Task.checkCancellation()
-        guard pendingWrites.keys.allSatisfy({ nodes[$0] != nil }) else { throw CloudSpaceError.unavailable }
+        let parentsWithChildren = Set(nodes.values.map(\.parentId))
         var shareSizes: [SizeSource: RecoveredSize] = [:]
         var missingSizes: [SizeSource: [Int64]] = [:]
         for node in nodes.values {
             try Task.checkCancellation()
             if node.isFolder {
-                guard node.isBoundFolder, node.childrenSyncStatus != 2, !expanded.contains(node.id) else { continue }
+                guard node.isBoundFolder, node.childrenSyncStatus != 2, !parentsWithChildren.contains(node.id) else { continue }
             }
             guard let link = node.externalLinks?.nilIfBlank else { continue }
             let source = SizeSource(link: link, isFolder: node.isFolder)
@@ -668,9 +676,7 @@ private struct CloudSpaceInventory {
                  shareSizes: [SizeSource: RecoveredSize], expanded: Set<Int64>) throws {
         self.nodes = nodes
         self.shareSizes = shareSizes
-        hasUnexpandedFolders = nodes.values.contains {
-            $0.isBoundFolder && $0.childrenSyncStatus != 2 && !expanded.contains($0.id)
-        }
+        self.expanded = expanded
         let children = Dictionary(grouping: nodes.values, by: \.parentId)
         var traversal: [(node: CloudDriveNode, group: Int64?)] = []
         var pending = (children[0] ?? []).map { (node: $0, group: Optional<Int64>.none) }
@@ -697,9 +703,9 @@ private struct CloudSpaceInventory {
             if !node.isFolder {
                 let minimumSize: Int64 = node.externalLinks?.nilIfBlank == nil && !node.isUploadedMovie ? 0 : 1
                 sizes[node.id] = recoveredSizes[node.id] ?? node.fileSize.flatMap { $0 >= minimumSize ? $0 : nil }
-            } else if let bytes = node.fileSize, bytes > 0 {
+            } else if node.isBoundFolder, let bytes = node.fileSize, bytes > 0 {
                 sizes[node.id] = bytes
-            } else if node.isBoundFolder, node.childrenSyncStatus != 2, !expanded.contains(node.id) {
+            } else if node.isBoundFolder, node.childrenSyncStatus != 2, children[node.id] == nil {
                 sizes[node.id] = recoveredSizes[node.id]
             } else {
                 sizes[node.id] = Self.sum((children[node.id] ?? []).map { sizes[$0.id] })
