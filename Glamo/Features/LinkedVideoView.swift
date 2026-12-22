@@ -932,6 +932,7 @@ private struct ClipPage: View {
                 resumeAfterInterruption = false
                 if active { activate() } else {
                     checkpoint()
+                    accessChecked = false
                     hasFinished = false
                     favoriteError = nil
                     resumeAfterSheet = false
@@ -1459,7 +1460,7 @@ private struct ClipPage: View {
         playback.play()
     }
     private func resumeAfterControls() {
-        guard resumeAfterSheet, active, visible, phase == .active,
+        guard !accessChecked || resumeAfterSheet, active, visible, phase == .active,
               !ads.isPresenting, !pagingGate, !options, !editor, !fileManagement, !collectOptions else { return }
         resumeAfterSheet = false
         activate()
@@ -1469,7 +1470,7 @@ private struct ClipPage: View {
         playback.pause()
     }
     private func resumeIfNeeded() {
-        guard resumeAfterInterruption || resumeAfterSheet, active, visible, phase == .active,
+        guard !accessChecked || resumeAfterInterruption || resumeAfterSheet, active, visible, phase == .active,
               !ads.isPresenting, !pagingGate, !options, !editor, !fileManagement, !collectOptions else { return }
         resumeAfterInterruption = false
         resumeAfterSheet = false
