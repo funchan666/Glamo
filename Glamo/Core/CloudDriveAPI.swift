@@ -37,8 +37,9 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     private let timestamp: ServiceID?
     private(set) var flowDetail: DriveCollection? = nil
 
-    var flowNetDiskId: String? {
-        guard let id = sourceID?.value.nilIfBlank, id != "0" else { return nil }
+    var flowNetDiskId: String? { sourceID?.value }
+    var storageSourceID: String? {
+        guard let id = flowNetDiskId?.nilIfBlank, id != "0" else { return nil }
         return id
     }
     var createTime: String? { timestamp?.value }
@@ -199,7 +200,7 @@ final class ConfirmedCloudSizes {
     func size(for node: CloudDriveNode, owner: ServiceID) -> Int64? {
         load(owner)
         guard let entry = entries.first(where: { $0.nodeID == node.id }), entry.bytes > 0 else { return nil }
-        if let flowID = entry.flowID, let current = node.flowNetDiskId, current != flowID { return nil }
+        if let flowID = entry.flowID, let current = node.storageSourceID, current != flowID { return nil }
         return entry.bytes
     }
 
@@ -213,7 +214,7 @@ final class ConfirmedCloudSizes {
         for node in nodes {
             pendingParents[owner, default: [:]][node.id] = node.parentId
             if !node.isFolder, let bytes = node.fileSize, bytes > 0 {
-                files.append(Entry(nodeID: node.id, flowID: node.flowNetDiskId, bytes: bytes))
+                files.append(Entry(nodeID: node.id, flowID: node.storageSourceID, bytes: bytes))
             }
         }
         store(files, owner: owner)

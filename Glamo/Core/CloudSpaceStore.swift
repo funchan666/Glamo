@@ -586,26 +586,12 @@ private struct CloudSpaceInventory {
         if let previous {
             for node in nodes.values where !node.isFolder && (node.fileSize ?? 0) <= 0 {
                 guard let old = previous.nodes[node.id], !old.isFolder,
-                      let flowID = node.flowNetDiskId, old.flowNetDiskId == flowID,
-                      old.externalLinks == node.externalLinks,
+                      old.storageSourceID == node.storageSourceID, old.externalLinks == node.externalLinks,
+                      node.storageSourceID != nil || (node.createTime != nil && old.createTime == node.createTime),
                       let bytes = previous.subtreeBytes[node.id], bytes > 0 else { continue }
                 recoveredSizes[node.id] = bytes
             }
         }
-        let missingUploads = nodes.values.filter {
-            !$0.isFolder && $0.externalLinks?.nilIfBlank == nil && recoveredSizes[$0.id] == nil
-                && ($0.fileSize == nil || ($0.isUploadedMovie && $0.fileSize == 0))
-        }
-        if !missingUploads.isEmpty, let listing = try? await allPages(parentID: nil) {
-            let missingIDs = Set(missingUploads.map(\.id))
-            for file in listing where missingIDs.contains(file.id) {
-                guard let original = nodes[file.id], original.parentId == file.parentId, !file.isFolder,
-                      original.flowNetDiskId == file.flowNetDiskId, file.externalLinks?.nilIfBlank == nil,
-                      let bytes = file.fileSize, bytes > 0 else { continue }
-                recoveredSizes[file.id] = bytes
-            }
-        }
-        try Task.checkCancellation()
         var shareSizes: [SizeSource: RecoveredSize] = [:]
         var missingSizes: [SizeSource: [Int64]] = [:]
         for node in nodes.values {
@@ -672,6 +658,19 @@ private struct CloudSpaceInventory {
             guard let bytes = shareSizes[source]?.bytes else { continue }
             for id in ids { recoveredSizes[id] = bytes }
         }
+        let missingIDs = Set(nodes.values.compactMap { node -> Int64? in
+            guard !node.isFolder, node.measuredFileBytes == nil, recoveredSizes[node.id] == nil else { return nil }
+            return node.id
+        })
+        if !missingIDs.isEmpty, let listing = try? await allPages(parentID: nil) {
+            for file in listing where missingIDs.contains(file.id) {
+                guard let original = nodes[file.id], original.parentId == file.parentId, !file.isFolder,
+                      original.storageSourceID == file.storageSourceID, original.externalLinks == file.externalLinks,
+                      let bytes = file.fileSize, bytes > 0 else { continue }
+                recoveredSizes[file.id] = bytes
+            }
+        }
+        try Task.checkCancellation()
         return try Self(nodes: nodes, recoveredSizes: recoveredSizes, shareSizes: shareSizes, expanded: expanded)
     }
 
@@ -704,8 +703,7 @@ private struct CloudSpaceInventory {
         var sizes: [Int64: Int64] = [:]
         for (node, _) in traversal.reversed() {
             if !node.isFolder {
-                let minimumSize: Int64 = node.externalLinks?.nilIfBlank == nil && !node.isUploadedMovie ? 0 : 1
-                sizes[node.id] = recoveredSizes[node.id] ?? node.fileSize.flatMap { $0 >= minimumSize ? $0 : nil }
+                sizes[node.id] = recoveredSizes[node.id] ?? node.measuredFileBytes
             } else if node.isBoundFolder, let bytes = node.fileSize, bytes > 0 {
                 sizes[node.id] = bytes
             } else {
@@ -773,5 +771,10 @@ private struct CloudSpaceInventory {
 }
 
 private extension CloudDriveNode {
-    var isBoundFolder: Bool { isFolder && (flowNetDiskId != nil || externalLinks?.nilIfBlank != nil) }
+    var measuredFileBytes: Int64? {
+        guard let fileSize, fileSize > 0 || (externalLinks?.nilIfBlank == nil && !isUploadedMovie) else { return nil }
+        return fileSize
+    }
+
+    var isBoundFolder: Bool { isFolder && (storageSourceID != nil || externalLinks?.nilIfBlank != nil) }
 }
