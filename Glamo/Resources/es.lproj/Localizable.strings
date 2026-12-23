@@ -951,3 +951,13 @@
 "You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "Perderás el acceso a esta cuenta. Si quieres eliminar archivos de la nube o dejar de compartirlos, hazlo antes de continuar.";
 "This link will stop working. The original file will stay in your cloud drive." = "El enlace dejará de funcionar. El archivo original seguirá en tu unidad en la nube.";
 "A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "Hay una compra pendiente. Si eliminas tu cuenta ahora, usa «Restaurar compras» con la misma cuenta de Apple cuando se complete la compra.";
+"Report an ad" = "Denunciar un anuncio";
+"Not appropriate for my age" = "No es adecuado para mi edad";
+"Can’t close the ad" = "No puedo cerrar el anuncio";
+"App open ad" = "Anuncio de apertura de la app";
+"Interstitial ad" = "Anuncio intersticial";
+"Rewarded ad" = "Anuncio bonificado";
+"Include last ad details" = "Incluir datos del último anuncio";
+"Remove last ad details" = "Quitar datos del último anuncio";
+"Ad response ID · %@" = "ID de respuesta del anuncio · %@";
+"Describe the ad in your email and review the report before sending." = "Describe el anuncio en el correo y revisa la denuncia antes de enviarla.";

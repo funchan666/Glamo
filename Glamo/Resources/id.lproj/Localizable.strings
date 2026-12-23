@@ -951,3 +951,13 @@
 "You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "Anda akan kehilangan akses ke akun ini. Jika ingin menghapus file di cloud atau berhenti berbagi, lakukan terlebih dahulu.";
 "This link will stop working. The original file will stay in your cloud drive." = "Tautan ini tidak akan berfungsi lagi. File asli tetap tersimpan di drive cloud.";
 "A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "Ada pembelian yang tertunda. Jika Anda menghapus akun sekarang, gunakan “Pulihkan pembelian” dengan Akun Apple yang sama setelah pembelian selesai.";
+"Report an ad" = "Laporkan iklan";
+"Not appropriate for my age" = "Tidak sesuai untuk usia saya";
+"Can’t close the ad" = "Iklan tidak bisa ditutup";
+"App open ad" = "Iklan pembuka aplikasi";
+"Interstitial ad" = "Iklan interstisial";
+"Rewarded ad" = "Iklan berhadiah";
+"Include last ad details" = "Sertakan detail iklan terakhir";
+"Remove last ad details" = "Hapus detail iklan terakhir";
+"Ad response ID · %@" = "ID respons iklan · %@";
+"Describe the ad in your email and review the report before sending." = "Jelaskan iklan di email dan periksa laporan sebelum mengirimnya.";

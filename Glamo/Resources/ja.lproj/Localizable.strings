@@ -951,3 +951,13 @@
 "You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "このアカウントは使えなくなります。クラウド上のファイルの削除や共有の停止は、先に行ってください。";
 "This link will stop working. The original file will stay in your cloud drive." = "このリンクは使えなくなります。元のファイルはクラウドドライブに残ります。";
 "A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "保留中の購入があります。今アカウントを削除する場合は、購入完了後に同じApple Accountで「購入を復元」を選んでください。";
+"Report an ad" = "広告を報告";
+"Not appropriate for my age" = "自分の年齢に適していない";
+"Can’t close the ad" = "広告を閉じられない";
+"App open ad" = "アプリ起動時の広告";
+"Interstitial ad" = "インタースティシャル広告";
+"Rewarded ad" = "リワード広告";
+"Include last ad details" = "直前の広告情報を添付";
+"Remove last ad details" = "添付した広告情報を外す";
+"Ad response ID · %@" = "広告レスポンス ID · %@";
+"Describe the ad in your email and review the report before sending." = "メールに広告の内容を記入し、送信前に報告内容をご確認ください。";

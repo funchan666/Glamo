@@ -951,3 +951,13 @@
 "You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first." = "이 계정에 더 이상 접근할 수 없습니다. 클라우드 파일을 삭제하거나 공유를 중지하려면 먼저 해당 작업을 완료하세요.";
 "This link will stop working. The original file will stay in your cloud drive." = "이 링크는 더 이상 사용할 수 없습니다. 원본 파일은 클라우드 드라이브에 남습니다.";
 "A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete." = "처리 중인 구매가 있습니다. 지금 계정을 삭제하면 구매 완료 후 같은 Apple 계정으로 ‘구매 복원’을 선택하세요.";
+"Report an ad" = "광고 신고";
+"Not appropriate for my age" = "내 연령에 부적절한 광고";
+"Can’t close the ad" = "광고를 닫을 수 없음";
+"App open ad" = "앱 실행 광고";
+"Interstitial ad" = "전면 광고";
+"Rewarded ad" = "보상형 광고";
+"Include last ad details" = "마지막 광고 정보 첨부";
+"Remove last ad details" = "첨부한 광고 정보 제외";
+"Ad response ID · %@" = "광고 응답 ID · %@";
+"Describe the ad in your email and review the report before sending." = "이메일에 광고 내용을 적고 전송 전에 신고 내용을 확인해 주세요.";

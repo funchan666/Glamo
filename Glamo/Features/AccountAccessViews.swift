@@ -694,6 +694,8 @@ private enum ProfileCache {
 private struct AccountHelpView: View {
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var safety: ShareSafety
+    @EnvironmentObject private var ads: RewardedAds
+    @State private var adReport: AdReportDraft?
     @State private var confirmReset = false
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var layoutDirection
@@ -731,9 +733,13 @@ private struct AccountHelpView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .bottom) { Divider() }
             }
+            LocalizedText("Need more help?").driveFont(17, relativeTo: .headline, weight: .semibold)
+                .padding(.top, 10).accessibilityAddTraits(.isHeader)
+            ActionButton(title: "Report an ad", primary: false) {
+                adReport = ads.beginAdReport()
+            }
+            .accessibilityIdentifier("account.reportAd")
             if let website = api.configuration.websiteURL {
-                LocalizedText("Need more help?").driveFont(17, relativeTo: .headline, weight: .semibold)
-                    .padding(.top, 10).accessibilityAddTraits(.isHeader)
                 ActionButton(title: "Support website", primary: false) {
                     websiteError = nil
                     openURL(website) { accepted in
@@ -767,7 +773,81 @@ private struct AccountHelpView: View {
             }
         }
         .foregroundStyle(DriveStyle.ink)
+        .sheet(item: $adReport) { draft in
+            AdReportDialog(draft: draft)
+        }
+        .onChange(of: api.session?.userId) { _, _ in adReport = nil }
+    }
+}
 
+private struct AdReportDialog: View {
+    let draft: AdReportDraft
+    @Environment(\.dismiss) private var dismiss
+    @State private var reason = "Not appropriate for my age"
+    @State private var includeDetails = false
+    @State private var sent = false
+
+    private let reasons = ["Not appropriate for my age", "Harmful or explicit content",
+                           "Spam or fraud", "Can’t close the ad", "Other"]
+
+    private var report: String {
+        var lines = [L10n.text("Report an ad"), L10n.text(reason)]
+        if includeDetails, let ad = draft.lastAd {
+            lines.append(L10n.text(ad.format.rawValue))
+            lines.append(ad.shownAt.ISO8601Format())
+            if let responseID = ad.responseID?.nilIfBlank {
+                lines.append(L10n.format("Ad response ID · %@", [responseID]))
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    var body: some View {
+        FittedSheet {
+            VStack(alignment: .leading, spacing: 12) {
+                SheetHeading(title: "Report an ad", inset: false) { dismiss() }
+                if sent {
+                    LocalizedText("Report sent to Ecloud").font(.glam(.headline))
+                        .accessibilityAddTraits(.isHeader)
+                    Button { dismiss() } label: { LocalizedText("Done") }
+                        .buttonStyle(DriveDialogButtonStyle(primary: true))
+                } else {
+                    ReportReasonPicker(reasons: reasons, reason: $reason)
+                    if let ad = draft.lastAd { details(ad) }
+                    LocalizedText("Describe the ad in your email and review the report before sending.")
+                        .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ReportEmailActions(subject: "Ecloud · " + L10n.text("Report an ad"),
+                                       report: report, onSent: { sent = true })
+                }
+            }.padding(20).foregroundStyle(DriveStyle.ink)
+        }
+    }
+
+    private func details(_ ad: DisplayedAd) -> some View {
+        Button { includeDetails.toggle() } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    LocalizedText(includeDetails ? "Remove last ad details" : "Include last ad details")
+                        .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(DriveStyle.link)
+                    Spacer(minLength: 0)
+                    if includeDetails {
+                        Glyph(symbol: .check, size: 18, tint: DriveStyle.link).accessibilityHidden(true)
+                    }
+                }
+                let time = ad.shownAt.formatted(.dateTime.month().day().hour().minute().locale(AppLanguage.current.locale))
+                Text(verbatim: L10n.text(ad.format.rawValue) + " · " + time)
+                if includeDetails, let responseID = ad.responseID?.nilIfBlank {
+                    LocalizedText("Ad response ID · %@", responseID).privacySensitive()
+                }
+            }
+            .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            .padding(14).contentShape(Rectangle())
+            .background(GlamoStyle.paper, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(includeDetails ? .isSelected : [])
     }
 }
 

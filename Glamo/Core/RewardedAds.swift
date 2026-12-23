@@ -8,8 +8,28 @@ import VungleAdsSDK
 import UserMessagingPlatform
 import UIKit
 
+struct DisplayedAd {
+    enum Format: String {
+        case appOpen = "App open ad"
+        case interstitial = "Interstitial ad"
+        case rewarded = "Rewarded ad"
+    }
+
+    let format: Format
+    let shownAt = Date()
+    let responseID: String?
+}
+
+final class AdReportDraft: Identifiable {
+    let lastAd: DisplayedAd?
+
+    init(lastAd: DisplayedAd?) { self.lastAd = lastAd }
+}
+
 @MainActor
 final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
+    private var lastDisplayedAd: DisplayedAd?
+    private weak var activeAdReport: AdReportDraft?
     @Published private(set) var busy = false
     @Published private(set) var isPresenting = false
     @Published private(set) var privacyOptionsRequired = false
@@ -255,6 +275,19 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         openInventory.discard()
         interstitialInventory.discard()
         rewardInventory.discard()
+    }
+
+    func accountDidChange() {
+        lastDisplayedAd = nil
+        activeAdReport = nil
+        discardPreloads()
+    }
+
+    func beginAdReport() -> AdReportDraft {
+        cancelForegroundOpportunity()
+        let draft = AdReportDraft(lastAd: lastDisplayedAd)
+        activeAdReport = draft
+        return draft
     }
 
     private func eligibleKey(for type: Int, commerce: CommerceStore) -> AdPreloadKey? {
@@ -576,7 +609,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 
     func didEnterBackground(allowAppOpen: Bool) {
-        returnedFromBackground = allowAppOpen && !awaitingGuide && !isPresenting
+        returnedFromBackground = allowAppOpen && activeAdReport == nil && !awaitingGuide && !isPresenting
             && afterInterstitial == nil && !busy && !isPresentingPrivacyForm
         if isPreparingAppOpen { finishAppOpen(reason: "background") }
     }
@@ -703,12 +736,16 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
 
     func adDidRecordImpression(_ ad: FullScreenPresentingAd) {
         if let current = appOpenAd, ad === current, let history = pendingAppOpenImpression {
+            lastDisplayedAd = DisplayedAd(format: .appOpen, responseID: current.responseInfo.responseIdentifier)
             pendingAppOpenImpression = nil
             appOpenRecorded = true
             history.record()
         } else if let current = presentingInterstitial, ad === current, let impression = pendingInterstitialImpression {
+            lastDisplayedAd = DisplayedAd(format: .interstitial, responseID: current.responseInfo.responseIdentifier)
             pendingInterstitialImpression = nil
             impression.history.recordInterstitial(owner: impression.owner)
+        } else if let current = ad as? RewardedAd, current === spaceAd || current === rewarded {
+            lastDisplayedAd = DisplayedAd(format: .rewarded, responseID: current.responseInfo.responseIdentifier)
         }
     }
 

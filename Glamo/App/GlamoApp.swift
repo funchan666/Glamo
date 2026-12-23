@@ -206,7 +206,7 @@ struct GlamoStartupHost: View {
             }
         }
         .onChange(of: api.session?.userId) { previous, _ in
-            if previous != nil { ads.discardPreloads() }
+            if previous != nil { ads.accountDidChange() }
         }
         .onChange(of: commerce.hasVerifiedMembership) { _, premium in
             if premium { ads.discardPreloads() }

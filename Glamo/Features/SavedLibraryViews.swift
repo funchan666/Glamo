@@ -847,7 +847,7 @@ private struct DriveRemoteDownloadOption: View {
     }
 }
 
-private struct ShareReportMail: UIViewControllerRepresentable {
+private struct SupportReportMail: UIViewControllerRepresentable {
     let recipient: String
     let subject: String
     let report: String
@@ -878,20 +878,114 @@ private struct ShareReportMail: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: MFMailComposeViewController, context: Context) {}
 }
 
+struct ReportReasonPicker: View {
+    let reasons: [String]
+    @Binding var reason: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(reasons, id: \.self) { choice in
+                if choice != reasons.first { Divider().overlay(DriveStyle.separator) }
+                Button {
+                    reason = choice
+                } label: {
+                    HStack {
+                        LocalizedText(choice).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        if choice == reason { Glyph(symbol: .check, size: 18, tint: DriveStyle.link).accessibilityHidden(true) }
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(PressStyle()).accessibilityAddTraits(choice == reason ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 14)
+        .background(GlamoStyle.paper, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+struct ReportEmailActions: View {
+    let subject: String
+    let report: String
+    var confirmExternal = false
+    var canCompose: () -> Bool = { true }
+    let onSent: () -> Void
+    @EnvironmentObject private var api: APIClient
+    @Environment(\.openURL) private var openURL
+    @State private var unavailable = false
+    @State private var copied = false
+    @State private var composing = false
+    @State private var failed = false
+    @State private var externalMail = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if failed { ErrorNote(message: "Couldn’t send the report. Please try again.") }
+            if !unavailable {
+                Button(action: email) { LocalizedText("Contact Ecloud support") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true))
+            } else {
+                LocalizedText("No email app is available. Copy the report to share with Ecloud support.")
+                    .font(.glam(.footnote))
+                Button {
+                    UIPasteboard.general.string = [ShareSafety.contact, subject, report].joined(separator: "\n")
+                    copied = true
+                } label: { LocalizedText(copied ? "Copied" : "Copy report") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true))
+                Button(action: email) { LocalizedText("Contact Ecloud support") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }
+            if confirmExternal && (externalMail || copied) {
+                Button(action: onSent) { LocalizedText("I sent the email") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }
+        }
+        .sheet(isPresented: $composing) {
+            SupportReportMail(recipient: ShareSafety.contact, subject: subject, report: report) { result in
+                composing = false
+                if result == .sent { onSent() }
+                failed = result == .failed
+            }
+        }
+        .onChange(of: report) { _, _ in
+            copied = false
+            externalMail = false
+            failed = false
+        }
+        .onChange(of: api.session?.userId) { _, _ in composing = false }
+    }
+
+    private func email() {
+        guard canCompose() else { return }
+        failed = false
+        unavailable = false
+        externalMail = false
+        copied = false
+        if MFMailComposeViewController.canSendMail() {
+            composing = true
+            return
+        }
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = ShareSafety.contact
+        components.queryItems = [URLQueryItem(name: "subject", value: subject),
+                                 URLQueryItem(name: "body", value: report)]
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = components.url else { unavailable = true; return }
+        openURL(url) { accepted in
+            unavailable = !accepted
+            externalMail = accepted
+        }
+    }
+}
+
 private struct ShareSafetyDialog: View {
     let item: DriveCollection
     let source: String?
     @EnvironmentObject private var safety: ShareSafety
     @EnvironmentObject private var api: APIClient
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @State private var reason = "Harmful or explicit content"
-    @State private var unavailable = false
-    @State private var copied = false
-    @State private var composing = false
     @State private var sent = false
-    @State private var failed = false
-    @State private var externalMail = false
     @State private var reporter: ServiceID?
     private var subject: String { "Ecloud · " + L10n.text("Report by email") }
     private let reasons = ["Harmful or explicit content", "Spam or fraud", "Privacy or copyright", "Other"]
@@ -930,14 +1024,7 @@ private struct ShareSafetyDialog: View {
                 form
             }
         }
-        .sheet(isPresented: $composing) {
-            ShareReportMail(recipient: ShareSafety.contact, subject: subject, report: report) { result in
-                composing = false
-                if result == .sent { reportSent() }
-                failed = result == .failed
-            }
-        }
-        .onChange(of: api.session?.userId) { _, _ in composing = false; dismiss() }
+        .onChange(of: api.session?.userId) { _, _ in dismiss() }
     }
 
     private func reportSent() {
@@ -950,46 +1037,14 @@ private struct ShareSafetyDialog: View {
         VStack(alignment: .leading, spacing: 12) {
             SheetHeading(title: "Report or block", inset: false) { dismiss() }
             Text(verbatim: item.title).font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0) {
-                ForEach(reasons, id: \.self) { choice in
-                    if choice != reasons.first { Divider().overlay(DriveStyle.separator) }
-                    Button {
-                        reason = choice
-                        copied = false
-                        externalMail = false
-                        failed = false
-                    } label: {
-                        HStack {
-                            LocalizedText(choice).multilineTextAlignment(.leading)
-                            Spacer(minLength: 8)
-                            if choice == reason { Glyph(symbol: .check, size: 18, tint: DriveStyle.link) }
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(PressStyle()).accessibilityAddTraits(choice == reason ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 14)
-            .background(GlamoStyle.paper, in: RoundedRectangle(cornerRadius: 16))
+            ReportReasonPicker(reasons: reasons, reason: $reason)
             LocalizedText("Review the reason and share codes before sending. Reporting hides this share on this device.")
                 .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
-            if failed { ErrorNote(message: "Couldn’t send the report. Please try again.") }
-            if !unavailable {
-                Button(action: email) { LocalizedText("Contact Ecloud support") }
-                    .buttonStyle(DriveDialogButtonStyle(primary: true))
-            } else {
-                LocalizedText("No email app is available. Copy the report to share with Ecloud support.")
-                    .font(.glam(.footnote))
-                Button {
-                    UIPasteboard.general.string = report
-                    copied = true
-                } label: { LocalizedText(copied ? "Copied" : "Copy report") }
-                    .buttonStyle(DriveDialogButtonStyle(primary: true))
-                Button(action: email) { LocalizedText("Contact Ecloud support") }
-                    .buttonStyle(DriveDialogButtonStyle())
-            }
-            if externalMail || copied {
-                Button(action: reportSent) { LocalizedText("I sent the email") }
-                    .buttonStyle(DriveDialogButtonStyle())
-            }
+            ReportEmailActions(subject: subject, report: report, confirmExternal: true, canCompose: {
+                guard let owner = api.session?.userId else { return false }
+                reporter = owner
+                return true
+            }, onSent: reportSent)
             Button {
                 dismiss()
                 safety.block(item)
@@ -1005,29 +1060,6 @@ private struct ShareSafetyDialog: View {
             LocalizedText("Blocks apply on this device. Manage them in Help & feedback.")
                 .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
         }.padding(20).foregroundStyle(DriveStyle.ink)
-    }
-
-    private func email() {
-        guard let owner = api.session?.userId else { return }
-        reporter = owner
-        failed = false
-        unavailable = false
-        externalMail = false
-        copied = false
-        if MFMailComposeViewController.canSendMail() {
-            composing = true
-            return
-        }
-        var components = URLComponents()
-        components.scheme = "mailto"
-        components.path = ShareSafety.contact
-        components.queryItems = [URLQueryItem(name: "subject", value: subject),
-                                 URLQueryItem(name: "body", value: report)]
-        guard let url = components.url else { unavailable = true; return }
-        openURL(url) { accepted in
-            unavailable = !accepted
-            externalMail = accepted
-        }
     }
 }
 
