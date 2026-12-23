@@ -3,6 +3,18 @@ import AVFoundation
 import UIKit
 import Combine
 
+enum OfflineAssetLocation {
+    static func relativePath(_ url: URL, home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)) -> String? {
+        guard url.isFileURL, url.pathExtension == "movpkg", !url.pathComponents.contains("..") else { return nil }
+        let prefix = "/.nofollow/"
+        let path = url.path.hasPrefix(prefix) ? String(url.path.dropFirst(prefix.count - 1)) : url.path
+        let asset = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+        let root = home.resolvingSymlinksInPath().path + "/"
+        guard asset.path.hasPrefix(root + "Library/"), asset.pathExtension == "movpkg" else { return nil }
+        return String(asset.path.dropFirst(root.count))
+    }
+}
+
 private struct OfflineRequest: Codable, Sendable {
     let videoID: String
     let generation: UUID
@@ -158,7 +170,7 @@ final class OfflineVideoCache: ObservableObject {
         }
     }
 
-    func enqueue(_ id: String) {
+    func enqueue(_ id: String, refreshSource: Bool = true) {
         guard let library, let clip = library.favorites.first(where: { $0.id == id }),
               let record = library.savedVideo(id), record.state != .ready,
               resolving[id] == nil, assetPreparation[id] == nil else { return }
@@ -185,7 +197,7 @@ final class OfflineVideoCache: ObservableObject {
                 $0.cacheFilename = nil; $0.assetPath = nil
             }
             progress[id] = 0
-            if record.state == .failed, clip.isDirect != true, let resolveClip {
+            if refreshSource, record.state == .failed, clip.isDirect != true, let resolveClip {
                 resolving[id] = Task { [weak self] in
                     defer { if self?.isCurrent(request) == true { self?.resolving[id] = nil } }
                     do {
@@ -326,11 +338,10 @@ final class OfflineVideoCache: ObservableObject {
         case .asset(let request, let url), .file(let request, let url):
             guard isCurrent(request) else { discard(url); return }
             locations[request.generation] = url
-            let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).path + "/"
             do {
                 try library.updateSavedVideo(request.videoID) {
-                    if url.pathExtension == "movpkg", url.path.hasPrefix(home + "Library/") {
-                        $0.assetPath = String(url.path.dropFirst(home.count))
+                    if let path = OfflineAssetLocation.relativePath(url) {
+                        $0.assetPath = path
                     } else if url.deletingLastPathComponent().standardizedFileURL == library.storageRoot.appendingPathComponent("Offline").standardizedFileURL {
                         $0.cacheFilename = url.lastPathComponent
                     }
@@ -353,14 +364,20 @@ final class OfflineVideoCache: ObservableObject {
             }
             do {
                 let attributes = try url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
-                let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).path + "/"
                 let isAsset = url.pathExtension == "movpkg"
-                guard !isAsset || url.path.hasPrefix(home + "Library/") else { throw GlamoError.storage }
+                let assetPath = OfflineAssetLocation.relativePath(url)
+                if isAsset {
+                    guard let assetPath, attributes.isDirectory == true else { throw GlamoError.storage }
+                    let local = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(assetPath)
+                    guard AVURLAsset(url: local).assetCache?.isPlayableOffline == true else {
+                        throw GlamoError.service("The download finished without a usable offline file.")
+                    }
+                }
                 try library.updateSavedVideo(request.videoID) {
                     $0.state = .ready; $0.failure = nil
                     $0.cacheFilename = isAsset ? nil : url.lastPathComponent
-                    $0.assetPath = isAsset ? String(url.path.dropFirst(home.count)) : nil
-                    $0.byteCount = attributes.fileSize.map(Int64.init)
+                    $0.assetPath = assetPath
+                    $0.byteCount = isAsset ? nil : attributes.fileSize.map(Int64.init)
                 }
                 progress[request.videoID] = 1
             } catch { discard(url); fail(request, message: DeviceSpaceFailure.description(for: error, downloading: true)) }
@@ -383,8 +400,7 @@ final class OfflineVideoCache: ObservableObject {
         guard url.isFileURL, let library else { return }
         let path = url.standardizedFileURL.path
         let offlineRoot = library.storageRoot.appendingPathComponent("Offline").standardizedFileURL.path + "/"
-        let systemRoot = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library").path + "/"
-        guard path.hasPrefix(offlineRoot) || (path.hasPrefix(systemRoot) && url.pathExtension == "movpkg") else { return }
+        guard path.hasPrefix(offlineRoot) || OfflineAssetLocation.relativePath(url) != nil else { return }
         try? FileManager.default.removeItem(at: url)
     }
 }
