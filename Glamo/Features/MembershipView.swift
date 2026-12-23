@@ -699,8 +699,9 @@ struct CloudSpaceNotice: View {
     @State private var pendingTask: Task<Void, Never>?
     @State private var paywall = false
 
-    private var offersReward: Bool {
-        capacity.canClaimReward && ads.canOfferStorageReward(commerce: commerce)
+    private var rewardKey: RewardedAds.AdPreloadKey? {
+        guard capacity.canClaimReward else { return nil }
+        return ads.rewardPreloadKey(for: .storage, commerce: commerce)
     }
 
     @State private var manage = false
@@ -752,19 +753,22 @@ struct CloudSpaceNotice: View {
                         LocalizedText("Temporary space resets at %@.", resetTime)
                             .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
                     }
-                    if insufficient && !offersReward {
+                    if insufficient && rewardKey == nil {
                         LocalizedText(capacity.rewardsExhausted
                                       ? "No more space rewards today." : "A storage reward is unavailable right now.")
                             .font(.glam(.footnote))
                     }
                     Button { paywall = true } label: { LocalizedText("Get Plus · Up to 10 TB") }
                         .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(working)
-                    if offersReward {
+                    if let rewardKey {
                         Button { pendingTask = Task { await watch() } } label: {
                             if working { ProgressView().accessibilityLabel("Loading…") }
                             else { LocalizedText("Watch an ad for %@ GB", capacity.rewardGB.formatted(.number.locale(locale))) }
                         }
                         .buttonStyle(DriveDialogButtonStyle()).disabled(working || ads.busy || ads.isPresenting)
+                        .task(id: rewardKey) {
+                            await ads.prepareReward(for: rewardKey, commerce: commerce)
+                        }
                     }
                 }
                 if capacity.owner != nil {
@@ -844,6 +848,10 @@ struct WatchLimitPrompt: View {
     private var eligibleForAd: Bool {
         quota.canRequestReward(for: kind, premium: commerce.premium)
     }
+    private var rewardKey: RewardedAds.AdPreloadKey? {
+        guard eligibleForAd else { return nil }
+        return ads.rewardPreloadKey(for: .quota, commerce: commerce)
+    }
     private var isLoadingAd: Bool { rewardTask != nil || ads.busy }
     private var actionsLocked: Bool { isLoadingAd || ads.isPresenting || ads.isPreparingAppOpen || showingMembership }
     private var bonus: LuckyRewardNotice? { requestedReward ? ads.luckyReward : nil }
@@ -891,11 +899,15 @@ struct WatchLimitPrompt: View {
                 choice("Get Plus", detail: "View plans", primary: true) { showingMembership = true }
                     .disabled(actionsLocked)
                     .accessibilityIdentifier("watchLimit.viewPlans")
-                if eligibleForAd && (ads.canOfferQuotaReward(commerce: commerce) || isLoadingAd) {
+                if eligibleForAd && (rewardKey != nil || isLoadingAd) {
                     choice(isLoadingAd ? "Loading ad…" : kind == .watch ? "Watch ad for views" : "Watch ad to save more",
                            detail: quota.rewardSummary(for: kind), primary: false, action: startAd)
                         .disabled(actionsLocked || commerce.busy || commerce.preparingPurchase)
                         .accessibilityIdentifier("watchLimit.watchAd")
+                        .task(id: rewardKey) {
+                            guard let rewardKey else { return }
+                            await ads.prepareReward(for: rewardKey, commerce: commerce)
+                        }
                 }
                 if requestedReward, !actionsLocked {
                     if let error = ads.error { ErrorNote(message: error) }

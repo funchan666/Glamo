@@ -193,9 +193,8 @@ struct GlamoStartupHost: View {
             ads.beginStartup(commerce: commerce, accountAccess: accountAccess)
         }
         .task(id: scenePhase == .active ? ads.interstitialPreloadKey(commerce: commerce) : nil) {
-            if scenePhase == .active, !Task.isCancelled {
-                ads.preloadInterstitial(commerce: commerce)
-            }
+            guard scenePhase == .active, !Task.isCancelled else { return }
+            await ads.prepareNextInterstitial(commerce: commerce)
         }
         .task(id: scenePhase == .active ? ads.appOpenPreloadKey(commerce: commerce) : nil) {
             guard scenePhase == .active, !Task.isCancelled else { return }
@@ -205,6 +204,12 @@ struct GlamoStartupHost: View {
             if complete, !finished {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { finished = true }
             }
+        }
+        .onChange(of: api.session?.userId) { previous, _ in
+            if previous != nil { ads.discardPreloads() }
+        }
+        .onChange(of: commerce.hasVerifiedMembership) { _, premium in
+            if premium { ads.discardPreloads() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {

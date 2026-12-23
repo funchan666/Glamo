@@ -29,12 +29,15 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var appOpenRecorded = false
     @Published private(set) var isPreparingAppOpen = false
     private var appOpenTask: Task<Void, Never>?
-    private var appOpenPreloadTask: Task<Void, Error>?
-    private var loadingAppOpenKey: AdPreloadKey?
-    private var preloadRequestID: UUID?
-    private var preparedAppOpen: AppOpenAd?
-    private var preparedAppOpenDate: Date?
-    private var preparedAppOpenKey: AdPreloadKey?
+    private let openInventory = Inventory<AppOpenAd>(lifetime: .seconds(4 * 60 * 60)) {
+        try await AppOpenAd.load(with: $0, request: Request())
+    }
+    private let interstitialInventory = Inventory<InterstitialAd>(lifetime: .seconds(60 * 60)) {
+        try await InterstitialAd.load(with: $0, request: Request())
+    }
+    private let rewardInventory = Inventory<RewardedAd>(lifetime: .seconds(60 * 60)) {
+        try await RewardedAd.load(with: $0, request: Request())
+    }
     private var appOpenDeadline: Task<Void, Never>?
     private var appOpenAttempt: UUID?
     private var pendingAppOpenImpression: AdImpressionHistory?
@@ -46,8 +49,6 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var spaceAd: RewardedAd?
     private var spaceCompletion: CheckedContinuation<Int, Error>?
     private var spaceResult: Result<Int, Error>?
-    private var preparedInterstitial: (ad: InterstitialAd, owner: String, unitID: String, expires: ContinuousClock.Instant)?
-    private var interstitialPreload: Task<Void, Never>?
     private var presentingInterstitial: InterstitialAd?
     private var pendingInterstitialImpression: (history: AdImpressionHistory, owner: String)?
     private var afterInterstitial: (() -> Void)?
@@ -113,13 +114,16 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             try Task.checkCancellation()
             guard rewardAttempt == attemptID else { return }
             armDeadline()
-            try await prepareSDK()
-            guard rewardAttempt == attemptID, commerce.api.session?.userId.value == owner,
-                  commerce.hasVerifiedRightsForCurrentAccount, !commerce.premium else { return }
-            let ad = try await RewardedAd.load(with: placement.unitID, request: Request())
+            let key = AdPreloadKey(owner: owner, unitID: placement.unitID, type: policy.rewardedAdType)
+            try await preload(rewardInventory, key: key, commerce: commerce)?.value
             try Task.checkCancellation()
-            guard rewardAttempt == attemptID, UIApplication.shared.applicationState == .active else { return }
-            guard canRequestAds else { throw GlamoError.service("Ads are unavailable with your current privacy choices.") }
+            quota.resetIfNeeded()
+            guard rewardAttempt == attemptID, UIApplication.shared.applicationState == .active,
+                  !isPresenting, !isPreparingAppOpen, !commerce.busy, !commerce.preparingPurchase,
+                  quota.canRequestReward(for: kind, premium: commerce.premium),
+                  eligibleKey(for: key.type, commerce: commerce) == key,
+                  let ad = rewardInventory.available(for: key) else { return }
+            rewardInventory.discard()
             try ad.canPresent(from: nil)
             guard commerce.api.session?.userId.value == owner, !commerce.premium else { throw GlamoError.unauthorized }
             rewarded = ad
@@ -166,23 +170,18 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         beginConsentIfNeeded { !commerce.busy && !commerce.preparingPurchase }
         await consentTask?.value
         try Task.checkCancellation()
-        try await prepareSDK()
-        guard commerce.hasVerifiedRightsForCurrentAccount, commerce.api.session?.userId == owner,
-              !commerce.premium, !commerce.busy, !commerce.preparingPurchase,
-              capacity.canClaimReward, capacity.rewardGB == offeredGB else {
-            throw GlamoError.service("A storage reward is unavailable right now.")
-        }
-        let ad: RewardedAd
-        do { ad = try await RewardedAd.load(with: placement.unitID, request: Request()) }
+        let key = AdPreloadKey(owner: owner.value, unitID: placement.unitID, type: 5)
+        do { try await preload(rewardInventory, key: key, commerce: commerce)?.value }
         catch { throw GlamoError.service("The ad could not load. Please try again.") }
         try Task.checkCancellation()
         capacity.updateDay()
-        guard canRequestAds, commerce.hasVerifiedRightsForCurrentAccount,
-              commerce.api.session?.userId == owner, !commerce.premium, !commerce.busy,
+        guard eligibleKey(for: key.type, commerce: commerce) == key, !commerce.busy,
               !commerce.preparingPurchase, capacity.canClaimReward, capacity.rewardGB == offeredGB, !isPresenting,
-              UIApplication.shared.applicationState == .active else {
+              !isPreparingAppOpen, UIApplication.shared.applicationState == .active,
+              let ad = rewardInventory.available(for: key) else {
             throw GlamoError.service("A storage reward is unavailable right now.")
         }
+        rewardInventory.discard()
         try ad.canPresent(from: nil)
         let rewardID = UUID()
         let rewardDay = CloudSpaceStore.period()
@@ -225,16 +224,111 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     struct AdPreloadKey: Equatable {
         fileprivate let owner: String
         fileprivate let unitID: String
+        fileprivate let type: Int
+    }
+
+    @MainActor
+    private final class Inventory<Ad: AnyObject> {
+        let lifetime: Duration
+        let load: @MainActor (String) async throws -> Ad
+        var pending: (key: AdPreloadKey, task: Task<Void, Error>)?
+        var cached: (key: AdPreloadKey, ad: Ad, expires: ContinuousClock.Instant)?
+
+        init(lifetime: Duration, load: @escaping @MainActor (String) async throws -> Ad) {
+            self.lifetime = lifetime
+            self.load = load
+        }
+
+        func available(for key: AdPreloadKey) -> Ad? {
+            guard let cached, cached.key == key, cached.expires > .now else { return nil }
+            return cached.ad
+        }
+
+        func discard() {
+            pending?.task.cancel()
+            pending = nil
+            cached = nil
+        }
+    }
+
+    func discardPreloads() {
+        openInventory.discard()
+        interstitialInventory.discard()
+        rewardInventory.discard()
+    }
+
+    private func eligibleKey(for type: Int, commerce: CommerceStore) -> AdPreloadKey? {
+        guard canRequestAds, commerce.hasVerifiedRightsForCurrentAccount, !commerce.premium,
+              let owner = commerce.api.session?.userId.value,
+              let placement = GoogleAdPlacement.resolve(for: type, packagedAppID: packagedAppID,
+                                                        release: commerce.release) else { return nil }
+        return AdPreloadKey(owner: owner, unitID: placement.unitID, type: type)
+    }
+
+    @discardableResult
+    private func preload<Ad: AnyObject>(_ inventory: Inventory<Ad>, key: AdPreloadKey,
+                                        commerce: CommerceStore) -> Task<Void, Error>? {
+        guard eligibleKey(for: key.type, commerce: commerce) == key,
+              inventory.available(for: key) == nil else { return nil }
+        if let pending = inventory.pending, pending.key == key { return pending.task }
+        inventory.discard()
+        let task = Task { @MainActor [weak self] () throws -> Void in
+            defer { if !Task.isCancelled { inventory.pending = nil } }
+            try Task.checkCancellation()
+            guard let self else { throw CancellationError() }
+            try await self.prepareSDK()
+            try Task.checkCancellation()
+            guard UIApplication.shared.applicationState == .active,
+                  self.eligibleKey(for: key.type, commerce: commerce) == key else { throw CancellationError() }
+            let ad = try await inventory.load(key.unitID)
+            try Task.checkCancellation()
+            guard self.eligibleKey(for: key.type, commerce: commerce) == key else { throw CancellationError() }
+            inventory.cached = (key, ad, ContinuousClock.now.advanced(by: inventory.lifetime))
+        }
+        inventory.pending = (key, task)
+        return task
+    }
+
+    private func shouldRetryPreload(_ error: Error) -> Bool {
+        if let request = error as? GoogleMobileAds.RequestError {
+            switch request.code {
+            case .networkError, .serverError, .timeout, .noFill: return true
+            default: return false
+            }
+        }
+        guard let network = error as? URLError else { return false }
+        switch network.code {
+        case .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost: return true
+        default: return false
+        }
+    }
+
+    private func keepReady<Ad: AnyObject>(_ inventory: Inventory<Ad>, key: AdPreloadKey,
+                                          commerce: CommerceStore) async {
+        var retried = false
+        while !Task.isCancelled, !isPresenting, UIApplication.shared.applicationState == .active,
+              eligibleKey(for: key.type, commerce: commerce) == key {
+            do {
+                try await preload(inventory, key: key, commerce: commerce)?.value
+            } catch {
+                guard !retried, !Task.isCancelled, shouldRetryPreload(error) else { return }
+                retried = true
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                continue
+            }
+            guard inventory.cached?.key == key, let expiry = inventory.cached?.expires else { return }
+            retried = false
+            do { try await Task.sleep(until: expiry, clock: .continuous) } catch { return }
+        }
     }
 
     func interstitialPreloadKey(commerce: CommerceStore) -> AdPreloadKey? {
-        guard !isPresenting, let configuration = interstitialConfiguration(commerce: commerce) else { return nil }
-        return AdPreloadKey(owner: configuration.owner, unitID: configuration.placement.unitID)
+        guard !isPresenting else { return nil }
+        return interstitialConfiguration(commerce: commerce)?.key
     }
 
     private struct InterstitialConfiguration {
-        let placement: GoogleAdPlacement
-        let owner: String
+        let key: AdPreloadKey
         let interval: TimeInterval
         let maxHourlyImps: Int?
         let history: AdImpressionHistory
@@ -252,43 +346,39 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         let seconds = config?.displayInterval.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         guard let interval = seconds ?? (placement.isOfficialDemo ? 2 : nil) else { return nil }
         let key = "glamo.interstitial.last-presentation.\(placement.isOfficialDemo ? "demo" : "production")"
-        return InterstitialConfiguration(placement: placement, owner: owner, interval: interval,
-                                         maxHourlyImps: config?.maxHourlyImps, history: AdImpressionHistory(key: key))
+        return InterstitialConfiguration(key: AdPreloadKey(owner: owner, unitID: placement.unitID, type: 3),
+                                         interval: interval, maxHourlyImps: config?.maxHourlyImps,
+                                         history: AdImpressionHistory(key: key))
     }
 
     func preloadInterstitial(commerce: CommerceStore) {
-        guard !isPresenting, interstitialPreload == nil,
-              let configuration = interstitialConfiguration(commerce: commerce) else { return }
-        let placement = configuration.placement
-        let owner = configuration.owner
-        if let preparedInterstitial, preparedInterstitial.owner == owner,
-           preparedInterstitial.unitID == placement.unitID,
-           preparedInterstitial.expires > .now { return }
-        preparedInterstitial = nil
-        interstitialPreload = Task { [weak self] in
-            guard let self else { return }
-            defer { if !Task.isCancelled { self.interstitialPreload = nil } }
-            do {
-                try await self.prepareSDK()
-                guard self.interstitialPreloadKey(commerce: commerce) == AdPreloadKey(owner: owner, unitID: placement.unitID) else { return }
-                let ad = try await InterstitialAd.load(with: placement.unitID, request: Request())
-                guard !Task.isCancelled, let current = self.interstitialConfiguration(commerce: commerce),
-                      current.owner == owner, current.placement.unitID == placement.unitID else { return }
-                let expires = ContinuousClock.now.advanced(by: .seconds(60 * 60))
-                self.preparedInterstitial = (ad, owner, placement.unitID, expires)
-            } catch { return }
+        guard let key = interstitialPreloadKey(commerce: commerce) else { return }
+        preload(interstitialInventory, key: key, commerce: commerce)
+    }
+
+    func prepareNextInterstitial(commerce: CommerceStore) async {
+        guard let key = interstitialPreloadKey(commerce: commerce) else { return }
+        await keepReady(interstitialInventory, key: key, commerce: commerce)
+    }
+
+    enum RewardSource {
+        case quota, storage
+    }
+
+    func rewardPreloadKey(for source: RewardSource, commerce: CommerceStore) -> AdPreloadKey? {
+        guard !isPreparingAppOpen else { return nil }
+        switch source {
+        case .quota:
+            guard let type = commerce.policy?.rewardedAdType else { return nil }
+            return eligibleKey(for: type, commerce: commerce)
+        case .storage:
+            return eligibleKey(for: 5, commerce: commerce)
         }
     }
 
-    func canOfferQuotaReward(commerce: CommerceStore) -> Bool {
-        guard commerce.hasVerifiedRightsForCurrentAccount, !commerce.premium, canRequestAds,
-              !isPreparingAppOpen, let type = commerce.policy?.rewardedAdType else { return false }
-        return GoogleAdPlacement.resolve(for: type, packagedAppID: packagedAppID, release: commerce.release) != nil
-    }
-
-    func canOfferStorageReward(commerce: CommerceStore) -> Bool {
-        commerce.hasVerifiedRightsForCurrentAccount && !commerce.premium && canRequestAds && !isPreparingAppOpen
-            && GoogleAdPlacement.resolve(for: 5, packagedAppID: packagedAppID, release: commerce.release) != nil
+    func prepareReward(for key: AdPreloadKey, commerce: CommerceStore) async {
+        guard !busy, !isPreparingAppOpen else { return }
+        await keepReady(rewardInventory, key: key, commerce: commerce)
     }
 
     func finishGuide() {
@@ -317,18 +407,17 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         guard configuration.isDue else {
             return
         }
-        guard let inventory = preparedInterstitial, inventory.owner == configuration.owner,
-              inventory.unitID == configuration.placement.unitID, inventory.expires > .now else {
+        guard let ad = interstitialInventory.available(for: configuration.key) else {
             preloadInterstitial(commerce: commerce)
             return
         }
-        do { try inventory.ad.canPresent(from: nil) }
+        do { try ad.canPresent(from: nil) }
         catch {
-            preparedInterstitial = nil
+            interstitialInventory.discard()
             preloadInterstitial(commerce: commerce)
             return
         }
-        if let showGuide, configuration.history.claimSecondGuide(owner: configuration.owner) {
+        if let showGuide, configuration.history.claimSecondGuide(owner: configuration.key.owner) {
             presenting = true
             awaitingGuide = true
             afterGuide = { [weak self] in
@@ -337,18 +426,18 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             showGuide()
             return
         }
-        preparedInterstitial = nil
-        presentingInterstitial = inventory.ad
-        pendingInterstitialImpression = (configuration.history, configuration.owner)
+        interstitialInventory.discard()
+        presentingInterstitial = ad
+        pendingInterstitialImpression = (configuration.history, configuration.key.owner)
         afterInterstitial = {
             guard commerce.api.session?.userId.value == owner else { return }
             proceed()
         }
         refillInterstitial = { [weak self] in self?.preloadInterstitial(commerce: commerce) }
-        inventory.ad.fullScreenContentDelegate = self
+        ad.fullScreenContentDelegate = self
         isPresenting = true
         presenting = true
-        inventory.ad.present(from: nil)
+        ad.present(from: nil)
     }
 
     func cancelPendingNavigation() {
@@ -364,12 +453,6 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         consumeAppOpenMiss()
         guard isPreparingAppOpen else { return }
         finishAppOpen(reason: "content-interaction")
-    }
-
-    private func discardInterstitialInventory() {
-        interstitialPreload?.cancel()
-        interstitialPreload = nil
-        preparedInterstitial = nil
     }
 
     private func finishInterstitial() {
@@ -411,8 +494,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         guard let appID = packagedAppID,
               appID.range(of: #"^ca-app-pub-[0-9]{16}~[0-9]{10}$"#, options: .regularExpression) != nil,
               !consentSetupFinished, consentTask == nil, !isPresentingPrivacyForm, !isPresenting else { return }
-        discardAppOpenInventory()
-        discardInterstitialInventory()
+        discardPreloads()
         consentTask = Task { [weak self] in
             guard let self else { return }
             defer {
@@ -472,70 +554,14 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         guard canRequestAds else { throw CancellationError() }
     }
 
-    private func discardAppOpenInventory() {
-        appOpenPreloadTask?.cancel()
-        appOpenPreloadTask = nil
-        loadingAppOpenKey = nil
-        preloadRequestID = nil
-        preparedAppOpen = nil
-        preparedAppOpenDate = nil
-        preparedAppOpenKey = nil
-    }
-
     func appOpenPreloadKey(commerce: CommerceStore) -> AdPreloadKey? {
-        guard !isPresenting, canRequestAds, commerce.hasVerifiedRightsForCurrentAccount,
-              !commerce.premium, let owner = commerce.api.session?.userId.value,
-              let placement = GoogleAdPlacement.resolve(for: 1, packagedAppID: packagedAppID,
-                                                        release: commerce.release) else { return nil }
-        return AdPreloadKey(owner: owner, unitID: placement.unitID)
+        guard !isPresenting else { return nil }
+        return eligibleKey(for: 1, commerce: commerce)
     }
 
     func prepareNextAppOpen(commerce: CommerceStore) async {
         guard let key = appOpenPreloadKey(commerce: commerce) else { return }
-        try? await preloadAppOpen(key: key, commerce: commerce)
-    }
-
-    private func preloadAppOpen(key: AdPreloadKey, commerce: CommerceStore) async throws {
-        guard canRequestAds else { throw CancellationError() }
-        if preparedAppOpenKey == key, preparedAppOpen != nil, let date = preparedAppOpenDate,
-           Date().timeIntervalSince(date) >= 0, Date().timeIntervalSince(date) < 4 * 60 * 60 {
-            return
-        }
-        if let task = appOpenPreloadTask, loadingAppOpenKey == key {
-            try await task.value
-            return
-        }
-        discardAppOpenInventory()
-        loadingAppOpenKey = key
-        let requestID = UUID()
-        preloadRequestID = requestID
-        let task = Task { @MainActor [weak self] () throws -> Void in
-            guard let self else { throw CancellationError() }
-            do {
-                try await self.prepareSDK()
-                guard self.preloadRequestID == requestID,
-                      self.appOpenPreloadKey(commerce: commerce) == key else { throw CancellationError() }
-                let ad = try await AppOpenAd.load(with: key.unitID, request: Request())
-                try Task.checkCancellation()
-                guard self.preloadRequestID == requestID,
-                      self.appOpenPreloadKey(commerce: commerce) == key else { throw CancellationError() }
-                self.preparedAppOpen = ad
-                self.preparedAppOpenDate = Date()
-                self.preparedAppOpenKey = key
-                self.appOpenPreloadTask = nil
-                self.loadingAppOpenKey = nil
-                self.preloadRequestID = nil
-            } catch {
-                if self.preloadRequestID == requestID {
-                    self.appOpenPreloadTask = nil
-                    self.loadingAppOpenKey = nil
-                    self.preloadRequestID = nil
-                }
-                throw error
-            }
-        }
-        appOpenPreloadTask = task
-        try await task.value
+        await keepReady(openInventory, key: key, commerce: commerce)
     }
 
     func beginStartup(commerce: CommerceStore, accountAccess: AccountAccessFlow) {
@@ -621,20 +647,23 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                     self.finishAppOpen(attempt: attempt, reason: "frequency-limit")
                     return
                 }
-                let preloadKey = AdPreloadKey(owner: owner, unitID: placement.unitID)
-                try await self.preloadAppOpen(key: preloadKey, commerce: commerce)
+                let preloadKey = AdPreloadKey(owner: owner, unitID: placement.unitID, type: 1)
+                try await self.preload(self.openInventory, key: preloadKey, commerce: commerce)?.value
                 try Task.checkCancellation()
                 guard self.appOpenAttempt == attempt,
-                      self.preparedAppOpenKey == preloadKey, let ad = self.preparedAppOpen,
+                      let ad = self.openInventory.available(for: preloadKey),
                       self.appOpenPreloadKey(commerce: commerce) == preloadKey,
                       UIApplication.shared.applicationState == .active,
                       !self.busy, !commerce.busy, !commerce.preparingPurchase,
                       !accountAccess.isBusy, isDue() else {
                     self.finishAppOpen(attempt: attempt, reason: "no-longer-eligible"); return
                 }
+                self.openInventory.discard()
                 do { try ad.canPresent(from: nil) }
-                catch { self.discardAppOpenInventory(); throw error }
-                self.discardAppOpenInventory()
+                catch {
+                    self.preload(self.openInventory, key: preloadKey, commerce: commerce)
+                    throw error
+                }
                 self.appOpenAd = ad
                 self.pendingAppOpenImpression = history
                 ad.fullScreenContentDelegate = self
@@ -688,8 +717,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
         error = nil
         isPresentingPrivacyForm = true
         returnedFromBackground = false
-        discardAppOpenInventory()
-        discardInterstitialInventory()
+        discardPreloads()
         defer {
             privacyOptionsRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
             isPresentingPrivacyForm = false
