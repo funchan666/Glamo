@@ -121,6 +121,7 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     var previewImageURL: URL?
     var fileURL: URL?
     var alternateFileURL: URL? = nil
+    var downloadPlaylist: URL? = nil
     var byteCount: Int64?
     var openingLink: String? = nil
     var previewFileURL: URL? = nil
@@ -269,6 +270,7 @@ struct LandingResource: Decodable {
                                externalLinks: sourceLink, mediaKind: kind,
                                previewImageURL: kind == .image ? preview ?? file ?? original : nil,
                                fileURL: originals.first, alternateFileURL: originals.dropFirst().first,
+                               downloadPlaylist: folder ? nil : WebAddress.downloadPlaylist([original, file, outerOriginal, outerFile, stream]),
                                byteCount: bytes, openingLink: openingLink, previewFileURL: preview, shareChannel: channel)
     }
 

@@ -188,6 +188,12 @@ enum WebAddress {
                 && seen.insert($0).inserted
         }
     }
+
+    static func downloadPlaylist(_ candidates: [URL?]) -> URL? {
+        candidates.compactMap { $0 }.first {
+            $0.user == nil && $0.password == nil && $0.pathExtension.lowercased() == "m3u8"
+        }
+    }
 }
 extension String {
     var nilIfBlank: String? { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self }

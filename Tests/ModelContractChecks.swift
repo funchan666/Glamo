@@ -23,6 +23,7 @@ enum ModelContractChecks {
         try checkAdFrequencyLimits(decoder: decoder)
         try checkCloudPolicy(decoder: decoder)
         try checkCloudDownloadSources(decoder: decoder)
+        try checkDownloadResponses()
         try checkCloudSizes(decoder: decoder)
         try checkPurchaseRecovery(decoder: decoder)
         let missingInterval = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":1,"config":{}}"#.utf8))
@@ -178,6 +179,28 @@ enum ModelContractChecks {
         let mixed = #"{"netDiskInfo":{"isFolder":false,"originUrl":""},"fileUrl":"https://example.invalid/mixed.mp4"}"#
         let mixedItem = try decoder.decode(LandingResource.self, from: Data(mixed.utf8)).collection(id: "clip")
         precondition(mixedItem?.fileURL?.lastPathComponent == "mixed.mp4")
+    }
+
+    private static func checkDownloadResponses() throws {
+        func response(_ status: Int, length: Int, range: String? = nil) -> HTTPURLResponse {
+            var headers = ["Content-Length": String(length)]
+            headers["Content-Range"] = range
+            return HTTPURLResponse(url: URL(string: "https://example.invalid/clip.mp4")!, statusCode: status,
+                                   httpVersion: "HTTP/1.1", headerFields: headers)!
+        }
+        let full = response(200, length: 1200)
+        try CloudDownloadError.validate(full, expectedBytes: 1200, received: 1200)
+        try CloudDownloadError.validate(response(206, length: 1200, range: "bytes 0-1199/1200"), expectedBytes: nil, received: 1200)
+        let partial = response(206, length: 600, range: "bytes 0-599/1200")
+        precondition((try? CloudDownloadError.validate(partial, expectedBytes: nil, received: 600)) == nil)
+        precondition((try? CloudDownloadError.validate(response(206, length: 600), expectedBytes: nil, received: 600)) == nil)
+        precondition((try? CloudDownloadError.validate(full, expectedBytes: 1400, received: 1200)) == nil)
+        precondition((try? CloudDownloadError.validate(full, expectedBytes: 1200, received: 100)) == nil)
+        precondition((try? CloudDownloadError.validate(response(403, length: 0), expectedBytes: nil)) == nil)
+        for invalid in ["\u{FEFF}#EXTM3U", "  <html>", #"{"code":403}"#] {
+            precondition((try? CloudDownloadError.validatePrefix(Data(invalid.utf8), video: true, mimeType: "application/octet-stream")) == nil)
+        }
+        try CloudDownloadError.validatePrefix(Data("{}".utf8), video: false, mimeType: "application/json")
     }
 
     @MainActor private static func checkCloudSizes(decoder: JSONDecoder) throws {

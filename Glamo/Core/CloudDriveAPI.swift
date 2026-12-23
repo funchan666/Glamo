@@ -102,6 +102,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
             ?? flowDetail?.coverURL ?? WebAddress.cover(previewUrl) ?? flowDetail?.previewImageURL
     }
     var originalURL: URL? { treeFileURLs.first ?? flowDetail?.fileURL }
+    var treePlaylist: URL? { WebAddress.downloadPlaylist([embeddedStreamURL, streamURL]) }
     var videoDuration: Double? { treeDuration ?? flowDetail?.clip?.duration }
     var supplementalLink: String? {
         guard let link = externalLinks?.nilIfBlank, flowDetail == nil else { return nil }
