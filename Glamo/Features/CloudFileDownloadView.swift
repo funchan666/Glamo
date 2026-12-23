@@ -325,7 +325,7 @@ private struct CloudAudioPlayer: View {
                             Text(verbatim: driveRateText(playback.speed, locale: .current))
                         }.buttonStyle(CompactActionStyle()).accessibilityLabel("Playback speed")
                     }
-                }.padding(20).driveGlassCard().padding(.horizontal, DriveStyle.pageInset)
+                }.padding(20).driveCard().padding(.horizontal, DriveStyle.pageInset)
                     .frame(maxWidth: 480).frame(maxWidth: .infinity)
                     .frame(minHeight: area.size.height)
             }.scrollBounceBehavior(.basedOnSize)
@@ -873,6 +873,8 @@ struct ActiveShareRows: View {
         let channel = fields["channelName"]?.text.nilIfBlank ?? fields["name"]?.text.nilIfBlank
         let name = file?.title ?? fields["folderName"]?.text.nilIfBlank ?? channel ?? L10n.text("Shared files")
         let source = fields["netDiskInfo"]?.object ?? fields
+        let folder = file?.isFolder ?? source["isFolder"]?.flag ?? fields["isFolder"]?.flag ?? false
+        let cover = folder ? item.coverURL ?? file?.coverURL : item.coverURL
         let links = [fields["shareUrl"]?.text, fields["shortLink"]?.text, fields["landingPage"]?.text,
                      source["landingPage"]?.text, source["shortLink"]?.text]
         let url = links.compactMap { $0 }.compactMap { URL(string: $0) }.first {
@@ -880,8 +882,10 @@ struct ActiveShareRows: View {
         }
         let link = url?.absoluteString ?? item.shortLinkAliases.first
         return HStack(spacing: 12) {
-            FileThumbnailOrIconView(name: name, url: item.coverURL, folder: file?.isFolder == true,
-                                    hint: file?.isSharedVideo == true ? .film : nil).frame(width: 44, height: 44)
+            FileThumbnailOrIconView(name: name, url: cover, folder: folder,
+                                    hint: file?.isSharedVideo == true ? .film : nil)
+                .frame(maxWidth: folder ? 36 : 44)
+                .frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: name).font(.glam(.subheadline, weight: .medium))
                     .fixedSize(horizontal: false, vertical: true)

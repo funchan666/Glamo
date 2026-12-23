@@ -22,6 +22,7 @@ enum ModelContractChecks {
         precondition(release.appOpenConfiguration?.maxHourlyImps == 0)
         try checkAdFrequencyLimits(decoder: decoder)
         try checkCloudPolicy(decoder: decoder)
+        try checkUploadParts(decoder: decoder)
         try checkCloudDownloadSources(decoder: decoder)
         try checkDownloadResponses()
         try checkCloudSizes(decoder: decoder)
@@ -52,7 +53,30 @@ enum ModelContractChecks {
         let restoredBilling = try decoder.decode(IOSBillingConfiguration.self, from: JSONEncoder().encode(originalBilling))
         precondition(restoredBilling.verificationFields["iosVerifyShareKey"] as? String == "test-verification-key")
         precondition(restoredBilling.verificationFields["sandBoxTest"] as? Bool == true)
-        print("PASS: URL schemes, entitlement timestamps, ad intervals, rolling ad limits, optional billing configuration")
+        print("PASS: URL schemes, entitlement timestamps, ad intervals, rolling ad limits, cloud uploads and downloads, optional billing configuration")
+    }
+
+    private static func checkUploadParts(decoder: JSONDecoder) throws {
+        func parts(_ numbers: [String], count: Int, base: String = "https://example.invalid") throws -> [CloudUploadPart] {
+            let rows = numbers.enumerated().map { index, number in
+                #"{"partNumber":\#(number),"url":"\#(base)/\#(index)?key=a%2Bb%2F"}"#
+            }
+            let json = #"{"code":0,"data":[\#(rows.joined(separator: ","))],"msg":""}"#
+            let result = try decoder.decode(APIEnvelope<[CloudUploadPart]>.self, from: Data(json.utf8))
+            return try CloudUploadPart.ordered(result.data ?? [], count: count)
+        }
+        let single = try parts([#""1""#], count: 1)
+        precondition(single.first?.partNumber == 1)
+        let mixed = try parts([#""2""#, "1", #""3""#], count: 3)
+        precondition(mixed.map(\.partNumber) == [1, 2, 3])
+        precondition(mixed.first?.url == "https://example.invalid/1?key=a%2Bb%2F")
+        for invalid in ["0", "-1", "10001", "true", "null", #""1.5""#, #""""#, #""abc""#] {
+            precondition((try? parts([invalid], count: 1)) == nil)
+        }
+        for invalid in [["1"], ["1", #""1""#], ["1", "3"], ["1", "2", "3"]] {
+            precondition((try? parts(invalid, count: 2)) == nil)
+        }
+        precondition((try? parts(["1"], count: 1, base: "http://example.invalid")) == nil)
     }
 
     private static func checkPurchaseRecovery(decoder: JSONDecoder) throws {
@@ -187,6 +211,15 @@ enum ModelContractChecks {
         precondition(video?.byteCount == 5_888_912)
         let preview = try node(#""previewUrl":"https://example.invalid/teaser.m3u8""#)
         precondition(preview.treePlaylist == nil)
+        let pending = #"{"id":2,"flowNetDiskId":"42","parentId":0,"name":"photo.png","isFolder":false,"fileSize":null,"externalLinks":null,"m3u8Url":null}"#
+        let upload = try decoder.decode(CloudDriveNode.self, from: Data(pending.utf8))
+        precondition(upload.needsPreviewRefresh && upload.needsDownloadRefresh)
+        let image = try node(#""name":"photo.png","netDiskInfo":{"previewUrl":"https://example.invalid/preview.png"}"#)
+        precondition(image.photoURL?.lastPathComponent == "preview.png" && image.originalURL == nil)
+        precondition(!image.needsDownloadRefresh && !image.needsPreviewRefresh)
+        let ready = pending.dropLast() + #","originUrl":"https://example.invalid/full.png"}"#
+        let available = try decoder.decode(CloudDriveNode.self, from: Data(ready.utf8))
+        precondition(available.photoURL == available.originalURL && !available.needsDownloadRefresh && !available.needsPreviewRefresh)
         precondition(WebAddress.downloadPlaylist([WebAddress.media("https://user@example.invalid/private.m3u8")]) == nil)
     }
 

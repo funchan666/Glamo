@@ -3,6 +3,7 @@ import AVFoundation
 import Combine
 import CoreTransferable
 import Darwin
+import ImageIO
 import Photos
 import UniformTypeIdentifiers
 
@@ -441,12 +442,21 @@ struct ImportedMovie: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(contentType: .movie) { movie in SentTransferredFile(movie.url) }
-        importing: { try stage($0, fallback: "mov") }
-        FileRepresentation(importedContentType: .image) { try stage($0, fallback: "jpg") }
+        importing: { try stage($0, type: .movie) }
+        FileRepresentation(importedContentType: .image) { try stage($0, type: .image) }
     }
 
-    private static func stage(_ received: ReceivedTransferredFile, fallback: String) throws -> ImportedMovie {
-        let ext = received.file.pathExtension.nilIfBlank ?? fallback
+    static func imageExtension(for file: URL) throws -> String {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let identifier = CGImageSourceGetType(source),
+              let ext = UTType(identifier as String)?.preferredFilenameExtension else {
+            throw GlamoError.unsupportedMedia
+        }
+        return ext
+    }
+
+    private static func stage(_ received: ReceivedTransferredFile, type: UTType) throws -> ImportedMovie {
+        let ext = try received.file.pathExtension.nilIfBlank ?? (type == .image ? imageExtension(for: received.file) : "mov")
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("GlamoImport-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

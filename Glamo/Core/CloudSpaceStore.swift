@@ -185,13 +185,23 @@ final class CloudSpaceStore: ObservableObject {
            listed.parentId == node.parentId, listed.matchesStorageFile(node),
            listed.externalLinks?.nilIfBlank == node.externalLinks?.nilIfBlank {
             if !node.treeFileURLs.isEmpty || (node.treePlaylist != nil && listed.treeFileURLs.isEmpty) { return node }
-            return listed.withFlowDetail(node.flowDetail)
+            if !listed.needsDownloadRefresh { return listed.withFlowDetail(node.flowDetail) }
         }
-        let current = try await api.ownedCloudNode(node, owner: owner, checkParent: true)
-        guard current.matchesStorageFile(node) else {
-            throw GlamoError.service("This file is no longer in your cloud drive.")
+        func fetch() async throws -> CloudDriveNode {
+            let current = try await api.ownedCloudNode(node, owner: owner, checkParent: true)
+            try Task.checkCancellation()
+            guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
+            guard current.matchesStorageFile(node) else {
+                throw GlamoError.service("This file is no longer in your cloud drive.")
+            }
+            try requireUnlocked(current)
+            return current
         }
-        try requireUnlocked(current)
+        var current = try await fetch()
+        if current.needsDownloadRefresh {
+            try await Task.sleep(for: .milliseconds(750))
+            current = try await fetch()
+        }
         return refreshAddress ? current : current.withFlowDetail(node.flowDetail)
     }
 
@@ -344,6 +354,19 @@ final class CloudSpaceStore: ObservableObject {
     func historyNode(_ id: Int64, owner: ServiceID) -> CloudDriveNode? {
         guard self.owner == owner else { return nil }
         return currentInventory?.nodes[id]
+    }
+
+    func cachedFolderCover(_ folder: CloudDriveNode, owner: ServiceID) -> URL? {
+        guard self.owner == owner, folder.isFolder, let inventory = currentInventory,
+              let safety = source?.shareSafety, !safety.isBlocked(folder.externalLinks),
+              isLocked(folder) == false, let files = inventory.fileIDsByFolder[folder.id] else { return nil }
+        for id in files {
+            guard let file = inventory.nodes[id], let cover = file.coverURL,
+                  isLocked(id: id) == false, !safety.isBlocked(file.externalLinks),
+                  ShareSafety.allowsName(file.name) else { continue }
+            return cover
+        }
+        return nil
     }
 
     var recentSaves: [CloudDriveNode] {
@@ -536,6 +559,7 @@ private struct CloudSpaceInventory {
     }
 
     let nodes: [Int64: CloudDriveNode]
+    let fileIDsByFolder: [Int64: [Int64]]
     let groupForNode: [Int64: Int64]
     let idsByLink: [String: [Int64]]
     let totalBytes: Int64?
@@ -841,12 +865,16 @@ private struct CloudSpaceInventory {
         var traversal: [(node: CloudDriveNode, group: Int64?)] = []
         var pending = (children[0] ?? []).map { (node: $0, group: Optional<Int64>.none) }
         var groupForNode: [Int64: Int64] = [:]
+        var fileIDsByFolder: [Int64: [Int64]] = [:]
         var idsByLink: [String: [Int64]] = [:]
         var groupRoots: [CloudDriveNode] = []
         while let (node, parentGroup) = pending.popLast() {
             let group = parentGroup ?? (node.isBoundFolder || !node.isFolder ? node.id : nil)
             if group == node.id { groupRoots.append(node) }
             groupForNode[node.id] = group
+            if !node.isFolder, node.parentId != 0 {
+                fileIDsByFolder[node.parentId, default: []].append(node.id)
+            }
             if let link = node.externalLinks?.nilIfBlank { idsByLink[link, default: []].append(node.id) }
             traversal.append((node, group))
             if let descendants = children[node.id] {
@@ -856,6 +884,7 @@ private struct CloudSpaceInventory {
         }
         guard traversal.count == nodes.count else { throw CloudSpaceError.unavailable }
         self.groupForNode = groupForNode
+        self.fileIDsByFolder = fileIDsByFolder.mapValues { $0.sorted() }
         self.idsByLink = idsByLink.mapValues { $0.sorted() }
 
         var sizes: [Int64: Int64] = [:]

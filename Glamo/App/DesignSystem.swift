@@ -22,13 +22,15 @@ enum DriveStyle {
     static let background = Color(red: 242 / 255, green: 241 / 255, blue: 247 / 255)
     static let accent = Color(red: 0, green: 130 / 255, blue: 251 / 255)
     static let link = Color(red: 0, green: 101 / 255, blue: 200 / 255)
-    static let folder = Color(red: 238 / 255, green: 170 / 255, blue: 23 / 255)
     static let ink = Color(red: 23 / 255, green: 23 / 255, blue: 23 / 255)
     static let secondary = Color(red: 113 / 255, green: 112 / 255, blue: 120 / 255)
     static let separator = Color.black.opacity(0.09)
     static let selectedTab = Color(red: 229 / 255, green: 229 / 255, blue: 233 / 255)
     static let pageInset: CGFloat = 18
     static let cardRadius: CGFloat = 24
+    static var fileColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: 2)
+    }
     static let tabWidth: CGFloat = 344
     static let dialogWidth: CGFloat = 376
     static let dialogRadius: CGFloat = 28
@@ -599,8 +601,8 @@ extension View {
         .transaction(value: item.wrappedValue?.id) { $0.disablesAnimations = true }
     }
 
-    func driveGlassCard(radius: CGFloat = DriveStyle.cardRadius) -> some View {
-        glamoGlass(in: RoundedRectangle(cornerRadius: radius))
+    func driveCard(radius: CGFloat = DriveStyle.cardRadius) -> some View {
+        background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: radius))
     }
 
     func driveScreenBackground() -> some View {
@@ -777,9 +779,58 @@ private extension GlamoGlyph {
     var fileAction: UIImage? { Self.actionImages[self] }
 }
 
+struct DriveFolderCover: View {
+    let url: URL?
+    @State private var preview: (url: URL, image: UIImage)?
+
+    var body: some View {
+        GeometryReader { box in
+            let scale = min(min(box.size.width, 64) / 96, box.size.height / 84)
+            Group {
+                if let url, url.isFileURL {
+                    artwork(preview.flatMap { $0.url == url ? Image(uiImage: $0.image) : nil }, scale: scale)
+                        .task(id: url) {
+                            preview = nil
+                            guard let image = await makeVideoThumbnail(url, edge: 192), !Task.isCancelled else { return }
+                            preview = (url, image)
+                        }
+                } else if let url {
+                    AsyncImage(url: url) { phase in
+                        artwork(phase.image, scale: scale)
+                    }
+                    .id(url)
+                } else {
+                    artwork(nil, scale: scale)
+                }
+            }
+            .frame(width: 96 * scale, height: 84 * scale)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func artwork(_ image: Image?, scale: CGFloat) -> some View {
+        if let image {
+            let slot = RoundedRectangle(cornerRadius: 8 * scale)
+            Image("DriveFolderBack").resizable()
+                .overlay {
+                    image.resizable().scaledToFill()
+                        .frame(width: 70 * scale, height: 53 * scale)
+                        .clipShape(slot)
+                        .overlay { slot.strokeBorder(.white.opacity(0.48), lineWidth: 1.5 * scale) }
+                        .offset(y: -3.5 * scale)
+                }
+                .overlay { Image("DriveFolderFront").resizable() }
+        } else {
+            Image("DriveFolderEmpty").resizable()
+        }
+    }
+}
+
 enum FileIconResolver {
-    static func resolve(_ name: String, folder: Bool, hint: GlamoGlyph?) -> (GlamoGlyph, Color) {
-        if folder { return (.folder, DriveStyle.folder) }
+    static func resolve(_ name: String, hint: GlamoGlyph?) -> (GlamoGlyph, Color) {
         let ext = (name as NSString).pathExtension.lowercased()
         let type = UTType(filenameExtension: ext)
         if ext == "pdf" { return (.document, .red) }
@@ -797,8 +848,16 @@ struct FileThumbnailOrIconView: View {
     var hint: GlamoGlyph? = nil
     var dark = false
     var body: some View {
-        let icon = FileIconResolver.resolve(name, folder: folder, hint: hint)
-        GeometryReader { box in
+        if folder {
+            DriveFolderCover(url: url)
+        } else {
+            fileThumbnail
+        }
+    }
+
+    private var fileThumbnail: some View {
+        let icon = FileIconResolver.resolve(name, hint: hint)
+        return GeometryReader { box in
             AsyncImage(url: url) { phase in
                 if let image = phase.image { image.resizable().scaledToFill() }
                 else {
@@ -808,7 +867,11 @@ struct FileThumbnailOrIconView: View {
                     }
                 }
             }.frame(width: box.size.width, height: box.size.height).clipped()
-        }.clipShape(RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .contentShape(.interaction, Rectangle())
+        .accessibilityHidden(true)
     }
 }
 

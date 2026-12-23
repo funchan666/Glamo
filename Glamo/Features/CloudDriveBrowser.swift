@@ -177,18 +177,18 @@ struct CloudDriveListing: View {
                     }
                 }
                 if useGrid && canUseGrid && !typeSize.isAccessibilitySize {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: 2), spacing: 12) {
+                    LazyVGrid(columns: DriveStyle.fileColumns, spacing: 12) {
                         ForEach(nodes) { node in
                             VStack(alignment: .leading, spacing: 2) {
                                 Button { open(node) } label: {
-                                    CloudNodeCover(node: node, wide: true, allowsPreview: capacity.isLocked(node) == false)
+                                    CloudNodeCover(node: node, owner: owner, wide: true, allowsPreview: capacity.isLocked(node) == false)
                                 }.buttonStyle(PressStyle()).accessibilityHidden(true)
                                 HStack(spacing: 0) {
                                     Button { open(node) } label: { nodeLabel(node, withCover: false) }
                                         .buttonStyle(PressStyle())
                                     moreButton(node)
                                 }
-                            }.padding(8).driveGlassCard(radius: 16)
+                            }.padding(8).driveCard(radius: 16)
                         }
                     }
                 } else {
@@ -301,7 +301,7 @@ struct CloudDriveListing: View {
             : position?.resumeLabel ?? [kind, duration, node.displayFileSize.map(driveBytes)].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: withCover ? 11 : 4) {
             if withCover {
-                CloudNodeCover(node: node).overlay(alignment: .bottom) {
+                CloudNodeCover(node: node, owner: owner).overlay(alignment: .bottom) {
                     if let position { DriveMeter(value: position.fraction, thickness: 4) }
                 }
             }
@@ -513,10 +513,12 @@ private struct CloudPageFooter: View {
 
 private struct CloudNodeCover: View {
     let node: CloudDriveNode
+    let owner: ServiceID
+    @EnvironmentObject private var capacity: CloudSpaceStore
     var wide = false
     var allowsPreview = false
     private var previewVideo: URL? {
-        guard wide, allowsPreview, node.coverURL == nil,
+        guard wide, allowsPreview, !node.isFolder, node.coverURL == nil,
               let url = node.playbackURL,
               url.isFileURL || (url.scheme == "https" && ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased())) else { return nil }
         return url
@@ -525,13 +527,14 @@ private struct CloudNodeCover: View {
 
     var body: some View {
         if wide {
-            GlamoStyle.paper.aspectRatio(1.6, contentMode: .fit).overlay {
+            (node.isFolder ? Color.clear : GlamoStyle.paper).aspectRatio(1.6, contentMode: .fit).overlay {
                 if let preview, preview.url == previewVideo {
                     GeometryReader { area in
                         Image(uiImage: preview.image).resizable().scaledToFill()
                             .frame(width: area.size.width, height: area.size.height)
                     }
-                } else { content }
+                    .allowsHitTesting(false)
+                } else { content.allowsHitTesting(false) }
             }
             .task(id: previewVideo) {
                 preview = nil
@@ -545,8 +548,14 @@ private struct CloudNodeCover: View {
                 if !node.isFolder, node.playbackURL != nil {
                     Glyph(symbol: .play, size: 13, tint: .white).padding(7)
                         .background(.black.opacity(0.46), in: Circle()).padding(7)
+                        .allowsHitTesting(false)
                 }
-            }.accessibilityHidden(true)
+            }
+            .contentShape(.interaction, RoundedRectangle(cornerRadius: 10))
+            .accessibilityHidden(true)
+        } else if node.isFolder {
+            content.frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         } else {
             content.frame(width: 42, height: 42)
                 .clipShape(RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
@@ -554,7 +563,8 @@ private struct CloudNodeCover: View {
     }
 
     private var content: some View {
-        FileThumbnailOrIconView(name: node.name, url: node.coverURL, folder: node.isFolder,
+        FileThumbnailOrIconView(name: node.name, url: node.coverURL ?? capacity.cachedFolderCover(node, owner: owner),
+                                folder: node.isFolder,
                                 hint: node.isAudio ? .music : node.playbackURL != nil ? .film : nil)
     }
 }
@@ -904,7 +914,7 @@ struct CloudDestinationLevel: View {
             ForEach(pages.nodes.filter { $0.isFolder && $0.id != excluded }) { folder in
                 Button { open(folder) } label: {
                     HStack(spacing: 10) {
-                        CloudNodeCover(node: folder)
+                        CloudNodeCover(node: folder, owner: owner)
                         Text(verbatim: folder.name).driveFont(15, relativeTo: .subheadline)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)

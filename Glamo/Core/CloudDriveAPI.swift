@@ -118,6 +118,14 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     var isUploadedMovie: Bool {
         !isFolder && externalLinks?.nilIfBlank == nil && fileType?.conforms(to: .movie) == true
     }
+    var needsPreviewRefresh: Bool {
+        guard !isFolder, externalLinks?.nilIfBlank == nil else { return false }
+        if isUploadedMovie { return playbackURL == nil }
+        return fileType?.conforms(to: .image) == true && photoURL == nil
+    }
+    var needsDownloadRefresh: Bool {
+        !isFolder && externalLinks?.nilIfBlank == nil && treeFileURLs.isEmpty && treePlaylist == nil
+    }
     var isAudio: Bool { fileType?.conforms(to: .audio) == true || flowDetail?.mediaKind == .audio }
     var documentURL: URL? {
         if isAudio, let streamURL { return streamURL }
@@ -197,7 +205,8 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         videoCover = try? fields.decode(String.self, forKey: .videoCover)
         cover = try? fields.decode(String.self, forKey: .cover)
         shortCover = try? fields.decode(String.self, forKey: .shortCover)
-        previewUrl = try? fields.decode(String.self, forKey: .previewUrl)
+        previewUrl = (try? fields.decode(String.self, forKey: .previewUrl))?.nilIfBlank
+            ?? (try? detail?.decode(String.self, forKey: .previewUrl))
         func address(_ key: CodingKeys) -> URL? { WebAddress.media(try? fields.decode(String.self, forKey: key)) }
         func nested(_ key: CodingKeys) -> URL? { WebAddress.media(try? detail?.decode(String.self, forKey: key)) }
         let original = address(.originUrl)
@@ -370,7 +379,7 @@ extension APIClient {
     func ownedPreviewNode(_ node: CloudDriveNode, owner: ServiceID) async throws -> CloudDriveNode {
         var current = try await ownedCloudNode(node, owner: owner)
         for delay in [500, 1_000] {
-            guard current.isUploadedMovie, current.playbackURL == nil else { break }
+            guard current.needsPreviewRefresh else { break }
             try await Task.sleep(for: .milliseconds(delay))
             current = try await ownedCloudNode(current, owner: owner)
         }

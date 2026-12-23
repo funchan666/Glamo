@@ -140,7 +140,7 @@ struct MembershipView: View {
             benefit("Preview supported shared files before saving", symbol: .eye)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .driveGlassCard()
+        .driveCard()
     }
 
     private func benefit(_ title: String, symbol: GlamoGlyph) -> some View {
@@ -198,7 +198,7 @@ struct MembershipView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
-                        .driveGlassCard()
+                        .driveCard()
                 }
             }
         }
@@ -469,7 +469,7 @@ struct AccountView: View {
                         Divider().overlay(GlamoStyle.line).padding(.horizontal, 16)
                         plusEntry
                     }
-                    .driveGlassCard()
+                    .driveCard()
                     AccountSettingsSection(showActivity: showActivity, showShares: showShares, cacheMessage: $cacheMessage)
                 }
                 .padding(.horizontal, DriveStyle.pageInset).padding(.top, 24).padding(.bottom, 24 + bottomOverlayInset)
@@ -548,7 +548,7 @@ struct AccountView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .foregroundStyle(DriveStyle.ink)
-        .glamoGlass(in: shape, tint: .white, interactive: accountID != nil)
+        .driveCard()
         .contentShape(shape)
     }
 
@@ -1047,7 +1047,7 @@ struct DriveIntroduction: View {
                             line(.search, "Search your files")
                             line(.driveRecent, "Continue from where you stopped.")
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(20).driveGlassCard()
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(20).driveCard()
                     Spacer(minLength: 0)
                     VStack(spacing: 10) {
                         if !commerce.hasVerifiedMembership {

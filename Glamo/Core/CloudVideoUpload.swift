@@ -134,10 +134,7 @@ extension APIClient {
         let presigned: [CloudUploadPart] = try await cloudUploadRequest(
             "/s3/multipart/part/presign/get", owner: owner, query: partQuery
         )
-        let parts = presigned.sorted { $0.partNumber < $1.partNumber }
-        guard parts.count == count, parts.enumerated().allSatisfy({ index, part in
-            part.partNumber == index + 1 && CloudUploadStorage.secureURL(part.url) != nil
-        }) else { throw CloudVideoUploadError.invalidStorageResponse }
+        let parts = try CloudUploadPart.ordered(presigned, count: count)
 
         var tags: [String] = []
         var uploaded: Int64 = 0
@@ -187,9 +184,32 @@ private struct CloudUploadInitialization: Decodable {
     }
 }
 
-private struct CloudUploadPart: Decodable {
+struct CloudUploadPart: Decodable {
     let partNumber: Int
     let url: String
+
+    private enum CodingKeys: String, CodingKey { case partNumber, url }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = try fields.decode(ServiceID.self, forKey: .partNumber).value
+        guard let number = Int(raw.trimmingCharacters(in: .whitespacesAndNewlines)), (1...10_000).contains(number) else {
+            throw DecodingError.dataCorruptedError(forKey: .partNumber, in: fields, debugDescription: "Invalid upload part number")
+        }
+        partNumber = number
+        url = try fields.decode(String.self, forKey: .url)
+    }
+
+    static func ordered(_ parts: [Self], count: Int) throws -> [Self] {
+        guard count > 0, parts.count == count else { throw CloudVideoUploadError.invalidStorageResponse }
+        let sorted = parts.sorted { $0.partNumber < $1.partNumber }
+        for (index, part) in sorted.enumerated() {
+            guard part.partNumber == index + 1, CloudUploadStorage.secureURL(part.url) != nil else {
+                throw CloudVideoUploadError.invalidStorageResponse
+            }
+        }
+        return sorted
+    }
 }
 
 private struct CloudUploadCompletion: Decodable {

@@ -9,6 +9,7 @@ struct CloudResourceFileRow: View {
             HStack(spacing: 12) {
                 FileThumbnailOrIconView(name: item.title, url: item.coverURL ?? item.previewImageURL,
                                         folder: item.isFolder, hint: item.isSharedVideo ? .film : nil)
+                    .frame(maxWidth: item.isFolder ? 36 : 40)
                     .frame(width: 40, height: 40)
                 Text(verbatim: item.title).driveFont(15, relativeTo: .subheadline)
                     .fixedSize(horizontal: false, vertical: true)

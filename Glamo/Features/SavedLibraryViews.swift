@@ -235,7 +235,7 @@ private struct DriveRemoteListLabel<Preview: View, Metadata: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            preview.frame(width: 32, height: 32).accessibilityHidden(true)
+            preview.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: title).driveFont(15, relativeTo: .subheadline)
                     .foregroundStyle(DriveStyle.ink)
@@ -253,27 +253,6 @@ private struct DriveRemoteListLabel<Preview: View, Metadata: View>: View {
     }
 }
 
-private struct DriveRemoteFolderCover: View {
-    let url: URL?
-
-    var body: some View {
-        let edge: CGFloat = 32
-        AsyncImage(url: url) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-                    .frame(width: edge, height: edge)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                Glyph(symbol: .folder, size: 28, tint: DriveStyle.folder)
-                    .frame(width: edge, height: edge)
-            }
-        }
-        .frame(width: edge, height: edge)
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-}
-
 private struct DriveRemoteFolderRow: View {
     let folder: DriveCollection
     let open: () -> Void
@@ -283,7 +262,7 @@ private struct DriveRemoteFolderRow: View {
         Button(action: open) {
             HStack(spacing: 4) {
                 DriveRemoteListLabel(title: folder.title) {
-                    DriveRemoteFolderCover(url: folder.coverURL)
+                    DriveFolderCover(url: folder.coverURL).frame(width: 36, height: 36)
                 } metadata: {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { details }
@@ -365,7 +344,7 @@ private struct DriveRemoteVideoRow: View {
 
     private var rowLabel: some View {
         DriveRemoteListLabel(title: title) {
-            thumbnail
+            thumbnail.frame(width: 32, height: 32)
         } metadata: {
             if sharedOwner == nil || viewingHistory {
                 metadata
@@ -1147,21 +1126,25 @@ private struct SharedDriveList: View {
         Group {
             if let pageFooter {
                 GeometryReader { container in
-                    ScrollView {
-                        VStack(spacing: 12) { listing; pageFooter }
-                            .padding(.horizontal, DriveStyle.pageInset).padding(.bottom, 28)
-                            .frame(maxWidth: 680).frame(maxWidth: .infinity)
-                    }
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if !choosingDestination {
+                    VStack(spacing: 0) {
+                        ScrollView {
+                            VStack(spacing: 12) { listing; pageFooter }
+                                .padding(.horizontal, DriveStyle.pageInset).padding(.bottom, 16)
+                                .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                        }
+                        .frame(maxHeight: .infinity)
+                        if !choosingDestination && !collections.isEmpty {
                             let actions = saveBar.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
                                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
                             ViewThatFits(in: .vertical) {
                                 actions.fixedSize(horizontal: false, vertical: true)
-                                ScrollView { actions }.scrollBounceBehavior(.basedOnSize)
+                                ScrollView { actions }
+                                    .defaultScrollAnchor(.bottom)
+                                    .scrollBounceBehavior(.basedOnSize)
+                                    .frame(maxHeight: container.size.height / 2)
                             }
-                            .frame(maxHeight: container.size.height / 2)
-                            .background(.regularMaterial)
+                            .background(DriveStyle.background)
+                            .overlay(alignment: .top) { DriveStyle.separator.frame(height: 0.5).allowsHitTesting(false) }
                         }
                     }
                 }
@@ -1291,7 +1274,7 @@ private struct SharedDriveList: View {
             }
         }
         .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 10)
-        .driveGlassCard(radius: 18)
+        .driveCard(radius: 18)
     }
 
     private func isSaved(_ item: DriveCollection) -> Bool {
@@ -1484,17 +1467,19 @@ private struct SharedDriveList: View {
     }
 
     private var cards: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12), count: 2), spacing: 12) {
+        LazyVGrid(columns: DriveStyle.fileColumns, spacing: 12) {
             ForEach(collections) { item in
                 VStack(alignment: .leading, spacing: 6) {
                     Button { open(item) } label: {
-                        Color.clear.aspectRatio(1.5, contentMode: .fit).overlay { cover(item) }
+                        Color.clear.aspectRatio(1.5, contentMode: .fit)
+                            .overlay { cover(item).allowsHitTesting(false) }
                             .overlay(alignment: .bottomLeading) {
                                 if item.isFolder {
                                     Glyph(symbol: .back, size: 12, tint: DriveStyle.link)
                                         .rotationEffect(.degrees(180)).padding(6).background(.white, in: Circle()).padding(4)
                                 }
                             }
+                            .contentShape(.interaction, RoundedRectangle(cornerRadius: 9))
                     }.buttonStyle(PressStyle()).accessibilityHidden(true)
                     .overlay(alignment: .topTrailing) {
                         reportButton(item).background(GlamoStyle.paper.opacity(0.95), in: Circle())
@@ -1513,7 +1498,7 @@ private struct SharedDriveList: View {
                         checkbox(item)
                     }
                     badge(item)
-                }.padding(8).background(.white, in: RoundedRectangle(cornerRadius: 16))
+                }.padding(8).driveCard(radius: 16)
             }
         }
     }
@@ -1892,7 +1877,8 @@ struct SavedVideoMoveSheet: View {
             catch { self.error = error.localizedDescription }
         } label: {
             HStack(spacing: 12) {
-                Glyph(symbol: .folder, size: 23, tint: DriveStyle.folder)
+                DriveFolderCover(url: library.folderCoverURL(folder?.id))
+                    .frame(width: 36, height: 32)
                 Text(verbatim: path(folder?.id)).font(.glam(.subheadline)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if library.savedVideo(clip.id)?.folderID == folder?.id {

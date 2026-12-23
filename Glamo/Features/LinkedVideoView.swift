@@ -361,60 +361,67 @@ struct LinkedVideoView: View {
             } else {
                 GeometryReader { container in
                     GeometryReader { geometry in
-                        ScrollView(.vertical) {
-                            LazyVStack(spacing: 0) {
-                                ForEach(feed.entries) { entry in
-                                    let clip = displayedClip(for: entry)
-                                    Group {
-                                        if let playback = players.controllers[entry.id],
-                                           !checksCloudAccess || (authorizedEntry?.id == entry.id && activeID == entry.id) {
-                                            ClipPage(clip: clip, active: activeID == entry.id,
-                                                     controlInsets: container.safeAreaInsets, playback: playback,
-                                                     didStartPlaying: {
-                                                         players.prepareNext(after: entry.id)
-                                                         onPlaybackStarted()
-                                                     },
-                                                     didStopPlaying: { if activeID == entry.id { players.suspend() } },
-                                                     showWatchOptions: { watchOptionsPresented = true },
-                                                     nestedPresentationActive: $nestedPresentationActive,
-                                                     onSwipeExit: exitPlayer,
-                                                     playNext: activeID == entry.id ? nextClipAction(after: entry.id) : nil,
-                                                     queue: activeID == entry.id ? feed.entries : [],
-                                                     queueEntryID: entry.id,
-                                                     chooseQueueEntry: { chosen in
-                                                         guard activeID == entry.id else { return }
-                                                         activeID = chosen
-                                                     })
-                                        } else {
-                                            queuePoster(entry, safeInsets: container.safeAreaInsets)
-                                        }
-                                    }.frame(width: geometry.size.width, height: geometry.size.height).clipped().id(entry.id)
-                                }
-                                if !feed.entries.isEmpty,
-                                   initialClips == nil || (feed.hasMore && (initialSearchPage != nil || initialCollection != nil)) {
-                                    VStack(spacing: 16) {
-                                        HStack {
-                                            PlayerExitButton(action: exitPlayer)
+                        ScrollViewReader { proxy in
+                            ScrollView(.vertical) {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(feed.entries) { entry in
+                                        let clip = displayedClip(for: entry)
+                                        Group {
+                                            if let playback = players.controllers[entry.id],
+                                               !checksCloudAccess || (authorizedEntry?.id == entry.id && activeID == entry.id) {
+                                                ClipPage(clip: clip, active: activeID == entry.id,
+                                                         controlInsets: container.safeAreaInsets, playback: playback,
+                                                         didStartPlaying: {
+                                                             players.prepareNext(after: entry.id)
+                                                             onPlaybackStarted()
+                                                         },
+                                                         didStopPlaying: { if activeID == entry.id { players.suspend() } },
+                                                         showWatchOptions: { watchOptionsPresented = true },
+                                                         nestedPresentationActive: $nestedPresentationActive,
+                                                         onSwipeExit: exitPlayer,
+                                                         playNext: activeID == entry.id ? nextClipAction(after: entry.id) : nil,
+                                                         queue: activeID == entry.id ? feed.entries : [],
+                                                         queueEntryID: entry.id,
+                                                         chooseQueueEntry: { chosen in
+                                                             guard activeID == entry.id else { return }
+                                                             activeID = chosen
+                                                         })
+                                            } else {
+                                                queuePoster(entry, safeInsets: container.safeAreaInsets)
+                                            }
+                                        }.frame(width: geometry.size.width, height: geometry.size.height).clipped().id(entry.id)
+                                    }
+                                    if !feed.entries.isEmpty,
+                                       initialClips == nil || (feed.hasMore && (initialSearchPage != nil || initialCollection != nil)) {
+                                        VStack(spacing: 16) {
+                                            HStack {
+                                                PlayerExitButton(action: exitPlayer)
+                                                Spacer(minLength: 0)
+                                            }
                                             Spacer(minLength: 0)
-                                        }
-                                        Spacer(minLength: 0)
-                                        if let error = feed.error { LocalizedText(error).foregroundStyle(.white) }
-                                        ActionButton(title: feed.loading ? "Loading files…" : feed.error == nil ? "Load more files" : "Try again",
-                                                     primary: false) { Task { await loadMore() } }
-                                            .disabled(feed.loading)
-                                        Spacer(minLength: 0)
-                                    }.padding(28).padding(container.safeAreaInsets)
-                                        .frame(width: geometry.size.width, height: geometry.size.height).id(morePageID)
+                                            if let error = feed.error { LocalizedText(error).foregroundStyle(.white) }
+                                            ActionButton(title: feed.loading ? "Loading files…" : feed.error == nil ? "Load more files" : "Try again",
+                                                         primary: false) { Task { await loadMore() } }
+                                                .disabled(feed.loading)
+                                            Spacer(minLength: 0)
+                                        }.padding(28).padding(container.safeAreaInsets)
+                                            .frame(width: geometry.size.width, height: geometry.size.height).id(morePageID)
+                                    }
+                                }.scrollTargetLayout()
+                            }.scrollTargetBehavior(.paging).scrollPosition(id: $activeID, anchor: .top).scrollIndicators(.hidden)
+                                .onChange(of: activeID) { _, id in
+                                    if checksCloudAccess, authorizedEntry?.id != id {
+                                        authorizedEntry = nil
+                                        authorizationError = nil
+                                    }
+                                    updatePlayerPool(selection: id)
                                 }
-                            }.scrollTargetLayout()
-                        }.scrollTargetBehavior(.paging).scrollPosition(id: $activeID, anchor: .top).scrollIndicators(.hidden)
-                            .onChange(of: activeID) { _, id in
-                                if checksCloudAccess, authorizedEntry?.id != id {
-                                    authorizedEntry = nil
-                                    authorizationError = nil
+                                .onAppear {
+                                    if let activeID {
+                                        proxy.scrollTo(activeID, anchor: .top)
+                                    }
                                 }
-                                updatePlayerPool(selection: id)
-                            }
+                        }
                     }.ignoresSafeArea(.container, edges: .all)
                 }
             }

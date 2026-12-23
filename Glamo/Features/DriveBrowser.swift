@@ -905,16 +905,12 @@ struct DriveBrowser: View {
         }
     }
 
-    private var fileColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: 2)
-    }
-
     private func folderShelf(_ entries: [VideoFolder], tile: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: "\(L10n.text("Folders")) (\(entries.count))")
                 .font(.glam(.headline)).accessibilityAddTraits(.isHeader)
             if tile {
-                LazyVGrid(columns: fileColumns, alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: DriveStyle.fileColumns, alignment: .leading, spacing: 12) {
                     ForEach(entries) { folderCell($0, tile: true) }
                 }
             } else {
@@ -933,8 +929,8 @@ struct DriveBrowser: View {
             searchFocused = false
         } label: {
             layout {
-                Glyph(symbol: .folder, size: 30, tint: DriveStyle.folder)
-                    .frame(width: 34, height: 34)
+                DriveFolderCover(url: library.folderCoverURL(entry.id))
+                    .frame(width: tile ? 64 : 44, height: tile ? 56 : 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: entry.name)
                         .driveFont(15, relativeTo: .subheadline, weight: .medium)
@@ -969,7 +965,7 @@ struct DriveBrowser: View {
                     open.frame(maxWidth: .infinity, alignment: .leading)
                     more.padding(4)
                 }
-                .glamoGlass(in: RoundedRectangle(cornerRadius: 16), tint: GlamoStyle.paper)
+                .driveCard(radius: 16)
             } else {
                 HStack(spacing: 2) {
                     open
@@ -1003,7 +999,7 @@ struct DriveBrowser: View {
             }
             if !entries.isEmpty {
                 if prefersGrid, canUseGrid {
-                    LazyVGrid(columns: fileColumns, alignment: .leading, spacing: 12) {
+                    LazyVGrid(columns: DriveStyle.fileColumns, alignment: .leading, spacing: 12) {
                         ForEach(entries) { fileCell($0, queue: movies, tile: true, compactTile: isOverview) }
                     }
                 } else {
@@ -1186,8 +1182,17 @@ private struct DriveImportPresenter: ViewModifier {
     }
 }
 
-private extension LibraryStore {
-    func directItemCount(in folder: VideoFolder) -> Int {
+extension LibraryStore {
+    func folderCoverURL(_ folderID: UUID?) -> URL? {
+        guard let folderID else { return nil }
+        if let movie = movies.first(where: { $0.folderID == folderID && !$0.isAudio }) {
+            return url(for: movie)
+        }
+        guard let saved = savedVideos.first(where: { $0.folderID == folderID }) else { return nil }
+        return favorites.first(where: { $0.id == saved.id })?.coverURL ?? offlineURL(for: saved)
+    }
+
+    fileprivate func directItemCount(in folder: VideoFolder) -> Int {
         movies.lazy.filter { $0.folderID == folder.id }.count
             + folders.lazy.filter { $0.parentID == folder.id }.count
             + savedVideos.lazy.filter { $0.folderID == folder.id }.count
@@ -1266,7 +1271,7 @@ private struct HomeHistory: View {
                 Button(action: browse) {
                     DriveEmptyHint(artwork: "DriveHistoryArtwork", title: "Browse files",
                                    message: "Videos you watch will appear here.")
-                        .padding(16).driveGlassCard()
+                        .padding(16).driveCard()
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
@@ -1308,7 +1313,7 @@ private struct HomeHistory: View {
             }
             .multilineTextAlignment(.leading)
             .padding(20)
-            .driveGlassCard()
+            .driveCard()
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -1482,7 +1487,7 @@ private struct DriveBrowserFileCard: View {
             moreButton.padding(.trailing, 3)
         }
         .clipShape(shape)
-        .glamoGlass(in: shape, tint: GlamoStyle.surface, mediaBackdrop: true)
+        .driveCard(radius: 18)
     }
 
     private var listCard: some View {
@@ -1592,8 +1597,11 @@ struct DriveThumbnail: View {
                 }
                 .frame(width: size.size.width, height: size.size.height)
             }
+            .allowsHitTesting(false)
         }
-        .clipped().accessibilityHidden(true)
+        .clipped()
+        .contentShape(.interaction, Rectangle())
+        .accessibilityHidden(true)
         .task(id: movie.id) {
             frame = nil
             guard !movie.isAudio else { return }
@@ -1892,7 +1900,7 @@ struct DriveActivityView: View {
     }
 
     private var activityHeader: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 IconButton(symbol: .back, label: "Back", tint: DriveStyle.ink, glass: true, glyphSize: 13, action: back)
                 LocalizedText("Transfers")
@@ -1902,44 +1910,63 @@ struct DriveActivityView: View {
                     .frame(maxWidth: .infinity)
                 IconButton(symbol: .driveMore, label: "More") { transferOptions = true }
             }
-            ScrollViewReader { scroll in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        ForEach(DriveActivityFilter.allCases, id: \.self) { choice in
-                            let selected = filter == choice
-                            Button { filter = choice } label: {
-                                HStack(spacing: 4) {
-                                    LocalizedText(choice.rawValue)
-                                    if choice == .failed && failedCount > 0 {
-                                        Text(failedCount, format: .number).font(.glam(.caption2, weight: .bold))
-                                            .foregroundStyle(.white).padding(.horizontal, 4).frame(minWidth: 18, minHeight: 18)
-                                            .background(GlamoStyle.danger, in: Capsule())
-                                    }
-                                }
-                                    .driveFont(13, relativeTo: .footnote, weight: .medium)
-                                    .padding(.horizontal, 6).padding(.vertical, 6)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .foregroundStyle(selected ? .white : DriveStyle.ink)
-                                    .glamoGlass(in: Capsule(), tint: selected ? DriveStyle.link : GlamoStyle.surface,
-                                                interactive: true, prominent: selected)
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(PressStyle())
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                            .id(choice)
+            let count = failedCount
+            ViewThatFits(in: .horizontal) {
+                filterTabs(failures: count, gap: 12)
+                ScrollViewReader { scroll in
+                    ScrollView(.horizontal) {
+                        filterTabs(failures: count, gap: 20)
+                    }
+                    .scrollIndicators(.hidden)
+                    .onAppear { scroll.scrollTo(filter, anchor: .center) }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                        scroll.scrollTo(filter, anchor: .center)
+                    }
+                    .onChange(of: filter) { _, selected in
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                            scroll.scrollTo(selected, anchor: .center)
                         }
                     }
                 }
-                .scrollIndicators(.hidden)
-                .onAppear { scroll.scrollTo(filter) }
-                .onChange(of: filter) { _, selected in
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                        scroll.scrollTo(selected)
+            }
+            .background(alignment: .bottom) { DriveStyle.separator.frame(height: 0.5) }
+        }
+    }
+
+    private func filterTabs(failures: Int, gap: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            ForEach(DriveActivityFilter.allCases, id: \.self) { choice in
+                if choice != .all { Spacer(minLength: gap) }
+                let selected = filter == choice
+                Button { filter = choice } label: {
+                    HStack(spacing: 4) {
+                        LocalizedText(choice.rawValue)
+                            .driveFont(14, relativeTo: .subheadline, weight: .semibold)
+                            .foregroundStyle(selected ? DriveStyle.link : DriveStyle.ink.opacity(0.68))
+                        if choice == .failed && failures > 0 {
+                            Text(failures, format: .number)
+                                .font(.glam(.caption2, weight: .semibold)).monospacedDigit()
+                                .foregroundStyle(GlamoStyle.danger)
+                                .padding(.horizontal, 5).padding(.vertical, 2)
+                                .frame(minWidth: 18, minHeight: 18)
+                                .background(GlamoStyle.danger.opacity(0.09), in: Capsule())
+                        }
                     }
+                    .padding(.vertical, 10)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .fixedSize()
+                    .overlay(alignment: .bottom) {
+                        Capsule().fill(DriveStyle.link).frame(width: 24, height: 3)
+                            .opacity(selected ? 1 : 0)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(PressStyle())
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .id(choice)
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: filter)
     }
 
     private func batchStatus(_ batch: VideoImportBatch?) -> some View {
@@ -2631,9 +2658,8 @@ struct DriveItemSheet: View {
         } label: {
             layout {
                 HStack(spacing: 8) {
-                    Glyph(symbol: .folder, size: 23, tint: DriveStyle.folder)
-                        .frame(width: 30, height: 30)
-                        .accessibilityHidden(true)
+                    DriveFolderCover(url: library.folderCoverURL(folderID))
+                        .frame(width: 36, height: 32)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: target?.folder.name ?? filesTitle)
                             .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(GlamoStyle.ink)

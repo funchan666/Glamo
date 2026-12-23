@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="84" viewBox="0 0 96 84" fill="none">
+  <defs>
+    <linearGradient id="folderABackGrad" x1="48" y1="5" x2="48" y2="78" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E8A918"/>
+      <stop offset="1" stop-color="#C68400"/>
+    </linearGradient>
+  </defs>
+  <path d="M6 15C6 9.48 10.48 5 16 5H32.5C35.4 5 38.15 6.26 40.05 8.45L42.8 11.6C44.1 13.1 45.98 13.96 47.96 13.96H80C85.52 13.96 90 18.44 90 23.96V67C90 73.08 85.08 78 79 78H17C10.92 78 6 73.08 6 67V15Z" fill="url(#folderABackGrad)"/>
+  <path d="M16 5.75H32.5C35.1 5.75 37.55 6.88 39.25 8.85" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.2" stroke-linecap="round"/>
+</svg>
