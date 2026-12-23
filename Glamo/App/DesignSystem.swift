@@ -150,7 +150,6 @@ struct DriveFloatingDialog<Content: View>: View {
     }
 }
 
-/// A long path or filename must not push the controls out of a pinned header.
 struct DriveInlineTitle: View {
     let text: String
 
@@ -861,7 +860,6 @@ struct ToastOverlay: ViewModifier {
 }
 
 extension View {
-    // Let the hint wrap independently of the single-line editor and its submit action.
     func driveFieldPrompt(_ title: String, isEmpty: Bool, shortTitle: String? = nil,
                           focus: @escaping () -> Void) -> some View {
         ZStack(alignment: .leading) {

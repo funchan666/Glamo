@@ -1115,7 +1115,6 @@ private struct SharedDriveList: View {
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if !choosingDestination {
-                            // Keep Save reachable even while the list automatically loads more pages.
                             let actions = saveBar.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 8)
                                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
                             ViewThatFits(in: .vertical) {

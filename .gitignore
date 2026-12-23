@@ -1,8 +1,13 @@
 .DS_Store
+._*
+/outputs/
 DerivedData/
 build/
 *.xcuserstate
 xcuserdata/
+*.xcuserdatad/
+*.xccheckout
+*.xcscmblueprint
 *.ipa
 *.xcarchive/
 *.dSYM/
