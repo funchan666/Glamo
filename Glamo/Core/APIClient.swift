@@ -398,35 +398,43 @@ final class APIClient: ObservableObject {
     }
 
     func downloadSource(for node: CloudDriveNode, owner: ServiceID, refresh: Bool,
-                        excluding rejected: URL? = nil) async throws -> (url: URL, bytes: Int64?) {
+                        excluding rejected: Set<URL> = [], retrying interrupted: URL? = nil) async throws -> (url: URL, bytes: Int64?) {
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
         let missing = GlamoError.service("No download address is available for this file.")
         guard !node.isFolder else { throw missing }
         var bytes = node.fileSize.flatMap { $0 > 0 ? $0 : nil }
-        var address = node.treeFileURLs.first { $0 != rejected }
-        guard let link = node.externalLinks.map(DriveCollection.linkID)?.nilIfBlank else {
-            guard let address else { throw missing }
-            return (address, bytes)
-        }
-        func supplement(_ detail: DriveCollection?) {
-            guard let detail, !detail.isFolder, detail.id == link else { return }
-            if bytes == nil, let size = detail.byteCount, size > 0 { bytes = size }
+        var files = node.treeFileURLs
+        var playlist = node.treePlaylist
+        var address: URL? { files.first { !rejected.contains($0) } }
+        if let link = node.externalLinks.map(DriveCollection.linkID)?.nilIfBlank {
+            func supplement(_ detail: DriveCollection?) {
+                guard let detail, !detail.isFolder, detail.id == link else { return }
+                if bytes == nil, let size = detail.byteCount, size > 0 { bytes = size }
+                files += [detail.fileURL, detail.alternateFileURL].compactMap { $0 }
+                playlist = playlist ?? detail.downloadPlaylist
+            }
+            if !refresh { supplement(node.flowDetail) }
+            if address == nil || bytes == nil {
+                let batch = try await cloudResourceDetails(links: [link], owner: owner, refresh: refresh)
+                supplement(batch[link])
+            }
             if address == nil {
-                address = [detail.fileURL, detail.alternateFileURL].compactMap { $0 }.first { $0 != rejected }
+                do {
+                    let detail = try await sharedResource(link: link, owner: owner)
+                    supplement(detail)
+                } catch GlamoError.unauthorized {
+                    throw GlamoError.unauthorized
+                } catch {
+                    try Task.checkCancellation()
+                    guard playlist != nil || files.contains(where: { $0 == interrupted }) else { throw error }
+                }
             }
         }
-        if !refresh { supplement(node.flowDetail) }
-        if address == nil || bytes == nil {
-            let batch = try await cloudResourceDetails(links: [link], owner: owner, refresh: refresh)
-            supplement(batch[link])
-        }
-        if address == nil {
-            let detail = try await sharedResource(link: link, owner: owner)
-            supplement(detail)
-        }
-        guard let address else { throw missing }
-        return (address, bytes)
+        try Task.checkCancellation()
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        guard let source = address ?? files.first(where: { $0 == interrupted }) ?? playlist else { throw missing }
+        return (source, bytes)
     }
 
     func collectionPage(link: String, page: Int, sort: String? = nil) async throws -> LandingResourcePage {
@@ -822,7 +830,7 @@ final class APIClient: ObservableObject {
         let generation = sessionGeneration
         do {
             return try await transport.data(for: request, delegate: delegate)
-        } catch let error as URLError where error.code == .networkConnectionLost {
+        } catch let error as URLError where error.code == .networkConnectionLost || error.code == .notConnectedToInternet {
             let path = request.url?.path
             guard path == Self.cloudResourcePath + "/tree/page"
                 || path == "/app-api/ecloud/land-page/info_by_links_list"
