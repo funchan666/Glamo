@@ -1,6 +1,6 @@
 PRODUCT_BUNDLE_IDENTIFIER = website.ecloudapp.drivefiles
 GLAMO_API_HOST = rnzxsw.ecloud.website
-GLAMO_UPLOAD_HOST = preapi.fun800.click
+GLAMO_UPLOAD_HOST = upload.ecloud.website
 GLAMO_SERVICE_PACKAGE_NAME = website.ecloudapp.drivefiles
 GLAMO_WEBSITE_URL = https:/$()/www.ecloud.website/
 GLAMO_PRIVACY_URL = https:/$()/www.ecloud.website/privacy.html
