@@ -88,6 +88,16 @@ private struct CloudListVersion: Equatable {
     let historyLinks: [String]?
 }
 
+private extension IconButton {
+    func cloudToolbarBackground() -> some View {
+        background {
+            Circle().fill(GlamoStyle.surface)
+                .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 struct CloudDriveListing: View {
     let owner: ServiceID
     let parentID: Int64?
@@ -173,7 +183,8 @@ struct CloudDriveListing: View {
                     HStack {
                         Spacer(minLength: 0)
                         IconButton(symbol: useGrid ? .driveList : .driveGrid, label: useGrid ? "List view" : "Grid view",
-                                   tint: DriveStyle.secondary, glass: true, glyphSize: 17) { useGrid.toggle() }
+                                   tint: DriveStyle.secondary, glyphSize: 17) { useGrid.toggle() }
+                            .cloudToolbarBackground()
                     }
                 }
                 if useGrid && canUseGrid && !typeSize.isAccessibilitySize {
@@ -562,10 +573,14 @@ private struct CloudNodeCover: View {
         }
     }
 
-    private var content: some View {
-        FileThumbnailOrIconView(name: node.name, url: node.coverURL ?? capacity.cachedFolderCover(node, owner: owner),
-                                folder: node.isFolder,
-                                hint: node.isAudio ? .music : node.playbackURL != nil ? .film : nil)
+    @ViewBuilder private var content: some View {
+        if node.isFolder {
+            DriveFolderCover(url: node.coverURL ?? capacity.cachedFolderCover(node, owner: owner),
+                             maxArtworkWidth: wide ? 96 : 44)
+        } else {
+            FileThumbnailOrIconView(name: node.name, url: node.coverURL,
+                                    hint: node.isAudio ? .music : node.playbackURL != nil ? .film : nil)
+        }
     }
 }
 
@@ -604,7 +619,8 @@ struct CloudFolderPage: View {
                     .driveFont(18, relativeTo: .headline, weight: .semibold)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
-                    IconButton(symbol: .driveAdd, label: "Add files", glass: true) { adding = true }
+                    IconButton(symbol: .driveAdd, label: "Add files") { adding = true }
+                        .cloudToolbarBackground()
                         .disabled(locked)
                 }
                 ScrollView {

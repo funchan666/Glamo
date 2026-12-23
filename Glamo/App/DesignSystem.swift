@@ -124,11 +124,11 @@ struct DriveFloatingDialog<Content: View>: View {
                     .frame(height: min(contentHeight ?? bodyLimit, bodyLimit))
                 }
                 .frame(width: width)
-                .environment(\.colorScheme, .light)
                 .foregroundStyle(DriveStyle.ink)
                 .clipShape(shape)
                 .background(.thickMaterial, in: shape)
                 .background(Color.white.opacity(0.94), in: shape)
+                .environment(\.colorScheme, .light)
                 .shadow(color: .black.opacity(0.09), radius: 18, y: 6)
                 .opacity(contentHeight == nil ? 0 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -781,11 +781,12 @@ private extension GlamoGlyph {
 
 struct DriveFolderCover: View {
     let url: URL?
+    var maxArtworkWidth: CGFloat = 64
     @State private var preview: (url: URL, image: UIImage)?
 
     var body: some View {
         GeometryReader { box in
-            let scale = min(min(box.size.width, 64) / 96, box.size.height / 84)
+            let scale = min(min(box.size.width, maxArtworkWidth) / 96, box.size.height / 84)
             Group {
                 if let url, url.isFileURL {
                     artwork(preview.flatMap { $0.url == url ? Image(uiImage: $0.image) : nil }, scale: scale)

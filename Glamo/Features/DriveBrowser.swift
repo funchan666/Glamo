@@ -920,6 +920,7 @@ struct DriveBrowser: View {
     }
 
     private func folderCell(_ entry: VideoFolder, tile: Bool) -> some View {
+        let coverHeight: CGFloat = tile ? 56 : 44
         let layout = tile ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                           : AnyLayout(HStackLayout(spacing: 10))
         let open = Button {
@@ -930,7 +931,8 @@ struct DriveBrowser: View {
         } label: {
             layout {
                 DriveFolderCover(url: library.folderCoverURL(entry.id))
-                    .frame(width: tile ? 64 : 44, height: tile ? 56 : 44)
+                    .frame(width: tile ? 64 : 44, height: coverHeight)
+                    .frame(maxWidth: tile ? .infinity : nil, alignment: .center)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: entry.name)
                         .driveFont(15, relativeTo: .subheadline, weight: .medium)
@@ -941,6 +943,7 @@ struct DriveBrowser: View {
                     LocalizedText(count == 1 ? "%@ item" : "%@ items", count.formatted())
                         .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
                 }
+                .padding(.trailing, tile ? 40 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.leading, tile ? 10 : 6).padding(.trailing, tile ? 10 : 0)
@@ -963,7 +966,7 @@ struct DriveBrowser: View {
             if tile {
                 ZStack(alignment: .topTrailing) {
                     open.frame(maxWidth: .infinity, alignment: .leading)
-                    more.padding(4)
+                    more.padding(.top, coverHeight + 4).padding(.trailing, 4)
                 }
                 .driveCard(radius: 16)
             } else {
