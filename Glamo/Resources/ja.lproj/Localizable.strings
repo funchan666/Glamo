@@ -744,6 +744,8 @@
 "View your saved files in the Ecloud folder." = "保存したファイルは「Ecloud」フォルダで確認できます。";
 "Save this file to Ecloud to preview it." = "プレビューするには、このファイルをEcloudに保存してください。";
 "Couldn’t load image" = "画像を読み込めませんでした";
+"This file isn’t ready to download yet. Try again shortly." = "このファイルはまだダウンロードできません。しばらくしてからお試しください。";
+"This file isn’t ready to preview yet. Try again shortly." = "このファイルはまだプレビューできません。しばらくしてからお試しください。";
 "No download address is available for this file." = "このファイルのダウンロードリンクはありません。";
 "The file is incomplete. Try downloading it again." = "ファイルが不完全です。もう一度ダウンロードしてください。";
 "This file is no longer in your cloud drive." = "このファイルはクラウドドライブから削除されています。";

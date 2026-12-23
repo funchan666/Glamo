@@ -744,6 +744,8 @@
 "View your saved files in the Ecloud folder." = "يمكنك عرض ملفاتك المحفوظة في مجلد Ecloud.";
 "Save this file to Ecloud to preview it." = "احفظ هذا الملف في Ecloud لمعاينته.";
 "Couldn’t load image" = "تعذّر تحميل الصورة";
+"This file isn’t ready to download yet. Try again shortly." = "الملف غير جاهز للتنزيل بعد. حاول مرة أخرى بعد قليل.";
+"This file isn’t ready to preview yet. Try again shortly." = "الملف غير جاهز للمعاينة بعد. حاول مرة أخرى بعد قليل.";
 "No download address is available for this file." = "لا يتوفر رابط تنزيل لهذا الملف.";
 "The file is incomplete. Try downloading it again." = "الملف غير مكتمل. حاول تنزيله مرة أخرى.";
 "This file is no longer in your cloud drive." = "لم يعد هذا الملف موجودًا في مساحة التخزين السحابي لديك.";

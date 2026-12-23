@@ -223,6 +223,7 @@ struct CloudMediaStatus: View {
     var progress: Double? = nil
     var totalBytes: Int64? = nil
     var cancel: (() -> Void)? = nil
+    var filePending = false
 
     var body: some View {
         GeometryReader { container in
@@ -231,8 +232,10 @@ struct CloudMediaStatus: View {
                 ScrollView {
                     VStack(spacing: 12) {
                         if let error {
-                            Image("DriveConnectionArtwork").resizable().scaledToFit().frame(height: 120).accessibilityHidden(true)
-                            LocalizedText(cancel == nil ? "Couldn’t load files" : "Download failed").font(.glam(.headline))
+                            Image(filePending ? "DriveDownloadArtwork" : "DriveConnectionArtwork")
+                                .resizable().scaledToFit().frame(height: 120).accessibilityHidden(true)
+                            LocalizedText(filePending ? "Download file" : (cancel == nil ? "Couldn’t load files" : "Download failed"))
+                                .font(.glam(.headline))
                             LocalizedText(UserFacingErrorMapper.clean(error)).foregroundStyle(DriveStyle.secondary)
                             if let retry { ActionButton(title: "Try again", action: retry) }
                         } else if let progress {

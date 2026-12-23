@@ -744,6 +744,8 @@
 "View your saved files in the Ecloud folder." = "Lihat file yang sudah disimpan di folder Ecloud.";
 "Save this file to Ecloud to preview it." = "Simpan file ini ke Ecloud untuk melihat pratinjaunya.";
 "Couldn’t load image" = "Gagal memuat gambar";
+"This file isn’t ready to download yet. Try again shortly." = "File ini belum siap diunduh. Coba lagi sebentar lagi.";
+"This file isn’t ready to preview yet. Try again shortly." = "Pratinjau file ini belum tersedia. Coba lagi sebentar lagi.";
 "No download address is available for this file." = "Tautan unduhan untuk file ini tidak tersedia.";
 "The file is incomplete. Try downloading it again." = "File tidak lengkap. Coba unduh lagi.";
 "This file is no longer in your cloud drive." = "File ini sudah tidak ada di drive cloud kamu.";

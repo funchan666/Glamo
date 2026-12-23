@@ -744,11 +744,10 @@ struct CloudDriveEditor: View {
             switch mode {
             case .actions:
                 if let node {
+                    if itemLocked != true, let title = node.downloadActionTitle {
+                        menuButton(title, glyph: .download) { downloading = true }
+                    }
                     if itemLocked == false {
-                        let offlineVideo = node.originalURL == nil && (node.treePlaylist != nil || node.flowDetail?.downloadPlaylist != nil)
-                        if !node.isFolder && (node.externalLinks?.nilIfBlank != nil || node.originalURL != nil || offlineVideo) {
-                            menuButton(offlineVideo ? "Download video" : "Download file", glyph: .download) { downloading = true }
-                        }
                         menuButton("Create share link", glyph: .driveShare) { sharing = true }
                         menuButton("Rename", glyph: .edit) { mode = .name }
                         menuButton("Move to folder", glyph: .move) { mode = .move }

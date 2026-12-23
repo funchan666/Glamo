@@ -214,6 +214,18 @@ enum ModelContractChecks {
         let pending = #"{"id":2,"flowNetDiskId":"42","parentId":0,"name":"photo.png","isFolder":false,"fileSize":null,"externalLinks":null,"m3u8Url":null}"#
         let upload = try decoder.decode(CloudDriveNode.self, from: Data(pending.utf8))
         precondition(upload.needsPreviewRefresh && upload.needsDownloadRefresh)
+        precondition(upload.downloadActionTitle == "Download file")
+        for name in ["video.mp4", "note.pdf"] {
+            let raw = pending.replacingOccurrences(of: "photo.png", with: name)
+            let file = try decoder.decode(CloudDriveNode.self, from: Data(raw.utf8))
+            precondition(file.downloadActionTitle == "Download file" && file.needsPreviewRefresh && file.needsDownloadRefresh)
+        }
+        let folder = try decoder.decode(CloudDriveNode.self, from: Data(#"{"id":3,"parentId":0,"isFolder":true}"#.utf8))
+        precondition(folder.downloadActionTitle == nil && !folder.needsPreviewRefresh && !folder.needsDownloadRefresh)
+        precondition(incomplete.downloadActionTitle == "Download video")
+        precondition(complete.downloadActionTitle == "Download file")
+        let pdf = try node(#""name":"note.pdf","fileUrl":"https://example.invalid/note.pdf""#)
+        precondition(pdf.documentURL != nil && !pdf.needsPreviewRefresh && !pdf.needsDownloadRefresh)
         let image = try node(#""name":"photo.png","netDiskInfo":{"previewUrl":"https://example.invalid/preview.png"}"#)
         precondition(image.photoURL?.lastPathComponent == "preview.png" && image.originalURL == nil)
         precondition(!image.needsDownloadRefresh && !image.needsPreviewRefresh)

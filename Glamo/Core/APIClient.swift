@@ -401,8 +401,7 @@ final class APIClient: ObservableObject {
                         excluding rejected: Set<URL> = [], retrying interrupted: URL? = nil) async throws -> (url: URL, bytes: Int64?) {
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
-        let missing = GlamoError.service("No download address is available for this file.")
-        guard !node.isFolder else { throw missing }
+        guard !node.isFolder else { throw CloudDownloadError.addressUnavailable }
         var bytes = node.fileSize.flatMap { $0 > 0 ? $0 : nil }
         var files = node.treeFileURLs
         var playlist = node.treePlaylist
@@ -437,7 +436,9 @@ final class APIClient: ObservableObject {
         }
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
-        guard let source = address ?? playlist ?? files.first(where: { $0 == interrupted }) else { throw missing }
+        guard let source = address ?? playlist ?? files.first(where: { $0 == interrupted }) else {
+            throw rejected.isEmpty ? CloudDownloadError.notReady : CloudDownloadError.addressUnavailable
+        }
         return (source, bytes)
     }
 

@@ -744,6 +744,8 @@
 "View your saved files in the Ecloud folder." = "View your saved files in the Ecloud folder.";
 "Save this file to Ecloud to preview it." = "Save this file to Ecloud to preview it.";
 "Couldn’t load image" = "Couldn’t load image";
+"This file isn’t ready to download yet. Try again shortly." = "This file isn’t ready to download yet. Try again shortly.";
+"This file isn’t ready to preview yet. Try again shortly." = "This file isn’t ready to preview yet. Try again shortly.";
 "No download address is available for this file." = "No download address is available for this file.";
 "The file is incomplete. Try downloading it again." = "The file is incomplete. Try downloading it again.";
 "This file is no longer in your cloud drive." = "This file is no longer in your cloud drive.";

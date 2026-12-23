@@ -744,6 +744,8 @@
 "View your saved files in the Ecloud folder." = "Ecloud 폴더에서 저장된 파일을 확인할 수 있어요.";
 "Save this file to Ecloud to preview it." = "이 파일을 미리 보려면 Ecloud에 저장하세요.";
 "Couldn’t load image" = "이미지를 불러오지 못했어요";
+"This file isn’t ready to download yet. Try again shortly." = "아직 이 파일을 다운로드할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+"This file isn’t ready to preview yet. Try again shortly." = "아직 이 파일을 미리 볼 수 없습니다. 잠시 후 다시 시도해 주세요.";
 "No download address is available for this file." = "이 파일을 다운로드할 링크가 없어요.";
 "The file is incomplete. Try downloading it again." = "파일이 완전하지 않습니다. 다시 다운로드해 주세요.";
 "This file is no longer in your cloud drive." = "클라우드 드라이브에 이 파일이 더 이상 없어요.";

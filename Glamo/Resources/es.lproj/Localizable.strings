@@ -744,6 +744,8 @@
 "View your saved files in the Ecloud folder." = "Consulta tus archivos guardados en la carpeta de Ecloud.";
 "Save this file to Ecloud to preview it." = "Guarda este archivo en Ecloud para ver la vista previa.";
 "Couldn’t load image" = "No se pudo cargar la imagen";
+"This file isn’t ready to download yet. Try again shortly." = "El archivo aún no está listo para descargar. Vuelve a intentarlo en unos instantes.";
+"This file isn’t ready to preview yet. Try again shortly." = "La vista previa del archivo aún no está disponible. Vuelve a intentarlo en unos instantes.";
 "No download address is available for this file." = "Este archivo no tiene un enlace de descarga disponible.";
 "The file is incomplete. Try downloading it again." = "El archivo está incompleto. Intenta descargarlo de nuevo.";
 "This file is no longer in your cloud drive." = "Este archivo ya no está en tu unidad en la nube.";

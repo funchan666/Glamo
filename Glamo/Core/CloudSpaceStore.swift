@@ -178,7 +178,12 @@ final class CloudSpaceStore: ObservableObject {
 
     func downloadNode(_ node: CloudDriveNode, api: APIClient, owner: ServiceID, refreshAddress: Bool) async throws -> CloudDriveNode {
         guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
-        if isLocked(node) == nil { try await refresh(api: api, owner: owner) }
+        if isLocked(node) == nil {
+            try await refresh(api: api, owner: owner, force: true)
+            if isLocked(node) == nil, let inventory = currentInventory, inventory.totalBytes == nil {
+                throw inventory.usageError
+            }
+        }
         try Task.checkCancellation()
         try requireUnlocked(node)
         if !refreshAddress, let listed = currentInventory?.nodes[node.id], !listed.isFolder,
@@ -198,8 +203,9 @@ final class CloudSpaceStore: ObservableObject {
             return current
         }
         var current = try await fetch()
-        if current.needsDownloadRefresh {
-            try await Task.sleep(for: .milliseconds(750))
+        for delay in [500, 1_000] {
+            guard current.needsDownloadRefresh else { break }
+            try await Task.sleep(for: .milliseconds(delay))
             current = try await fetch()
         }
         return refreshAddress ? current : current.withFlowDetail(node.flowDetail)

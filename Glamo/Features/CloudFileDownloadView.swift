@@ -14,7 +14,8 @@ struct CloudFileDownloadView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var file: CloudExportCopy?
     @State private var offlineID: String?
-    @State private var error: String?
+    @State private var failure: Error?
+    @State private var preparing = true
     @State private var attempt = 0
     @State private var progress: Double?
     @State private var totalBytes: Int64?
@@ -27,7 +28,10 @@ struct CloudFileDownloadView: View {
                       api.session?.userId == owner, capacity.isLocked(node) == false {
                 offlineStatus(record)
             } else {
-                CloudMediaStatus(title: node.name, loading: "Downloading…", error: error, retry: { attempt += 1 }, progress: progress, totalBytes: totalBytes ?? node.displayFileSize, cancel: { dismiss() })
+                CloudMediaStatus(title: node.name, loading: preparing ? "Preparing file…" : "Downloading…",
+                                 error: failure.map(UserFacingErrorMapper.message), retry: { attempt += 1 },
+                                 progress: progress, totalBytes: totalBytes ?? node.displayFileSize,
+                                 cancel: { dismiss() }, filePending: failure as? CloudDownloadError == .notReady)
             }
         }
         .task(id: attempt) { await download() }
@@ -46,9 +50,9 @@ struct CloudFileDownloadView: View {
                             do {
                                 try library.removeOfflineCopy(record.id)
                                 dismiss()
-                            } catch { self.error = UserFacingErrorMapper.message(error) }
+                            } catch { failure = error }
                         }
-                        if let error { ErrorNote(message: error) }
+                        if let failure { ErrorNote(message: UserFacingErrorMapper.message(failure)) }
                         VStack(spacing: 4) {
                             LocalizedText("Find offline videos in Ecloud.")
                                 .fixedSize(horizontal: false, vertical: true)
@@ -71,42 +75,47 @@ struct CloudFileDownloadView: View {
     }
 
     private func download() async {
-        guard offlineID == nil else { return }
-        guard !node.isFolder, file == nil else {
-            if file == nil { error = "No download address is available for this file." }
-            return
-        }
-        error = nil
-        progress = nil
+        guard offlineID == nil, file == nil else { return }
+        failure = nil
         let request = attempt
         do {
             var rejected = Set<URL>()
             var interrupted: URL?
+            var previousFailure: CloudDownloadError?
             for pass in 0...2 {
+                preparing = true
+                progress = nil
+                totalBytes = nil
                 let refresh = request > 0 || pass > 0
                 let current = try await capacity.downloadNode(node, api: api, owner: owner, refreshAddress: refresh)
-                let source = try await api.downloadSource(for: current, owner: owner, refresh: refresh,
+                let source: (url: URL, bytes: Int64?)
+                do {
+                    source = try await api.downloadSource(for: current, owner: owner, refresh: refresh,
                                                           excluding: rejected, retrying: interrupted)
+                } catch CloudDownloadError.addressUnavailable {
+                    throw previousFailure ?? CloudDownloadError.addressUnavailable
+                }
                 try Task.checkCancellation()
-                guard api.session?.userId == owner else { throw GlamoError.unauthorized }
+                guard request == attempt, api.session?.userId == owner else { return }
                 try capacity.requireUnlocked(current)
+                preparing = false
                 if source.url.pathExtension.lowercased() == "m3u8" {
                     try startOffline(current, url: source.url, bytes: source.bytes)
                     return
                 }
                 totalBytes = source.bytes ?? node.displayFileSize
-                progress = nil
                 do {
                     let copy = try await CloudExportCopy.download(source.url, name: node.name, expectedBytes: source.bytes,
                                                                   accelerated: commerce.hasVerifiedMembership) {
-                        if request == attempt, error == nil { progress = max(progress ?? 0, $0) }
+                        if request == attempt, failure == nil, !preparing { progress = max(progress ?? 0, $0) }
                     }
                     try Task.checkCancellation()
                     guard api.session?.userId == owner, request == attempt else { return }
                     try capacity.requireUnlocked(current)
                     file = copy
                     return
-                } catch is CloudDownloadError where pass < 2 {
+                } catch let error as CloudDownloadError where pass < 2 {
+                    previousFailure = error
                     rejected.insert(source.url)
                     interrupted = nil
                 } catch let failure as URLError where pass < 2 && !rejected.contains(source.url)
@@ -118,7 +127,7 @@ struct CloudFileDownloadView: View {
             }
         } catch {
             if !Task.isCancelled, request == attempt, api.session?.userId == owner {
-                self.error = UserFacingErrorMapper.message(GlamoError.connectionFailure(error))
+                failure = GlamoError.connectionFailure(error)
             }
         }
     }

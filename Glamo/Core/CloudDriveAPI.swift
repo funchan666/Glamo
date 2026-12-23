@@ -2,10 +2,11 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum CloudDownloadError: LocalizedError {
-    case addressUnavailable, incomplete
+    case notReady, addressUnavailable, incomplete
 
     var errorDescription: String? {
         switch self {
+        case .notReady: return "This file isn’t ready to download yet. Try again shortly."
         case .addressUnavailable: return "No download address is available for this file."
         case .incomplete: return "The file is incomplete. Try downloading it again."
         }
@@ -121,7 +122,12 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     var needsPreviewRefresh: Bool {
         guard !isFolder, externalLinks?.nilIfBlank == nil else { return false }
         if isUploadedMovie { return playbackURL == nil }
-        return fileType?.conforms(to: .image) == true && photoURL == nil
+        return photoURL == nil && playbackURL == nil && documentURL == nil
+    }
+    var downloadActionTitle: String? {
+        guard !isFolder else { return nil }
+        let offlineVideo = originalURL == nil && (treePlaylist != nil || flowDetail?.downloadPlaylist != nil)
+        return offlineVideo ? "Download video" : "Download file"
     }
     var needsDownloadRefresh: Bool {
         !isFolder && externalLinks?.nilIfBlank == nil && treeFileURLs.isEmpty && treePlaylist == nil
@@ -382,6 +388,9 @@ extension APIClient {
             guard current.needsPreviewRefresh else { break }
             try await Task.sleep(for: .milliseconds(delay))
             current = try await ownedCloudNode(current, owner: owner)
+        }
+        if current.needsPreviewRefresh, !current.isUploadedMovie {
+            throw GlamoError.service("This file isn’t ready to preview yet. Try again shortly.")
         }
         if current.isUploadedMovie, current.playbackURL == nil {
             throw GlamoError.service("This video isn’t ready to play yet. Try again shortly.")
