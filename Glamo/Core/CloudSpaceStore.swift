@@ -1,6 +1,8 @@
 import Combine
 import Foundation
 
+private typealias CloudFileLocks = (locked: Set<Int64>, unknown: Set<Int64>, restrictedMoves: Set<Int64>)
+
 enum CloudSpaceError: LocalizedError {
     case insufficientSpace, unavailable, incompleteListing, missingPlan
     case missingSize(String)
@@ -24,15 +26,16 @@ final class CloudSpaceStore: ObservableObject {
     }
 
     @Published private(set) var owner: ServiceID?
-    @Published private var plus: Bool?
+    @Published private var access: CloudStorageAccess = .unknown
+    private var plus: Bool? { access.isPlus(at: Date()) }
     @Published private var policy = CloudStoragePolicy.standard
     @Published private var dailyRewards = DailyRewards()
     @Published private(set) var nextReset = CloudSpaceStore.reset(after: Date())
-    @Published private var inventory: CloudSpaceInventory?
+    @Published private var inventory: CloudSpaceInventory? {
+        didSet { cachedLocks = nil }
+    }
     @Published private var lastKnownUsage: Int64?
-    @Published private var lockedIDs = Set<Int64>()
-    @Published private var unknownIDs = Set<Int64>()
-    private var restrictedMoveIDs = Set<Int64>()
+    private var cachedLocks: (limit: Int64, files: CloudFileLocks)?
     @Published private(set) var isRefreshing = false
     @Published private(set) var refreshError: String?
 
@@ -82,10 +85,9 @@ final class CloudSpaceStore: ObservableObject {
 
     private func usageKey(_ owner: ServiceID) -> String { "Ecloud.cloudUsedBytes.v1." + owner.value }
 
-    func configure(owner: ServiceID?, isPlus: Bool?, policy: CloudStoragePolicy?) {
+    func configure(owner: ServiceID?, access: CloudStorageAccess, policy: CloudStoragePolicy?) {
         let policy = policy ?? .standard
         let ownerChanged = self.owner != owner
-        let previousCapacity = capacityBytes
         if ownerChanged {
             generation = UUID()
             loading?.task.cancel()
@@ -101,9 +103,8 @@ final class CloudSpaceStore: ObservableObject {
             refreshError = nil
         }
         if self.policy != policy { self.policy = policy }
-        if plus != isPlus { plus = isPlus }
-        readDailyRewards(at: Date())
-        if ownerChanged || capacityBytes != previousCapacity { recalculateLocks() }
+        if self.access != access { self.access = access }
+        updateDay()
     }
 
     static func period(_ now: Date = Date()) -> Int {
@@ -117,12 +118,6 @@ final class CloudSpaceStore: ObservableObject {
     private func claimKey(_ owner: ServiceID) -> String { "Ecloud.CloudSpaceReward.v1." + owner.value }
 
     func updateDay(at now: Date = Date()) {
-        let previousCapacity = capacityBytes
-        readDailyRewards(at: now)
-        if capacityBytes != previousCapacity { recalculateLocks() }
-    }
-
-    private func readDailyRewards(at now: Date) {
         let deadline = Self.reset(after: now)
         if nextReset != deadline { nextReset = deadline }
         var recorded = DailyRewards()
@@ -151,22 +146,22 @@ final class CloudSpaceStore: ObservableObject {
         let stored: [String: Any] = ["day": day, "count": rewards.count, "ids": Array(rewards.ids)]
         defaults.set(stored, forKey: claimKey(owner))
         dailyRewards = rewards
-        recalculateLocks()
         return rewardGB
     }
 
-    private func recalculateLocks() {
-        let result = capacityBytes.flatMap { inventory?.allocation(capacity: $0) }
-        lockedIDs = result?.locked ?? []
-        unknownIDs = result?.unknown ?? []
-        restrictedMoveIDs = result?.restrictedMoves ?? []
+    private var currentLocks: CloudFileLocks? {
+        guard let limit = capacityBytes, let currentInventory else { return nil }
+        if let cachedLocks, cachedLocks.limit == limit { return cachedLocks.files }
+        let files = currentInventory.allocation(capacity: limit)
+        cachedLocks = (limit, files)
+        return files
     }
 
     func isLocked(id: Int64) -> Bool? {
         if id == 0 { return false }
-        guard capacityBytes != nil, let currentInventory, currentInventory.nodes[id] != nil,
-              !unknownIDs.contains(id) else { return nil }
-        return lockedIDs.contains(id)
+        guard currentInventory?.nodes[id] != nil, let locks = currentLocks,
+              !locks.unknown.contains(id) else { return nil }
+        return locks.locked.contains(id)
     }
 
     func isLocked(_ node: CloudDriveNode) -> Bool? {
@@ -178,7 +173,26 @@ final class CloudSpaceStore: ObservableObject {
     }
 
     func canMove(_ node: CloudDriveNode) -> Bool {
-        isLocked(node) == false && !restrictedMoveIDs.contains(node.id)
+        isLocked(node) == false && currentLocks?.restrictedMoves.contains(node.id) == false
+    }
+
+    func downloadNode(_ node: CloudDriveNode, api: APIClient, owner: ServiceID, refreshAddress: Bool) async throws -> CloudDriveNode {
+        guard self.owner == owner, api.session?.userId == owner else { throw GlamoError.unauthorized }
+        if isLocked(node) == nil { try await refresh(api: api, owner: owner) }
+        try Task.checkCancellation()
+        try requireUnlocked(node)
+        if !refreshAddress, let listed = currentInventory?.nodes[node.id], !listed.isFolder,
+           listed.parentId == node.parentId, listed.matchesStorageFile(node),
+           listed.externalLinks?.nilIfBlank == node.externalLinks?.nilIfBlank {
+            if !node.treeFileURLs.isEmpty { return node }
+            return listed.withFlowDetail(node.flowDetail)
+        }
+        let current = try await api.ownedCloudNode(node, owner: owner)
+        guard current.matchesStorageFile(node) else {
+            throw GlamoError.service("This file is no longer in your cloud drive.")
+        }
+        try requireUnlocked(current)
+        return refreshAddress ? current : current.withFlowDetail(node.flowDetail)
     }
 
     func requireShareable(_ node: CloudDriveNode, owner: ServiceID) throws {
@@ -201,7 +215,7 @@ final class CloudSpaceStore: ObservableObject {
             }
             if let nested = children[item.id] { pending.append(contentsOf: nested) }
         }
-        guard !restrictedMoveIDs.contains(node.id) else {
+        guard currentLocks?.restrictedMoves.contains(node.id) == false else {
             throw GlamoError.service("This item is locked. Free up cloud space to unlock it.")
         }
     }
@@ -223,12 +237,12 @@ final class CloudSpaceStore: ObservableObject {
         let api = commerce.api
         guard api.session?.userId == owner else { throw GlamoError.unauthorized }
         let invalidPolicy = commerce.release?.cloudStoragePolicy.map { $0.baseGB == nil } ?? false
-        if commerce.storageMembership == nil || commerce.release == nil || (invalidPolicy && !commerce.hasVerifiedMembership) {
+        if commerce.storageAccess == .unknown || commerce.release == nil || (invalidPolicy && !commerce.hasVerifiedMembership) {
             await commerce.refresh()
         }
         try Task.checkCancellation()
         guard api.session?.userId == owner else { throw GlamoError.unauthorized }
-        configure(owner: owner, isPlus: commerce.storageMembership, policy: commerce.release?.cloudStoragePolicy)
+        configure(owner: owner, access: commerce.storageAccess, policy: commerce.release?.cloudStoragePolicy)
         guard capacityBytes != nil, commerce.release != nil || commerce.hasVerifiedMembership else {
             throw CloudSpaceError.missingPlan
         }
@@ -240,7 +254,7 @@ final class CloudSpaceStore: ObservableObject {
         await commerce.refresh()
         try Task.checkCancellation()
         guard api.session?.userId == owner else { throw GlamoError.unauthorized }
-        configure(owner: owner, isPlus: commerce.storageMembership, policy: commerce.release?.cloudStoragePolicy)
+        configure(owner: owner, access: commerce.storageAccess, policy: commerce.release?.cloudStoragePolicy)
         try await refresh(api: api, owner: owner, force: true)
     }
 
@@ -293,7 +307,6 @@ final class CloudSpaceStore: ObservableObject {
                     self.refreshError = updated.usageError.localizedDescription
                 }
                 self.confirmedCopies = nil
-                self.recalculateLocks()
             } catch {
                 if self.generation == ticket, api.cloudDriveRevision == revision, !(error is CancellationError) {
                     self.loadedRevision = nil
@@ -878,7 +891,7 @@ private struct CloudSpaceInventory {
         return sum
     }
 
-    func allocation(capacity: Int64) -> (locked: Set<Int64>, unknown: Set<Int64>, restrictedMoves: Set<Int64>) {
+    func allocation(capacity: Int64) -> CloudFileLocks {
         var remaining: Int64? = capacity
         var overflowing = false
         var lockedGroups = Set<Int64>()

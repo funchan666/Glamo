@@ -577,7 +577,7 @@ struct AccountView: View {
     private var plusEntry: some View {
         let description = VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: "Ecloud Plus").driveFont(16, relativeTo: .subheadline, weight: .medium)
-            LocalizedText(commerce.premium ? "Plus is active" : "10 TB storage · Ad-free · Export")
+            LocalizedText(commerce.premium ? "Plus is active" : (commerce.storageAccess == .free ? "Free plan" : "Plus benefits"))
                 .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
         }.fixedSize(horizontal: false, vertical: true)
         let plansButton = Button { paywall = true } label: {
@@ -780,11 +780,10 @@ struct CloudSpaceNotice: View {
         .padding(20).foregroundStyle(DriveStyle.ink)
         .task(id: api.session?.userId) {
             guard !insufficient, let owner = api.session?.userId else { return }
-            if capacity.capacityBytes == nil || commerce.storageMembership == nil {
-                try? await capacity.ensurePlan(commerce: commerce, owner: owner)
-            } else {
+            if capacity.capacityBytes != nil, commerce.storageAccess != .unknown {
                 await commerce.refreshCloudPolicy()
             }
+            try? await capacity.ensurePlan(commerce: commerce, owner: owner)
         }
         .onDisappear {
             if !ads.isPresenting { pendingTask?.cancel() }

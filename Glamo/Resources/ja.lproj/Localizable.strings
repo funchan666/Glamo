@@ -3,8 +3,9 @@
 "Email address" = "メールアドレス";
 "New email address" = "新しいメールアドレス";
 "Enter a valid email address." = "有効なメールアドレスを入力してください。";
-"Link your email for 1 free day of Ecloud Plus" = "メールアドレスを連携すると Ecloud Plus が1日無料";
-"One reward per device. Linking the same email again or changing it won’t earn another day." = "特典は1台につき1回です。同じメールアドレスの再登録や変更では追加されません。";
+"Link email (optional)" = "メールアドレスの連携（任意）";
+"You can save files, play videos and subscribe to Plus without linking an email." = "メールアドレスを連携しなくても、ファイルの保存、動画の再生、Plusへの登録ができます。";
+"The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription." = "この端末で初めてメールアドレスを連携すると、Plusを24時間無料で利用できます。サブスクリプションは開始されません。";
 "Email linked. 1 free day of Ecloud Plus added." = "連携が完了し、Ecloud Plus の無料特典が1日分追加されました。";
 "Your email is linked. Try again to activate your free day." = "連携は完了しました。無料特典を有効にするにはもう一度お試しください。";
 "Email reward · Ecloud Plus" = "メール連携特典 · Ecloud Plus";
@@ -812,7 +813,6 @@
 "%@ GB added until %@." = "%@ GBを%@まで追加しました。";
 "%@ used · %@ free" = "%@ 使用中 · 空き %@";
 "1 free day of Plus" = "Plus を1日無料で利用";
-"10 TB storage · Ad-free · Export" = "10 TB · 広告なし · 書き出し";
 "About %@ per month" = "月あたり約%@";
 "Active links: %@" = "有効なリンク数：%@";
 "Apple charges your account at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before renewal. Manage them in your Apple Account settings." = "購入確定時にApple Accountに請求されます。更新の24時間前までに解約しない限り、自動更新されます。Apple Accountの設定で管理できます。";

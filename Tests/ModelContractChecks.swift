@@ -22,6 +22,7 @@ enum ModelContractChecks {
         precondition(release.appOpenConfiguration?.maxHourlyImps == 0)
         try checkAdFrequencyLimits(decoder: decoder)
         try checkCloudPolicy(decoder: decoder)
+        try checkCloudDownloadSources(decoder: decoder)
         try checkCloudSizes(decoder: decoder)
         try checkPurchaseRecovery(decoder: decoder)
         let missingInterval = try decoder.decode(AdConfiguration.self, from: Data(#"{"adType":1,"config":{}}"#.utf8))
@@ -125,8 +126,21 @@ enum ModelContractChecks {
         precondition(sample.capacityBytes(isPlus: false, rewardCount: 5) == 20_000_000_000)
         precondition(sample.capacityBytes(isPlus: true, rewardCount: 5) == 10_000_000_000_000)
         precondition(sample.capacityBytes(isPlus: nil, rewardCount: 0) == nil)
+        let expiry = Date(timeIntervalSince1970: 1_800_000_000)
+        let gift = CloudStorageAccess.plus(until: expiry)
+        let before = expiry.addingTimeInterval(-1)
+        let after = expiry.addingTimeInterval(1)
+        precondition(sample.capacityBytes(isPlus: gift.isPlus(at: before), rewardCount: 0) == 10_000_000_000_000)
+        precondition(sample.capacityBytes(isPlus: gift.isPlus(at: expiry), rewardCount: 0) == 5_000_000_000)
+        precondition(sample.capacityBytes(isPlus: gift.isPlus(at: after), rewardCount: 2) == 11_000_000_000)
+        let paid = CloudStorageAccess.plus(until: expiry.addingTimeInterval(3600))
+        precondition(sample.capacityBytes(isPlus: paid.isPlus(at: after), rewardCount: 0) == 10_000_000_000_000)
+        precondition(CloudStorageAccess.unknown.isPlus(at: after) == nil)
+        precondition(CloudStorageAccess.free.isPlus(at: before) == false)
         let padded = try policy(#"{"favoriteBaseLimit":" 1.00 ","dailyWatchLimit":"1.0","firstAdRewardWatchCount":" 2 "}"#)
         precondition(padded.baseGB == 1 && padded.dailyRewardLimit == 1 && padded.rewardGB == 2)
+        precondition(padded.capacityBytes(isPlus: gift.isPlus(at: expiry), rewardCount: 0) == 1_000_000_000)
+        precondition(padded.capacityBytes(isPlus: gift.isPlus(at: after), rewardCount: 1) == 3_000_000_000)
         let legacy = try policy(#"{"favoriteBaseLimit":null,"unlimitedAfterAdCount":"8","dailyWatchLimit":null}"#)
         precondition(legacy.baseGB == 8 && legacy.dailyRewardLimit == 3)
         let changed = try policy(#"{"favoriteBaseLimit":0,"unlimitedAfterAdCount":8,"firstAdRewardWatchCount":4}"#)
@@ -137,6 +151,33 @@ enum ModelContractChecks {
         precondition(invalid.baseGB == nil && invalid.dailyRewardLimit == 0 && invalid.rewardGB == 0)
         precondition(invalid.capacityBytes(isPlus: false, rewardCount: 0) == nil)
         precondition(sample.capacityBytes(isPlus: false, rewardCount: Int.max) == nil)
+    }
+
+    private static func checkCloudDownloadSources(decoder: JSONDecoder) throws {
+        func node(_ fields: String) throws -> CloudDriveNode {
+            let data = #"{"id":1,"parentId":0,"isFolder":false,"externalLinks":"clip",\#(fields)}"#
+            return try decoder.decode(CloudDriveNode.self, from: Data(data.utf8))
+        }
+        let batch = #"{"netDiskInfo":{"isFolder":false,"flow_virtual_net_disk":"clip","fileSize":1200,"originUrl":"https://example.invalid/detail.mp4"}}"#
+        let detail = try decoder.decode(LandingResource.self, from: Data(batch.utf8)).collection(id: "clip")
+        let full = try node(#""fileSize":1400,"fileUrl":"https://example.invalid/tree.mp4""#).withFlowDetail(detail)
+        precondition(full.originalURL?.lastPathComponent == "tree.mp4" && full.displayFileSize == 1400)
+        let complete = try node(#""name":"clip.mp4","length":"00:01:07","fileSize":1400,"fileUrl":"https://example.invalid/tree.mp4","coverUrl":"https://example.invalid/cover.jpg""#)
+        precondition(complete.supplementalLink == nil && complete.videoDuration == 67)
+        let incomplete = try node(#""fileSize":1400,"m3u8Url":"https://example.invalid/index.m3u8""#)
+        precondition(incomplete.supplementalLink == "clip" && incomplete.originalURL == nil)
+        let empty = try node(#""fileSize":0,"originUrl":null,"fileUrl":"""#).withFlowDetail(detail)
+        precondition(empty.originalURL?.lastPathComponent == "detail.mp4" && empty.displayFileSize == 1200)
+        let nested = try node(#""originUrl":"https://example.invalid/index.m3u8","netDiskInfo":{"fileSize":42,"originUrl":"https://example.invalid/nested.mp4?token=one%2Btwo"}"#)
+        precondition(nested.originalURL?.absoluteString == "https://example.invalid/nested.mp4?token=one%2Btwo")
+        precondition(nested.displayFileSize == 42)
+        let alternatives = try node(#""originUrl":"https://example.invalid/one.mp4","fileUrl":"https://example.invalid/two.mp4","netDiskInfo":{"fileUrl":"https://example.invalid/two.mp4"}"#)
+        precondition(alternatives.treeFileURLs.map(\.lastPathComponent) == ["one.mp4", "two.mp4"])
+        let stream = try node(#""fileUrl":"https://example.invalid/video.M3U8?x=1","previewUrl":"https://example.invalid/cover.jpg""#)
+        precondition(stream.originalURL == nil)
+        let mixed = #"{"netDiskInfo":{"isFolder":false,"originUrl":""},"fileUrl":"https://example.invalid/mixed.mp4"}"#
+        let mixedItem = try decoder.decode(LandingResource.self, from: Data(mixed.utf8)).collection(id: "clip")
+        precondition(mixedItem?.fileURL?.lastPathComponent == "mixed.mp4")
     }
 
     @MainActor private static func checkCloudSizes(decoder: JSONDecoder) throws {

@@ -341,7 +341,7 @@ final class APIClient: ObservableObject {
                                  scope: owner.map(CloudRequestScope.drive))
     }
 
-    func cloudResourceDetails(links: [String], owner: ServiceID) async throws -> [String: DriveCollection] {
+    func cloudResourceDetails(links: [String], owner: ServiceID, refresh: Bool = false) async throws -> [String: DriveCollection] {
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
         var keys: [String: CloudDetailKey] = [:]
@@ -353,6 +353,9 @@ final class APIClient: ObservableObject {
 
         let now = ContinuousClock.now
         cloudBatchDetails = cloudBatchDetails.filter { $0.key.owner == owner && $0.value.expires > now }
+        if refresh {
+            for key in keys.values { cloudBatchDetails[key] = nil }
+        }
         let missing = Set(keys.values).filter { cloudBatchDetails[$0] == nil }.map(\.link).sorted()
         let batchSize = 40
         for offset in stride(from: 0, to: missing.count, by: batchSize) {
@@ -393,6 +396,39 @@ final class APIClient: ObservableObject {
         guard session?.userId == owner else { throw GlamoError.unauthorized }
         return keys.compactMapValues { cloudBatchDetails[$0]?.item }
     }
+
+    func downloadSource(for node: CloudDriveNode, owner: ServiceID, refresh: Bool,
+                        excluding rejected: URL? = nil) async throws -> (url: URL, bytes: Int64?) {
+        try Task.checkCancellation()
+        guard session?.userId == owner else { throw GlamoError.unauthorized }
+        let missing = GlamoError.service("No download address is available for this file.")
+        guard !node.isFolder else { throw missing }
+        var bytes = node.fileSize.flatMap { $0 > 0 ? $0 : nil }
+        var address = node.treeFileURLs.first { $0 != rejected }
+        guard let link = node.externalLinks.map(DriveCollection.linkID)?.nilIfBlank else {
+            guard let address else { throw missing }
+            return (address, bytes)
+        }
+        func supplement(_ detail: DriveCollection?) {
+            guard let detail, !detail.isFolder, detail.id == link else { return }
+            if bytes == nil, let size = detail.byteCount, size > 0 { bytes = size }
+            if address == nil {
+                address = [detail.fileURL, detail.alternateFileURL].compactMap { $0 }.first { $0 != rejected }
+            }
+        }
+        if !refresh { supplement(node.flowDetail) }
+        if address == nil || bytes == nil {
+            let batch = try await cloudResourceDetails(links: [link], owner: owner, refresh: refresh)
+            supplement(batch[link])
+        }
+        if address == nil {
+            let detail = try await sharedResource(link: link, owner: owner)
+            supplement(detail)
+        }
+        guard let address else { throw missing }
+        return (address, bytes)
+    }
+
     func collectionPage(link: String, page: Int, sort: String? = nil) async throws -> LandingResourcePage {
         guard let owner = session?.userId else { throw GlamoError.unauthorized }
         var query = ["externalLinks": link, "pageNo": String(page), "pageSize": String(LandingResourcePage.pageSize),
@@ -783,8 +819,19 @@ final class APIClient: ObservableObject {
     }
 
     private func send(_ request: URLRequest, delegate: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) {
-        do { return try await transport.data(for: request, delegate: delegate) }
-        catch {
+        let generation = sessionGeneration
+        do {
+            return try await transport.data(for: request, delegate: delegate)
+        } catch let error as URLError where error.code == .networkConnectionLost {
+            let path = request.url?.path
+            guard path == Self.cloudResourcePath + "/tree/page"
+                || path == "/app-api/ecloud/land-page/info_by_links_list"
+                || path == "/app-api/ecloud/land-page/info_by_links" else { throw GlamoError.connectionFailure(error) }
+            try await Task.sleep(for: .milliseconds(250))
+            guard sessionGeneration == generation else { throw CancellationError() }
+            do { return try await transport.data(for: request, delegate: delegate) }
+            catch { throw GlamoError.connectionFailure(error) }
+        } catch {
             throw GlamoError.connectionFailure(error)
         }
     }

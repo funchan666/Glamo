@@ -31,9 +31,10 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     private let thumbnailURL: String?
     private let shortCover: String?
     private let previewUrl: String?
-    private let m3u8Url: String?
-    private let fileUrl: String?
-    private let originUrl: String?
+    private let streamURL: URL?
+    private let embeddedStreamURL: URL?
+    private let treeDuration: Double?
+    let treeFileURLs: [URL]
     private let mimeType: String?
     private let timestamp: ServiceID?
     private(set) var flowDetail: DriveCollection? = nil
@@ -54,9 +55,14 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         [thumbnailURL, coverURLValue, coverUrl, coverImage, shortCover, videoCover, cover].lazy.compactMap(WebAddress.cover).first
             ?? flowDetail?.coverURL ?? WebAddress.cover(previewUrl) ?? flowDetail?.previewImageURL
     }
-    var originalURL: URL? {
-        [WebAddress.media(originUrl), WebAddress.media(fileUrl), flowDetail?.fileURL]
-            .compactMap { $0 }.first { $0.pathExtension.lowercased() != "m3u8" }
+    var originalURL: URL? { treeFileURLs.first ?? flowDetail?.fileURL }
+    var videoDuration: Double? { treeDuration ?? flowDetail?.clip?.duration }
+    var supplementalLink: String? {
+        guard let link = externalLinks?.nilIfBlank, flowDetail == nil else { return nil }
+        if isFolder || (fileSize ?? 0) <= 0 || (customName?.nilIfBlank ?? sourceName?.nilIfBlank) == nil { return link }
+        if treeFileURLs.isEmpty || coverURL == nil || fileType == nil { return link }
+        if playbackURL != nil && treeDuration == nil { return link }
+        return nil
     }
     private var fileType: UTType? {
         if let mimeType, let type = UTType(mimeType: mimeType), type != .data { return type }
@@ -67,7 +73,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     }
     var isAudio: Bool { fileType?.conforms(to: .audio) == true || flowDetail?.mediaKind == .audio }
     var documentURL: URL? {
-        if isAudio, let stream = WebAddress.media(m3u8Url) { return stream }
+        if isAudio, let streamURL { return streamURL }
         return originalURL ?? flowDetail?.previewFileURL ?? WebAddress.media(previewUrl)
     }
     var photoURL: URL? {
@@ -77,10 +83,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     }
     var playbackURL: URL? {
         guard !isAudio else { return nil }
-        if let source = WebAddress.media(m3u8Url) ?? flowDetail?.clip?.playbackURL { return source }
-        if let stream = [fileUrl, originUrl].compactMap(WebAddress.media).first(where: { $0.pathExtension.lowercased() == "m3u8" }) {
-            return stream
-        }
+        if let source = streamURL ?? flowDetail?.clip?.playbackURL ?? embeddedStreamURL { return source }
         guard fileType?.conforms(to: .movie) == true else { return nil }
         if let originalURL { return originalURL }
         guard let preview = WebAddress.media(previewUrl),
@@ -134,7 +137,8 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         } else {
             fileSize = (try? detail?.decode(ServiceID.self, forKey: .fileSize))?.value.cloudFileBytes ?? direct
         }
-        sourceName = try fields.decodeIfPresent(String.self, forKey: .sourceName)
+        sourceName = (try fields.decodeIfPresent(String.self, forKey: .sourceName))?.nilIfBlank
+            ?? (try? detail?.decode(String.self, forKey: .sourceName))
         sourceID = try fields.decodeIfPresent(ServiceID.self, forKey: .sourceID)
         nestedSourceID = try? detail?.decode(ServiceID.self, forKey: .id)
         timestamp = try fields.decodeIfPresent(ServiceID.self, forKey: .timestamp)
@@ -147,10 +151,20 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         cover = try? fields.decode(String.self, forKey: .cover)
         shortCover = try? fields.decode(String.self, forKey: .shortCover)
         previewUrl = try? fields.decode(String.self, forKey: .previewUrl)
-        m3u8Url = try? fields.decode(String.self, forKey: .m3u8Url)
-        fileUrl = try? fields.decode(String.self, forKey: .fileUrl)
-        originUrl = try? fields.decode(String.self, forKey: .originUrl)
-        mimeType = try? fields.decode(String.self, forKey: .mimeType)
+        func address(_ key: CodingKeys) -> URL? { WebAddress.media(try? fields.decode(String.self, forKey: key)) }
+        func nested(_ key: CodingKeys) -> URL? { WebAddress.media(try? detail?.decode(String.self, forKey: key)) }
+        let original = address(.originUrl)
+        let file = address(.fileUrl)
+        let nestedOriginal = nested(.originUrl)
+        let nestedFile = nested(.fileUrl)
+        streamURL = address(.m3u8Url) ?? nested(.m3u8Url)
+        embeddedStreamURL = [file, original, nestedFile, nestedOriginal].compactMap { $0 }
+            .first { $0.pathExtension.lowercased() == "m3u8" }
+        treeFileURLs = WebAddress.originalFiles([original, file, nestedOriginal, nestedFile])
+        let length = (try? fields.decode(ServiceID.self, forKey: .length))?.value
+        treeDuration = LandingResource.duration(length) ?? LandingResource.duration((try? detail?.decode(ServiceID.self, forKey: .length))?.value)
+        mimeType = (try? fields.decode(String.self, forKey: .mimeType))?.nilIfBlank
+            ?? (try? detail?.decode(String.self, forKey: .mimeType))
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -158,7 +172,7 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
         case sourceName = "name"
         case sourceID = "flowNetDiskId"
         case timestamp = "createTime"
-        case coverImage, coverUrl, shortCover, videoCover, cover, previewUrl, m3u8Url, originUrl, fileUrl, mimeType
+        case coverImage, coverUrl, shortCover, videoCover, cover, previewUrl, m3u8Url, originUrl, fileUrl, mimeType, length
         case thumbnailURL, thumbnailUrl
         case coverURLValue = "coverURL"
     }

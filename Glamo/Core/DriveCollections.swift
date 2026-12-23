@@ -120,6 +120,7 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     var mediaKind: MediaKind?
     var previewImageURL: URL?
     var fileURL: URL?
+    var alternateFileURL: URL? = nil
     var byteCount: Int64?
     var openingLink: String? = nil
     var previewFileURL: URL? = nil
@@ -240,9 +241,12 @@ struct LandingResource: Decodable {
         let links = bindingLinks
         let sourceLink = links.source ?? link.nilIfBlank ?? requestedID?.nilIfBlank
         let openingLink = links.landing ?? link.nilIfBlank ?? requestedID
-        let file = WebAddress.media(disk["fileUrl"]?.text)
-        let original = WebAddress.media(disk["originUrl"]?.text)
-        let stream = WebAddress.media(disk["m3u8Url"]?.text)
+        let outerFile = WebAddress.media(fields["fileUrl"]?.text)
+        let outerOriginal = WebAddress.media(fields["originUrl"]?.text)
+        let file = WebAddress.media(disk["fileUrl"]?.text) ?? outerFile
+        let original = WebAddress.media(disk["originUrl"]?.text) ?? outerOriginal
+        let originals = WebAddress.originalFiles([original, file, outerOriginal, outerFile])
+        let stream = WebAddress.media(disk["m3u8Url"]?.text) ?? WebAddress.media(fields["m3u8Url"]?.text)
         let preview = WebAddress.media(disk["previewUrl"]?.text)
         let bytes = listedBytes
         let movie = ["1", "2", "4"].contains(disk["videoType"]?.text ?? "") || disk["videoId"] != nil
@@ -264,7 +268,7 @@ struct LandingResource: Decodable {
                                addedAt: Self.creationDate(disk["createTime"]?.text),
                                externalLinks: sourceLink, mediaKind: kind,
                                previewImageURL: kind == .image ? preview ?? file ?? original : nil,
-                               fileURL: [original, file].compactMap { $0 }.first { $0.pathExtension.lowercased() != "m3u8" },
+                               fileURL: originals.first, alternateFileURL: originals.dropFirst().first,
                                byteCount: bytes, openingLink: openingLink, previewFileURL: preview, shareChannel: channel)
     }
 
@@ -285,7 +289,7 @@ struct LandingResource: Decodable {
         return nil
     }
 
-    private static func duration(_ value: String?) -> Double? {
+    static func duration(_ value: String?) -> Double? {
         guard let value else { return nil }
         let parts = value.split(separator: ":", omittingEmptySubsequences: false)
         guard (1...3).contains(parts.count) else { return nil }

@@ -36,6 +36,7 @@ final class CommerceStore: NSObject, ObservableObject {
         let expires: Date
         var remaining: TimeInterval? = nil
         var starts: Date { expires.addingTimeInterval(-86_400) }
+        var hasEnded: Bool { remaining == nil && expires <= Date() }
 
         var isActive: Bool {
             let now = Date()
@@ -103,22 +104,27 @@ final class CommerceStore: NSObject, ObservableObject {
     var hasPaidAccess: Bool { accountExpiration.map { $0 > Date() } ?? false }
     var premium: Bool { expiration.map { $0 > Date() } ?? false }
 
-    func reloadEmailBonus() {
+    @discardableResult
+    func reloadEmailBonus() -> Bool {
+        let ended = accountBonus?.hasEnded == true
         do {
             let saved = try EmailBonus.load()
-            if emailBonus?.expires != saved?.expires || emailBonus?.owner != saved?.owner
-                || emailBonus?.remaining != saved?.remaining { emailBonus = saved }
+            let current = saved?.hasEnded == true ? nil : saved
+            if emailBonus?.expires != current?.expires || emailBonus?.owner != current?.owner
+                || emailBonus?.remaining != current?.remaining { emailBonus = current }
             if canOfferEmailBonus != (saved == nil) { canOfferEmailBonus = saved == nil }
         } catch {
+            if ended { emailBonus = nil }
             canOfferEmailBonus = false
         }
+        return ended
     }
 
     @discardableResult
     func grantEmailBonus(owner: ServiceID) throws -> Bool {
         guard owner == api.session?.userId else { throw GlamoError.unauthorized }
         if let saved = try EmailBonus.load() {
-            emailBonus = saved
+            emailBonus = saved.hasEnded ? nil : saved
             canOfferEmailBonus = false
             return false
         }
@@ -169,10 +175,11 @@ final class CommerceStore: NSObject, ObservableObject {
     }
     var hasVerifiedMembership: Bool { hasVerifiedRightsForCurrentAccount && premium }
 
-    var storageMembership: Bool? {
+    var storageAccess: CloudStorageAccess {
         guard let owner = api.session?.userId.value,
-              hasVerifiedRightsForCurrentAccount || storageProfileOwner == owner else { return nil }
-        return premium
+              hasVerifiedRightsForCurrentAccount || storageProfileOwner == owner else { return .unknown }
+        if let expiration { return .plus(until: expiration) }
+        return .free
     }
     var canExportMedia: Bool { hasVerifiedMembership }
     func requireMediaExport() throws {
@@ -207,13 +214,13 @@ final class CommerceStore: NSObject, ObservableObject {
 
     private func accessKey(_ owner: String) -> String { "Ecloud.restoredSubscription.v1." + owner }
 
-    func refreshAccessOnReturn() async {
+    func refreshAccessOnReturn(bonusEnded: Bool) async {
         guard let owner = api.session?.userId.value, !restoring else { return }
         if !ledgerAvailable {
             do { try loadLedgerIfNeeded() } catch { return }
             retryPending()
         }
-        if hasReservedBonus || (accountBonus?.starts ?? .distantPast) > Date()
+        if bonusEnded || hasReservedBonus || (accountBonus?.starts ?? .distantPast) > Date()
             || serverExpiration != nil || UserDefaults.standard.string(forKey: accessKey(owner)) != nil {
             await refresh()
         }
@@ -446,7 +453,6 @@ final class CommerceStore: NSObject, ObservableObject {
             try applyRights(rights)
         } catch {
             guard refreshID == id, api.session?.userId.value == userID else { return }
-            storageProfileOwner = nil
             if self.error == nil { self.error = error.localizedDescription }
         }
         reconcileBonus(canResume: appleVerified)

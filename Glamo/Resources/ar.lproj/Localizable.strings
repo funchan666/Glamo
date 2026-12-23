@@ -3,8 +3,9 @@
 "Email address" = "عنوان البريد الإلكتروني";
 "New email address" = "عنوان البريد الإلكتروني الجديد";
 "Enter a valid email address." = "أدخل عنوان بريد إلكتروني صالحًا.";
-"Link your email for 1 free day of Ecloud Plus" = "اربط بريدك الإلكتروني واحصل على يوم مجاني من Ecloud Plus";
-"One reward per device. Linking the same email again or changing it won’t earn another day." = "مكافأة واحدة لكل جهاز. لن تحصل على يوم إضافي عند ربط البريد نفسه مجددًا أو تغييره.";
+"Link email (optional)" = "ربط البريد الإلكتروني (اختياري)";
+"You can save files, play videos and subscribe to Plus without linking an email." = "يمكنك حفظ الملفات وتشغيل الفيديوهات والاشتراك في Plus دون ربط بريد إلكتروني.";
+"The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription." = "عند ربط بريد إلكتروني لأول مرة على هذا الجهاز، ستحصل على 24 ساعة مجانية من Plus. لن يؤدي ذلك إلى بدء اشتراك.";
 "Email linked. 1 free day of Ecloud Plus added." = "تم ربط البريد الإلكتروني وإضافة يوم مجاني من Ecloud Plus.";
 "Your email is linked. Try again to activate your free day." = "تم ربط بريدك الإلكتروني. حاول مجددًا لتفعيل يومك المجاني.";
 "Email reward · Ecloud Plus" = "مكافأة ربط البريد الإلكتروني · Ecloud Plus";
@@ -812,7 +813,6 @@
 "%@ GB added until %@." = "تمت إضافة %@ غيغابايت حتى %@.";
 "%@ used · %@ free" = "المستخدم %@ · المتاح %@";
 "1 free day of Plus" = "يوم مجاني من Plus";
-"10 TB storage · Ad-free · Export" = "10 تيرابايت · بلا إعلانات · تصدير";
 "About %@ per month" = "حوالي %@ شهريًا";
 "Active links: %@" = "الروابط النشطة: %@";
 "Apple charges your account at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before renewal. Manage them in your Apple Account settings." = "تخصم Apple المبلغ من حسابك عند تأكيد الشراء. يتجدد الاشتراك تلقائيًا ما لم تلغه قبل موعد التجديد بـ 24 ساعة على الأقل. يمكنك إدارته من إعدادات حساب Apple.";

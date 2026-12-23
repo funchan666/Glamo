@@ -144,8 +144,9 @@ struct EmailAccountSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if result == nil && !confirming && (invitation == nil || editing || !ready) {
-                SheetHeading(title: "Account email", inset: false) { dismiss() }.disabled(submitting)
+            if result == nil {
+                SheetHeading(title: ready && linked == nil ? "Link email (optional)" : "Account email",
+                             inset: false) { dismiss() }.disabled(submitting)
             }
             if let result {
                 VStack(spacing: 12) {
@@ -241,23 +242,18 @@ struct EmailAccountSheet: View {
     }
 
     @ViewBuilder private var explanation: some View {
+        LocalizedText("You can save files, play videos and subscribe to Plus without linking an email.")
+            .font(.glam(.subheadline))
+            .fixedSize(horizontal: false, vertical: true)
         if commerce.canOfferEmailBonus {
             VStack(alignment: .leading, spacing: 6) {
-                LocalizedText("Link your email for 1 free day of Ecloud Plus")
-                    .font(.glam(.headline)).foregroundStyle(DriveStyle.link)
-                    .fixedSize(horizontal: false, vertical: true)
-                LocalizedText("One reward per device. Linking the same email again or changing it won’t earn another day.")
-                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                LocalizedText("The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription.")
                 if commerce.hasPaidAccess {
                     LocalizedText("Your free day starts after your paid access ends.")
-                        .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        } else {
-            LocalizedText("Verify your email to link it to this Ecloud account.")
-                .font(.glam(.headline)).fixedSize(horizontal: false, vertical: true)
+            .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -282,10 +278,13 @@ struct EmailAccountSheet: View {
         LocalizedText("You can do this later in Profile under Account email.")
             .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
             .fixedSize(horizontal: false, vertical: true)
-        Button { editing = true } label: { LocalizedText("Link email") }
-            .buttonStyle(DrivePrimaryButtonStyle())
-        Button { dismiss() } label: { LocalizedText("Maybe Later") }
-            .buttonStyle(DriveDialogButtonStyle())
+        DriveDialogActions {
+            Button { dismiss() } label: { LocalizedText("Skip") }
+                .accessibilityIdentifier("email.skip")
+            Button { editing = true } label: { LocalizedText("Link email") }
+                .accessibilityIdentifier("email.startLink")
+        }
+        .buttonStyle(DriveDialogButtonStyle())
     }
 
     @ViewBuilder private var form: some View {
@@ -338,7 +337,12 @@ struct EmailAccountSheet: View {
                         .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            } else { explanation }
+            } else {
+                explanation
+                LocalizedText("Verify your email to link it to this Ecloud account.")
+                    .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             TextField("", text: $address)
                 .textContentType(.emailAddress).keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()

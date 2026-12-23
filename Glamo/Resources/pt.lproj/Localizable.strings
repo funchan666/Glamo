@@ -3,8 +3,9 @@
 "Email address" = "Endereço de e-mail";
 "New email address" = "Novo endereço de e-mail";
 "Enter a valid email address." = "Digite um endereço de e-mail válido.";
-"Link your email for 1 free day of Ecloud Plus" = "Vincule seu e-mail e ganhe 1 dia grátis de Ecloud Plus";
-"One reward per device. Linking the same email again or changing it won’t earn another day." = "Uma recompensa por dispositivo. Vincular o mesmo e-mail de novo ou trocá-lo não dá direito a outro dia grátis.";
+"Link email (optional)" = "Vincular e-mail (opcional)";
+"You can save files, play videos and subscribe to Plus without linking an email." = "Você pode salvar arquivos, reproduzir vídeos e assinar o Plus sem vincular um e-mail.";
+"The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription." = "Ao vincular um e-mail pela primeira vez neste dispositivo, você ganha 24 horas grátis de Plus. Isso não inicia uma assinatura.";
 "Email linked. 1 free day of Ecloud Plus added." = "E-mail vinculado. Você ganhou 1 dia grátis de Ecloud Plus.";
 "Your email is linked. Try again to activate your free day." = "Seu e-mail foi vinculado. Tente novamente para ativar seu dia grátis.";
 "Email reward · Ecloud Plus" = "Recompensa por vincular o e-mail · Ecloud Plus";
@@ -812,7 +813,6 @@
 "%@ GB added until %@." = "%@ GB adicionais até %@.";
 "%@ used · %@ free" = "%@ usados · %@ livres";
 "1 free day of Plus" = "1 dia grátis de Plus";
-"10 TB storage · Ad-free · Export" = "10 TB · Sem anúncios · Exportação";
 "About %@ per month" = "Cerca de %@ por mês";
 "Active links: %@" = "Links ativos: %@";
 "Apple charges your account at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before renewal. Manage them in your Apple Account settings." = "A Apple cobra o valor na sua conta ao confirmar a compra. A assinatura é renovada automaticamente, a menos que seja cancelada pelo menos 24 horas antes da renovação. Gerencie-a nos ajustes da sua Conta Apple.";

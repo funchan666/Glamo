@@ -28,11 +28,22 @@ extension CommerceStore {
     }
 }
 
-private enum CloudSaveOutcome: String, Identifiable {
-    case saved = "Saved Successfully"
-    case existing = "Already Saved"
+private enum CloudSaveOutcome: Hashable, Identifiable {
+    case saved, savedWithEmailInvite, existing
 
-    var id: String { rawValue }
+    var id: Self { self }
+    var title: String { self == .existing ? "Already Saved" : "Saved Successfully" }
+
+    @MainActor
+    init(result: CloudSpaceStore.BatchResult, email: EmailAccount, owner: String) {
+        if result.newlySaved.isEmpty {
+            self = .existing
+        } else if result.savedVideo && email.canInvite(.videoSaved, ownerID: owner) {
+            self = .savedWithEmailInvite
+        } else {
+            self = .saved
+        }
+    }
 }
 
 private struct CloudSaveConfirmation: View {
@@ -44,6 +55,8 @@ private struct CloudSaveConfirmation: View {
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var ads: RewardedAds
     @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var email: EmailAccount
+    @State private var linkingEmail = false
     @State private var showingFolder = false
     @State private var adGuide = false
 
@@ -56,7 +69,7 @@ private struct CloudSaveConfirmation: View {
                 DriveFloatingDialog {
                     VStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 16) {
-                            LocalizedText(outcome.rawValue)
+                            LocalizedText(outcome.title)
                                 .driveFont(20, relativeTo: .title3, weight: .semibold)
                                 .foregroundStyle(DriveStyle.ink)
                                 .accessibilityAddTraits(.isHeader)
@@ -71,47 +84,48 @@ private struct CloudSaveConfirmation: View {
                             .accessibilityIdentifier("save.openFolder")
                         action("Done", primary: false) { dismiss() }
                             .accessibilityIdentifier("save.cancel")
+                        emailInvitation
                     }
                     .padding(DriveStyle.dialogInset)
                 }
             }
         }
+        .sheet(isPresented: $linkingEmail) { AccountEmailPage() }
         .interstitialGuide(isPresented: $adGuide, ads: ads)
         .onChange(of: api.session?.userId.value, initial: true) { _, current in
             if current != owner { dismiss() }
         }
     }
 
+    @ViewBuilder private var emailInvitation: some View {
+        if outcome == .savedWithEmailInvite, email.owner?.value == owner, email.status == .unlinked {
+            Divider().overlay(DriveStyle.separator)
+            Button { linkingEmail = true } label: {
+                VStack(spacing: 4) {
+                    LocalizedText("Link email (optional)")
+                        .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(DriveStyle.link)
+                    if commerce.canOfferEmailBonus {
+                        LocalizedText("1 free day of Plus")
+                            .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                    }
+                }
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityIdentifier("save.linkEmail")
+            .onAppear { email.markInviteShown(ownerID: owner) }
+        }
+    }
+
     private func action(_ title: String, primary: Bool, perform: @escaping () -> Void) -> some View {
         return Button {
-            guard outcome == .saved else { perform(); return }
+            guard outcome != .existing else { perform(); return }
             ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner, showGuide: { adGuide = true }, then: perform)
         } label: {
             LocalizedText(title)
         }
         .buttonStyle(DriveDialogButtonStyle(primary: primary))
-    }
-}
-
-private struct SavedVideoInvitation: ViewModifier {
-    @Binding var invitation: EmailInvite?
-    @EnvironmentObject private var ads: RewardedAds
-    @EnvironmentObject private var commerce: CommerceStore
-    @Environment(\.incomingShareID) private var incomingShareID
-    @State private var presentedOwner: String?
-    @State private var adGuide = false
-
-    func body(content: Content) -> some View {
-        content.sheet(item: $invitation, onDismiss: {
-            guard let owner = presentedOwner else { return }
-            presentedOwner = nil
-            ads.atContentBreak(.cloudSave, commerce: commerce, owner: owner, showGuide: { adGuide = true })
-        }) { invite in
-            AccountEmailPage(invitation: invite)
-                .onAppear { presentedOwner = invite.ownerID }
-        }
-        .interstitialGuide(isPresented: $adGuide, ads: ads)
-        .onChange(of: incomingShareID) { _, _ in presentedOwner = nil; adGuide = false }
     }
 }
 
@@ -125,7 +139,6 @@ struct SharedCloudSaveButton: View {
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var space: CloudSpaceStore
     @EnvironmentObject private var email: EmailAccount
-    @State private var emailInvite: EmailInvite?
     @State private var confirmation: CloudSaveOutcome?
     @State private var request: UUID?
     @State private var failure: String?
@@ -166,10 +179,9 @@ struct SharedCloudSaveButton: View {
                 showFailure = false
             }
         }
-        .modifier(SavedVideoInvitation(invitation: $emailInvite))
         .fullScreenCover(item: $confirmation) { CloudSaveConfirmation(outcome: $0, owner: owner) }
         .transaction(value: confirmation?.id) { $0.disablesAnimations = true }
-        .onChange(of: showFailure || showSpace || emailInvite != nil || confirmation != nil) { _, presented in
+        .onChange(of: showFailure || showSpace || confirmation != nil) { _, presented in
             onPresentationChange(presented)
         }
         .onDisappear { request = nil }
@@ -191,11 +203,7 @@ struct SharedCloudSaveButton: View {
                 }
                 if let failure = result.failure { throw failure }
                 guard request == token, api.session?.userId.value == owner else { return }
-                if result.savedVideo, email.canInvite(.videoSaved, ownerID: owner) {
-                    emailInvite = EmailInvite(ownerID: owner)
-                } else {
-                    confirmation = result.newlySaved.isEmpty ? .existing : .saved
-                }
+                confirmation = CloudSaveOutcome(result: result, email: email, owner: owner)
             } catch is CancellationError { }
             catch {
                 guard request == token, api.session?.userId.value == owner else { return }
@@ -1115,7 +1123,6 @@ private struct SharedDriveList: View {
     @State private var savedOffer = false
     @State private var savedPlans = false
     @EnvironmentObject private var email: EmailAccount
-    @State private var emailInvite: EmailInvite?
     @State private var remainingFiles: [DriveCollection] = []
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var ads: RewardedAds
@@ -1212,7 +1219,6 @@ private struct SharedDriveList: View {
                 .environment(\.sharedPreviewOwner, nil)
         }
         .driveDialog(isPresented: $previewDenied) { PlusInvitation(title: "Plus preview", message: "Save files to open them in Files, or preview them here with Ecloud Plus.") }
-        .modifier(SavedVideoInvitation(invitation: $emailInvite))
         .fullScreenCover(item: $confirmation) { CloudSaveConfirmation(outcome: $0, owner: owner, destination: destination) }
         .transaction(value: confirmation?.id) { $0.disablesAnimations = true }
         .fullScreenCover(isPresented: $savedPlans, onDismiss: {
@@ -1228,7 +1234,6 @@ private struct SharedDriveList: View {
             preview = nil
             playing = nil
             previewDenied = false
-            emailInvite = nil
             showingSavedFolder = false
         }
         .fullScreenCover(item: $opened) {
@@ -1628,22 +1633,17 @@ private struct SharedDriveList: View {
                     handle(failure)
                     return
                 }
-                finishSaving(result.newlySaved.isEmpty ? .existing : .saved, savedVideo: result.savedVideo)
+                finishSaving(CloudSaveOutcome(result: result, email: email, owner: owner))
             } catch {
                 if activeSave == request { handle(error) }
             }
         }
     }
 
-    private func finishSaving(_ outcome: CloudSaveOutcome, savedVideo: Bool = false) {
+    private func finishSaving(_ outcome: CloudSaveOutcome) {
         remainingFiles.removeAll()
         selectByDefault = false
         exceptions.removeAll()
-        if savedVideo, email.canInvite(.videoSaved, ownerID: owner) {
-            notice = "Saved to Ecloud"
-            emailInvite = EmailInvite(ownerID: owner)
-            return
-        }
         confirmation = outcome
         savedOffer = outcome == .saved && commerce.hasVerifiedRightsForCurrentAccount && !commerce.hasVerifiedMembership
     }

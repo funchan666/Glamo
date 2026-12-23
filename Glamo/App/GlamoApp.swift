@@ -59,8 +59,15 @@ private struct CloudSpaceLifecycle: ViewModifier {
     @Environment(\.scenePhase) private var phase
 
     private func configure() {
-        capacity.configure(owner: api.session?.userId, isPlus: commerce.storageMembership,
+        capacity.configure(owner: api.session?.userId, access: commerce.storageAccess,
                            policy: commerce.release?.cloudStoragePolicy)
+    }
+
+    private func syncAccessOnReturn() {
+        let ended = commerce.reloadEmailBonus()
+        commerce.objectWillChange.send()
+        configure()
+        Task { await commerce.refreshAccessOnReturn(bonusEnded: ended) }
     }
 
     func body(content: Content) -> some View {
@@ -70,7 +77,7 @@ private struct CloudSpaceLifecycle: ViewModifier {
         let deadline = min(expiry ?? capacity.nextReset, capacity.nextReset)
         content
             .onChange(of: owner, initial: true) { _, _ in configure() }
-            .onChange(of: commerce.storageMembership) { _, _ in configure() }
+            .onChange(of: commerce.storageAccess) { _, _ in configure() }
             .onChange(of: policy) { _, _ in configure() }
             .task(id: api.cloudDriveRevision) {
                 guard api.cloudDriveRevision != 0, let owner = api.session?.userId else { return }
@@ -78,24 +85,22 @@ private struct CloudSpaceLifecycle: ViewModifier {
                 try? await capacity.refresh(api: api, owner: owner)
             }
             .onChange(of: phase) { _, newPhase in
-                if newPhase == .active {
-                    commerce.reloadEmailBonus()
-                    Task { await commerce.refreshAccessOnReturn() }
-                    configure()
-                }
+                if newPhase == .active { syncAccessOnReturn() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                commerce.objectWillChange.send()
-                Task { await commerce.refreshAccessOnReturn() }
-                configure()
+                syncAccessOnReturn()
             }
             .task(id: phase == .active ? deadline : nil) {
                 guard phase == .active else { return }
-                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
-                catch { return }
-                if deadline == expiry { await commerce.refresh() }
+                while deadline > Date() {
+                    do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+                    catch { return }
+                }
+                guard !Task.isCancelled else { return }
+                let ended = commerce.reloadEmailBonus()
                 commerce.objectWillChange.send()
                 configure()
+                if ended || deadline == expiry { await commerce.refresh() }
             }
     }
 }

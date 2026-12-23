@@ -61,7 +61,7 @@ private final class CloudDirectoryPages: ObservableObject {
             hasMore = !result.list.isEmpty && page * CloudDrivePage.pageSize < result.total
             nextPage = page + 1
             if loadsDetails {
-                let links = newNodes.compactMap { $0.externalLinks?.nilIfBlank }
+                let links = newNodes.compactMap(\.supplementalLink)
                 let supplemental = try? await api.cloudResourceDetails(links: links, owner: owner)
                 try Task.checkCancellation()
                 guard ticket == generation, api.session?.userId == owner else { return false }
@@ -212,7 +212,7 @@ struct CloudDriveListing: View {
         .task(id: CloudListVersion(revision: api.cloudDriveRevision, refresh: refresh, owner: owner,
                                    historyLinks: history?.compactMap(\.externalLinks))) {
             if let history {
-                let links = history.compactMap(\.externalLinks)
+                let links = history.compactMap(\.supplementalLink)
                 let details = try? await api.cloudResourceDetails(links: links, owner: owner)
                 guard !Task.isCancelled, api.session?.userId == owner else { return }
                 historyDetails = details ?? [:]
@@ -293,7 +293,7 @@ struct CloudDriveListing: View {
 
     private func nodeLabel(_ node: CloudDriveNode, withCover: Bool) -> some View {
         let position = viewingHistory ? library.viewingPosition("cloud-\(node.id)", owner: owner.value, owned: true) : nil
-        let duration = (node.flowDetail?.clip?.duration).map(DriveRemoteVideoRows.time)
+        let duration = node.videoDuration.map(DriveRemoteVideoRows.time)
         let language = AppLanguage.from(locale)
         let locked = capacity.isLocked(node) == true
         let kind = node.isFolder ? L10n.text("Folder", language: language) : nil
@@ -452,7 +452,7 @@ struct CloudDriveListing: View {
 
     private func playbackClip(for node: CloudDriveNode, source: URL) -> LessonClip {
         LessonClip(id: "cloud-\(node.id)", title: node.name, playbackURL: source, coverURL: node.coverURL,
-                   shortLink: node.externalLinks, channel: "", duration: node.flowDetail?.clip?.duration,
+                   shortLink: node.externalLinks, channel: "", duration: node.videoDuration,
                    byteCount: node.displayFileSize)
     }
 

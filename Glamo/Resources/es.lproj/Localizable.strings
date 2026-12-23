@@ -3,8 +3,9 @@
 "Email address" = "Correo electrónico";
 "New email address" = "Nuevo correo electrónico";
 "Enter a valid email address." = "Introduce un correo electrónico válido.";
-"Link your email for 1 free day of Ecloud Plus" = "Vincula tu correo y obtén 1 día gratis de Ecloud Plus";
-"One reward per device. Linking the same email again or changing it won’t earn another day." = "Una recompensa por dispositivo. Volver a vincular el mismo correo o cambiarlo no da derecho a otro día gratis.";
+"Link email (optional)" = "Vincular correo (opcional)";
+"You can save files, play videos and subscribe to Plus without linking an email." = "Puedes guardar archivos, reproducir vídeos y suscribirte a Plus sin vincular tu correo.";
+"The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription." = "Al vincular un correo por primera vez en este dispositivo, obtendrás 24 horas gratis de Plus. No se iniciará ninguna suscripción.";
 "Email linked. 1 free day of Ecloud Plus added." = "Correo vinculado. Se añadió 1 día gratis de Ecloud Plus.";
 "Your email is linked. Try again to activate your free day." = "Tu correo está vinculado. Inténtalo de nuevo para activar tu día gratis.";
 "Email reward · Ecloud Plus" = "Recompensa por vincular el correo · Ecloud Plus";
@@ -812,7 +813,6 @@
 "%@ GB added until %@." = "%@ GB disponibles hasta las %@.";
 "%@ used · %@ free" = "%@ usados · %@ libres";
 "1 free day of Plus" = "1 día gratis de Plus";
-"10 TB storage · Ad-free · Export" = "10 TB · Sin anuncios · Exportación";
 "About %@ per month" = "Aprox. %@ al mes";
 "Active links: %@" = "Enlaces activos: %@";
 "Apple charges your account at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before renewal. Manage them in your Apple Account settings." = "Apple cobrará el importe en tu cuenta al confirmar la compra. La suscripción se renovará automáticamente si no la cancelas al menos 24 horas antes de la renovación. Puedes gestionarla en los ajustes de tu cuenta de Apple.";

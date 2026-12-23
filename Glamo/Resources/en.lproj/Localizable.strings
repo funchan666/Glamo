@@ -3,8 +3,9 @@
 "Email address" = "Email address";
 "New email address" = "New email address";
 "Enter a valid email address." = "Enter a valid email address.";
-"Link your email for 1 free day of Ecloud Plus" = "Link your email for 1 free day of Ecloud Plus";
-"One reward per device. Linking the same email again or changing it won’t earn another day." = "One reward per device. Linking the same email again or changing it won’t earn another day.";
+"Link email (optional)" = "Link email (optional)";
+"You can save files, play videos and subscribe to Plus without linking an email." = "You can save files, play videos and subscribe to Plus without linking an email.";
+"The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription." = "The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription.";
 "Email linked. 1 free day of Ecloud Plus added." = "Email linked. 1 free day of Ecloud Plus added.";
 "Your email is linked. Try again to activate your free day." = "Your email is linked. Try again to activate your free day.";
 "Email reward · Ecloud Plus" = "Email reward · Ecloud Plus";
@@ -812,7 +813,6 @@
 "%@ GB added until %@." = "%@ GB added until %@.";
 "%@ used · %@ free" = "%@ used · %@ free";
 "1 free day of Plus" = "1 free day of Plus";
-"10 TB storage · Ad-free · Export" = "10 TB storage · Ad-free · Export";
 "About %@ per month" = "About %@ per month";
 "Active links: %@" = "Active links: %@";
 "Apple charges your account at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before renewal. Manage them in your Apple Account settings." = "Apple charges your account at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before renewal. Manage them in your Apple Account settings.";

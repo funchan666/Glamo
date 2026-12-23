@@ -180,6 +180,14 @@ enum WebAddress {
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }
         return url
     }
+
+    static func originalFiles(_ candidates: [URL?]) -> [URL] {
+        var seen = Set<URL>()
+        return candidates.compactMap { $0 }.filter {
+            $0.user == nil && $0.password == nil && !["m3u8", "m3u"].contains($0.pathExtension.lowercased())
+                && seen.insert($0).inserted
+        }
+    }
 }
 extension String {
     var nilIfBlank: String? { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self }
@@ -240,6 +248,20 @@ struct PurchaseRecord: Codable {
 struct PendingPurchase: Hashable {
     let recordID: String
     let transactionIDs: Set<String>
+}
+
+enum CloudStorageAccess: Equatable {
+    case unknown
+    case free
+    case plus(until: Date)
+
+    func isPlus(at now: Date) -> Bool? {
+        switch self {
+        case .unknown: return nil
+        case .free: return false
+        case .plus(let expiry): return now < expiry
+        }
+    }
 }
 
 struct CloudStoragePolicy: Decodable, Equatable {
