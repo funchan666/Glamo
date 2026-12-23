@@ -744,6 +744,7 @@
 "Save this file to Ecloud to preview it." = "احفظ هذا الملف في Ecloud لمعاينته.";
 "Couldn’t load image" = "تعذّر تحميل الصورة";
 "No download address is available for this file." = "لا يتوفر رابط تنزيل لهذا الملف.";
+"The file is incomplete. Try downloading it again." = "الملف غير مكتمل. حاول تنزيله مرة أخرى.";
 "This file is no longer in your cloud drive." = "لم يعد هذا الملف موجودًا في مساحة التخزين السحابي لديك.";
 "Free plan · %@ GB" = "الخطة المجانية · %@ غيغابايت";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "يتيح لك Plus استخدام التطبيق بلا إعلانات ومعاينة الصور والفيديوهات المشتركة قبل حفظها.";

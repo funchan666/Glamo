@@ -744,6 +744,7 @@
 "Save this file to Ecloud to preview it." = "Save this file to Ecloud to preview it.";
 "Couldn’t load image" = "Couldn’t load image";
 "No download address is available for this file." = "No download address is available for this file.";
+"The file is incomplete. Try downloading it again." = "The file is incomplete. Try downloading it again.";
 "This file is no longer in your cloud drive." = "This file is no longer in your cloud drive.";
 "Free plan · %@ GB" = "Free plan · %@ GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Plus removes ads and lets you preview shared photos and videos before saving them.";

@@ -744,6 +744,7 @@
 "Save this file to Ecloud to preview it." = "Salve este arquivo no Ecloud para ver a prévia.";
 "Couldn’t load image" = "Não foi possível carregar a imagem";
 "No download address is available for this file." = "Não há link de download disponível para este arquivo.";
+"The file is incomplete. Try downloading it again." = "O arquivo está incompleto. Tente baixá-lo novamente.";
 "This file is no longer in your cloud drive." = "Este arquivo não está mais no seu drive na nuvem.";
 "Free plan · %@ GB" = "Plano gratuito · %@ GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Com o Plus, você usa o app sem anúncios e pode ver fotos e vídeos compartilhados antes de salvá-los.";

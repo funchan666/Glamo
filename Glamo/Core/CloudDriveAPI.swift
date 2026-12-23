@@ -1,6 +1,52 @@
 import Foundation
 import UniformTypeIdentifiers
 
+enum CloudDownloadError: LocalizedError {
+    case addressUnavailable, incomplete
+
+    var errorDescription: String? {
+        switch self {
+        case .addressUnavailable: return "No download address is available for this file."
+        case .incomplete: return "The file is incomplete. Try downloading it again."
+        }
+    }
+
+    static func validate(_ response: URLResponse, expectedBytes: Int64?, received: Int64? = nil) throws {
+        guard let http = response as? HTTPURLResponse else { throw GlamoError.invalidResponse }
+        if [401, 403, 404, 410].contains(http.statusCode) || http.mimeType?.lowercased().contains("mpegurl") == true {
+            throw Self.addressUnavailable
+        }
+        guard http.statusCode == 200 || http.statusCode == 206 else { throw GlamoError.service("Download failed") }
+        var length = expectedBytes.flatMap { $0 > 0 ? $0 : nil }
+        if let range = http.value(forHTTPHeaderField: "Content-Range") {
+            let parts = range.lowercased().split(separator: "/")
+            guard parts.count == 2, let total = Int64(parts[1]), total > 0,
+                  parts[0] == "bytes 0-\(total - 1)", length == nil || length == total else { throw Self.incomplete }
+            length = total
+        } else if http.statusCode == 206 {
+            throw Self.incomplete
+        }
+        let encoding = http.value(forHTTPHeaderField: "Content-Encoding")?.lowercased()
+        if (encoding == nil || encoding == "identity"), http.expectedContentLength >= 0 {
+            guard length == nil || length == http.expectedContentLength else { throw Self.incomplete }
+            length = http.expectedContentLength
+        }
+        if let received, received <= 0 || (length != nil && received != length) { throw Self.incomplete }
+    }
+
+    static func validatePrefix(_ data: Data, video: Bool, mimeType: String?) throws {
+        let start = String(decoding: data, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))).lowercased()
+        if start.hasPrefix("#extm3u") { throw Self.addressUnavailable }
+        guard video else { return }
+        let type = mimeType?.lowercased() ?? ""
+        if type == "text/html" || type == "application/json" || type.hasSuffix("+json")
+            || start.hasPrefix("<") || start.hasPrefix("{") || start.hasPrefix("[") {
+            throw Self.addressUnavailable
+        }
+    }
+}
+
 extension String {
     var cloudFileBytes: Int64? {
         let raw = trimmingCharacters(in: .whitespacesAndNewlines)
@@ -333,10 +379,15 @@ extension APIClient {
         return current
     }
 
-    func ownedCloudNode(_ node: CloudDriveNode, owner: ServiceID) async throws -> CloudDriveNode {
+    func ownedCloudNode(_ node: CloudDriveNode, owner: ServiceID, checkParent: Bool = false) async throws -> CloudDriveNode {
         let link = node.externalLinks?.nilIfBlank
-        guard let current = try await findCloudNode(link: link, id: node.id, parentID: link == nil ? node.parentId : nil, owner: owner),
-              !current.isFolder else {
+        var match = try await findCloudNode(link: link, id: node.id, parentID: link == nil ? node.parentId : nil, owner: owner)
+        if checkParent, match == nil, let link,
+           let child = try await findCloudNode(link: nil, id: node.id, parentID: node.parentId, owner: owner),
+           child.parentId == node.parentId, child.externalLinks.map(DriveCollection.linkID) == DriveCollection.linkID(link) {
+            match = child
+        }
+        guard let current = match, !current.isFolder else {
             throw GlamoError.service("This file is no longer in your cloud drive.")
         }
         return current

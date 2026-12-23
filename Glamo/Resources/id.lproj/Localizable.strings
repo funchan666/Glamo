@@ -744,6 +744,7 @@
 "Save this file to Ecloud to preview it." = "Simpan file ini ke Ecloud untuk melihat pratinjaunya.";
 "Couldn’t load image" = "Gagal memuat gambar";
 "No download address is available for this file." = "Tautan unduhan untuk file ini tidak tersedia.";
+"The file is incomplete. Try downloading it again." = "File tidak lengkap. Coba unduh lagi.";
 "This file is no longer in your cloud drive." = "File ini sudah tidak ada di drive cloud kamu.";
 "Free plan · %@ GB" = "Paket gratis · %@ GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Dengan Plus, kamu bisa menggunakan aplikasi tanpa iklan dan melihat pratinjau foto serta video yang dibagikan sebelum menyimpannya.";

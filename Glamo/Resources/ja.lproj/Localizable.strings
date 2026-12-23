@@ -744,6 +744,7 @@
 "Save this file to Ecloud to preview it." = "プレビューするには、このファイルをEcloudに保存してください。";
 "Couldn’t load image" = "画像を読み込めませんでした";
 "No download address is available for this file." = "このファイルのダウンロードリンクはありません。";
+"The file is incomplete. Try downloading it again." = "ファイルが不完全です。もう一度ダウンロードしてください。";
 "This file is no longer in your cloud drive." = "このファイルはクラウドドライブから削除されています。";
 "Free plan · %@ GB" = "無料プラン · %@ GB";
 "Plus removes ads and lets you preview shared photos and videos before saving them." = "Plusでは広告が表示されず、共有された写真や動画を保存前にプレビューできます。";

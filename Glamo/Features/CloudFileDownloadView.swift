@@ -50,7 +50,8 @@ struct CloudFileDownloadView: View {
                 totalBytes = source.bytes ?? node.displayFileSize
                 progress = nil
                 do {
-                    let copy = try await CloudExportCopy.download(source.url, name: node.name, accelerated: commerce.hasVerifiedMembership) {
+                    let copy = try await CloudExportCopy.download(source.url, name: node.name, expectedBytes: source.bytes,
+                                                                  accelerated: commerce.hasVerifiedMembership) {
                         if request == attempt, error == nil { progress = max(progress ?? 0, $0) }
                     }
                     try Task.checkCancellation()
@@ -58,7 +59,7 @@ struct CloudFileDownloadView: View {
                     try capacity.requireUnlocked(current)
                     file = copy
                     return
-                } catch CloudDownloadError.addressUnavailable where pass == 0 {
+                } catch is CloudDownloadError where pass == 0 {
                     rejected = source.url
                 } catch let failure as URLError where pass == 0 && failure.code == .networkConnectionLost {
                     try await Task.sleep(for: .milliseconds(250))
@@ -69,20 +70,6 @@ struct CloudFileDownloadView: View {
                 self.error = UserFacingErrorMapper.message(GlamoError.connectionFailure(error))
             }
         }
-    }
-}
-
-private enum CloudDownloadError: LocalizedError {
-    case addressUnavailable
-
-    var errorDescription: String? { "No download address is available for this file." }
-
-    static func validate(_ response: URLResponse) throws {
-        guard let http = response as? HTTPURLResponse else { throw GlamoError.invalidResponse }
-        if [401, 403, 404, 410].contains(http.statusCode) || response.mimeType?.lowercased().contains("mpegurl") == true {
-            throw CloudDownloadError.addressUnavailable
-        }
-        guard http.statusCode == 200 else { throw GlamoError.service("Download failed") }
     }
 }
 
@@ -128,10 +115,11 @@ private final class CloudExportCopy: Sendable {
 
     deinit { try? FileManager.default.removeItem(at: directory) }
 
-    private static func limitedDownload(_ url: URL, session: URLSession, progress: @MainActor @Sendable (Double) -> Void) async throws -> (URL, URLResponse) {
+    private static func limitedDownload(_ url: URL, session: URLSession, expectedBytes: Int64?,
+                                        progress: @MainActor @Sendable (Double) -> Void) async throws -> (URL, URLResponse) {
         let (bytes, response) = try await session.bytes(from: url)
         defer { bytes.task.cancel() }
-        try CloudDownloadError.validate(response)
+        try CloudDownloadError.validate(response, expectedBytes: expectedBytes)
         let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         guard FileManager.default.createFile(atPath: target.path, contents: nil) else { throw GlamoError.storage }
         do {
@@ -154,9 +142,6 @@ private final class CloudExportCopy: Sendable {
                 }
             }
             total += buffer.count
-            guard total > 0, response.expectedContentLength < 0 || response.expectedContentLength == Int64(total) else {
-                throw GlamoError.service("Download failed")
-            }
             try await Task.sleep(until: start.advanced(by: .seconds(Double(total) / Double(rate))), clock: .continuous)
             try output.write(contentsOf: buffer)
             return (target, response)
@@ -166,7 +151,7 @@ private final class CloudExportCopy: Sendable {
         }
     }
 
-    static func download(_ address: URL, name: String, accelerated: Bool,
+    static func download(_ address: URL, name: String, expectedBytes: Int64? = nil, accelerated: Bool,
                          progress: @escaping @MainActor @Sendable (Double) -> Void = { _ in }) async throws -> CloudExportCopy {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -176,22 +161,19 @@ private final class CloudExportCopy: Sendable {
         defer { session.invalidateAndCancel() }
         let (temp, response): (URL, URLResponse)
         if accelerated { (temp, response) = try await session.download(from: address, delegate: DownloadProgress(report: progress)) }
-        else { (temp, response) = try await limitedDownload(address, session: session, progress: progress) }
+        else { (temp, response) = try await limitedDownload(address, session: session, expectedBytes: expectedBytes, progress: progress) }
         defer { try? FileManager.default.removeItem(at: temp) }
         try Task.checkCancellation()
-        try CloudDownloadError.validate(response)
+        let received = try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        guard let received else { throw GlamoError.storage }
+        try CloudDownloadError.validate(response, expectedBytes: expectedBytes, received: Int64(received))
         let handle = try FileHandle(forReadingFrom: temp)
         let prefix = try handle.read(upToCount: 64) ?? Data()
         try handle.close()
-        guard !prefix.isEmpty else { throw GlamoError.service("Download failed") }
-        let start = String(decoding: prefix, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let video = [(name as NSString).pathExtension, address.pathExtension].contains {
             UTType(filenameExtension: $0)?.conforms(to: .movie) == true
         }
-        if start.hasPrefix("#extm3u") || (video && (start.hasPrefix("<html") || start.hasPrefix("<!doctype html")
-                || response.mimeType == "text/html" || response.mimeType == "application/json")) {
-            throw CloudDownloadError.addressUnavailable
-        }
+        try CloudDownloadError.validatePrefix(prefix, video: video, mimeType: response.mimeType)
         return try CloudExportCopy(temporaryFile: temp, name: name, sourceName: response.suggestedFilename)
     }
 }

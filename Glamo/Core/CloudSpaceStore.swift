@@ -187,7 +187,7 @@ final class CloudSpaceStore: ObservableObject {
             if !node.treeFileURLs.isEmpty { return node }
             return listed.withFlowDetail(node.flowDetail)
         }
-        let current = try await api.ownedCloudNode(node, owner: owner)
+        let current = try await api.ownedCloudNode(node, owner: owner, checkParent: true)
         guard current.matchesStorageFile(node) else {
             throw GlamoError.service("This file is no longer in your cloud drive.")
         }
