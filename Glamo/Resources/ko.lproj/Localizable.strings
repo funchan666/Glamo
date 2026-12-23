@@ -622,6 +622,7 @@
 "Your saving allowance has been updated." = "동영상 저장 가능 횟수가 업데이트되었어요.";
 "More saves added. Your viewing allowance stays the same." = "저장 횟수가 추가되었어요. 시청 가능 횟수는 그대로 유지돼요.";
 "Offline downloads" = "오프라인 다운로드";
+"Find offline videos in Ecloud." = "Ecloud에서 오프라인 동영상을 확인하세요.";
 "Downloads" = "다운로드";
 "No offline downloads" = "오프라인 다운로드가 없어요";
 "Save an online video to make it available offline." = "온라인 동영상을 저장하면 오프라인에서도 재생할 수 있어요.";

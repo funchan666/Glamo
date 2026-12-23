@@ -116,7 +116,7 @@ extension LibraryStore {
         if let path = record.assetPath, !path.hasPrefix("/"), !path.split(separator: "/").contains("..") {
             let url = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent(path).standardizedFileURL
             let library = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library").path + "/"
-            if url.path.hasPrefix(library), url.pathExtension == "movpkg", fm.fileExists(atPath: url.path) { return url }
+            if url.path.hasPrefix(library), OfflineAssetLocation.relativePath(url) == path, fm.fileExists(atPath: url.path) { return url }
         }
         return nil
     }
@@ -141,6 +141,24 @@ extension LibraryStore {
             next.savedVideos = records
         }
         if download { offline.enqueue(clip.id) }
+    }
+
+    func downloadCloudVideo(_ clip: LessonClip) throws {
+        guard let record = savedVideo(clip.id) else {
+            try saveVideo(clip, download: true)
+            guard savedVideo(clip.id) != nil else { throw GlamoError.storage }
+            return
+        }
+        if record.state == .ready {
+            if offlineURL(for: record) != nil { return }
+            offline.invalidate(clip.id, message: "The offline copy is missing. Download it again.")
+        }
+        if record.state == .downloading || record.state == .queued { return }
+        try updateLibrary { next in
+            guard let index = next.favorites.firstIndex(where: { $0.id == clip.id }) else { throw GlamoError.storage }
+            next.favorites[index] = clip
+        }
+        offline.enqueue(clip.id, refreshSource: false)
     }
 
     func isBookmarked(_ clip: LessonClip) -> Bool {

@@ -10,17 +10,22 @@ struct CloudFileDownloadView: View {
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var capacity: CloudSpaceStore
     @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var file: CloudExportCopy?
+    @State private var offlineID: String?
     @State private var error: String?
     @State private var attempt = 0
     @State private var progress: Double?
     @State private var totalBytes: Int64?
 
     var body: some View {
-        Group {
+        ZStack {
             if let file, api.session?.userId == owner, capacity.isLocked(node) == false {
                 CloudDocumentExporter(file: file) { dismiss() }
+            } else if let offlineID, let record = library.savedVideo(offlineID),
+                      api.session?.userId == owner, capacity.isLocked(node) == false {
+                offlineStatus(record)
             } else {
                 CloudMediaStatus(title: node.name, loading: "Downloading…", error: error, retry: { attempt += 1 }, progress: progress, totalBytes: totalBytes ?? node.displayFileSize, cancel: { dismiss() })
             }
@@ -30,7 +35,43 @@ struct CloudFileDownloadView: View {
         .onChange(of: capacity.isLocked(node)) { _, locked in if locked == true { dismiss() } }
     }
 
+    private func offlineStatus(_ record: SavedVideo) -> some View {
+        GeometryReader { container in
+            VStack(spacing: 12) {
+                CloudMediaHeader(title: L10n.text("Downloads"))
+                ScrollView {
+                    VStack(spacing: 20) {
+                        OfflineTransferRow(cache: library.offline, record: record,
+                                           time: record.addedAt.formatted(date: .omitted, time: .shortened)) {
+                            do {
+                                try library.removeOfflineCopy(record.id)
+                                dismiss()
+                            } catch { self.error = UserFacingErrorMapper.message(error) }
+                        }
+                        if let error { ErrorNote(message: error) }
+                        VStack(spacing: 4) {
+                            LocalizedText("Find offline videos in Ecloud.")
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(verbatim: ["Profile", "Transfers", "Downloads"].map { L10n.text($0) }.joined(separator: " › "))
+                        }.font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary).multilineTextAlignment(.center)
+                        ActionButton(title: record.state == .ready ? "Done" : "Close") { dismiss() }
+                    }.padding(20).frame(maxWidth: 440, minHeight: max(180, container.size.height - 112))
+                        .frame(maxWidth: .infinity)
+                }
+            }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
+        }.driveScreenBackground()
+    }
+
+    private func startOffline(_ current: CloudDriveNode, url: URL, bytes: Int64?) throws {
+        let clip = LessonClip(id: "cloud-\(current.id)", title: node.name, playbackURL: url, coverURL: node.coverURL,
+                              shortLink: current.externalLinks, channel: "", duration: node.videoDuration,
+                              isDirect: current.externalLinks?.nilIfBlank == nil, byteCount: bytes)
+        try library.downloadCloudVideo(clip)
+        offlineID = clip.id
+    }
+
     private func download() async {
+        guard offlineID == nil else { return }
         guard !node.isFolder, file == nil else {
             if file == nil { error = "No download address is available for this file." }
             return
@@ -39,14 +80,20 @@ struct CloudFileDownloadView: View {
         progress = nil
         let request = attempt
         do {
-            var rejected: URL?
-            for pass in 0...1 {
+            var rejected = Set<URL>()
+            var interrupted: URL?
+            for pass in 0...2 {
                 let refresh = request > 0 || pass > 0
                 let current = try await capacity.downloadNode(node, api: api, owner: owner, refreshAddress: refresh)
-                let source = try await api.downloadSource(for: current, owner: owner, refresh: refresh, excluding: rejected)
+                let source = try await api.downloadSource(for: current, owner: owner, refresh: refresh,
+                                                          excluding: rejected, retrying: interrupted)
                 try Task.checkCancellation()
                 guard api.session?.userId == owner else { throw GlamoError.unauthorized }
                 try capacity.requireUnlocked(current)
+                if source.url.pathExtension.lowercased() == "m3u8" {
+                    try startOffline(current, url: source.url, bytes: source.bytes)
+                    return
+                }
                 totalBytes = source.bytes ?? node.displayFileSize
                 progress = nil
                 do {
@@ -59,10 +106,14 @@ struct CloudFileDownloadView: View {
                     try capacity.requireUnlocked(current)
                     file = copy
                     return
-                } catch is CloudDownloadError where pass == 0 {
-                    rejected = source.url
-                } catch let failure as URLError where pass == 0 && failure.code == .networkConnectionLost {
-                    try await Task.sleep(for: .milliseconds(250))
+                } catch is CloudDownloadError where pass < 2 {
+                    rejected.insert(source.url)
+                    interrupted = nil
+                } catch let failure as URLError where pass < 2 && !rejected.contains(source.url)
+                    && [.networkConnectionLost, .notConnectedToInternet, .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains(failure.code) {
+                    rejected.insert(source.url)
+                    interrupted = source.url
+                    try await Task.sleep(for: .milliseconds(350))
                 }
             }
         } catch {

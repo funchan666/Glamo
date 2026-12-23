@@ -184,7 +184,7 @@ final class CloudSpaceStore: ObservableObject {
         if !refreshAddress, let listed = currentInventory?.nodes[node.id], !listed.isFolder,
            listed.parentId == node.parentId, listed.matchesStorageFile(node),
            listed.externalLinks?.nilIfBlank == node.externalLinks?.nilIfBlank {
-            if !node.treeFileURLs.isEmpty { return node }
+            if !node.treeFileURLs.isEmpty || (node.treePlaylist != nil && listed.treeFileURLs.isEmpty) { return node }
             return listed.withFlowDetail(node.flowDetail)
         }
         let current = try await api.ownedCloudNode(node, owner: owner, checkParent: true)

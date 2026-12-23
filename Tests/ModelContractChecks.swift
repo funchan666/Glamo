@@ -179,6 +179,15 @@ enum ModelContractChecks {
         let mixed = #"{"netDiskInfo":{"isFolder":false,"originUrl":""},"fileUrl":"https://example.invalid/mixed.mp4"}"#
         let mixedItem = try decoder.decode(LandingResource.self, from: Data(mixed.utf8)).collection(id: "clip")
         precondition(mixedItem?.fileURL?.lastPathComponent == "mixed.mp4")
+        precondition(incomplete.treePlaylist?.pathExtension == "m3u8")
+        precondition(stream.treePlaylist?.pathExtension == "M3U8")
+        let hls = #"{"netDiskInfo":{"isFolder":false,"fileSize":5888912,"landingPage":"clip","name":"Video.mp4","fileUrl":"https://example.invalid/master.m3u8","originUrl":"https://example.invalid/master.m3u8"}}"#
+        let video = try decoder.decode(LandingResource.self, from: Data(hls.utf8)).collection(id: "clip")
+        precondition(video?.fileURL == nil && video?.downloadPlaylist?.lastPathComponent == "master.m3u8")
+        precondition(video?.byteCount == 5_888_912)
+        let preview = try node(#""previewUrl":"https://example.invalid/teaser.m3u8""#)
+        precondition(preview.treePlaylist == nil)
+        precondition(WebAddress.downloadPlaylist([WebAddress.media("https://user@example.invalid/private.m3u8")]) == nil)
     }
 
     private static func checkDownloadResponses() throws {

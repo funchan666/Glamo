@@ -406,6 +406,7 @@ final class APIClient: ObservableObject {
         var bytes = node.fileSize.flatMap { $0 > 0 ? $0 : nil }
         var files = node.treeFileURLs
         var playlist = node.treePlaylist
+        var hasPlaylistFile = false
         var address: URL? { files.first { !rejected.contains($0) } }
         if let link = node.externalLinks.map(DriveCollection.linkID)?.nilIfBlank {
             func supplement(_ detail: DriveCollection?) {
@@ -413,27 +414,30 @@ final class APIClient: ObservableObject {
                 if bytes == nil, let size = detail.byteCount, size > 0 { bytes = size }
                 files += [detail.fileURL, detail.alternateFileURL].compactMap { $0 }
                 playlist = playlist ?? detail.downloadPlaylist
+                if WebAddress.downloadPlaylist([detail.clip?.originalURL]) != nil { hasPlaylistFile = true }
             }
             if !refresh { supplement(node.flowDetail) }
             if address == nil || bytes == nil {
                 let batch = try await cloudResourceDetails(links: [link], owner: owner, refresh: refresh)
                 supplement(batch[link])
             }
-            if address == nil {
+            if address == nil && !hasPlaylistFile {
                 do {
                     let detail = try await sharedResource(link: link, owner: owner)
                     supplement(detail)
-                } catch GlamoError.unauthorized {
-                    throw GlamoError.unauthorized
                 } catch {
                     try Task.checkCancellation()
                     guard playlist != nil || files.contains(where: { $0 == interrupted }) else { throw error }
+                    switch error {
+                    case GlamoError.service, GlamoError.invalidResponse, is URLError: break
+                    default: throw error
+                    }
                 }
             }
         }
         try Task.checkCancellation()
         guard session?.userId == owner else { throw GlamoError.unauthorized }
-        guard let source = address ?? files.first(where: { $0 == interrupted }) ?? playlist else { throw missing }
+        guard let source = address ?? playlist ?? files.first(where: { $0 == interrupted }) else { throw missing }
         return (source, bytes)
     }
 
