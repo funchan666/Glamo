@@ -54,6 +54,12 @@ final class PlaybackPreferences: ObservableObject {
     @Published var resume: Bool {
         didSet { defaults.set(resume, forKey: Setting.resume.key) }
     }
+    @Published var autoAdvance = UserDefaults.standard.bool(forKey: "Ecloud.playback.autoplay") {
+        didSet { UserDefaults.standard.set(autoAdvance, forKey: "Ecloud.playback.autoplay") }
+    }
+    @Published var resolution = UserDefaults.standard.integer(forKey: "Ecloud.playback.resolution") {
+        didSet { UserDefaults.standard.set(resolution, forKey: "Ecloud.playback.resolution") }
+    }
     @Published var loop: Bool {
         didSet { defaults.set(loop, forKey: Setting.loop.key) }
     }

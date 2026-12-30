@@ -812,6 +812,10 @@ final class APIClient: ObservableObject {
             if let status, status.code != 0 { throw CloudDriveServiceError(code: status.code, message: status.msg) }
             if !httpSuccess { throw CloudDriveServiceError(code: response.statusCode, message: status?.msg) }
         }
+        if case .upload = scope, method == "GET",
+           (500...599).contains(response.statusCode) || (500...599).contains(status?.code ?? 0) {
+            throw CloudVideoUploadError.storageRejected
+        }
         guard httpSuccess else {
             throw GlamoError.service("The service is unavailable (\(response.statusCode)). Please try again.")
         }

@@ -126,6 +126,10 @@ struct DriveCollection: Codable, Identifiable, Hashable {
     var openingLink: String? = nil
     var previewFileURL: URL? = nil
     var shareChannel: String? = nil
+    var sharer: String? = nil
+    var sourceTitle: String {
+        sharer.map { L10n.format("Shared by %@", [$0]) } ?? L10n.text("Shared files")
+    }
     var documentURL: URL? { fileURL ?? previewFileURL }
 
     var isImage: Bool { mediaKind == .image }
@@ -248,11 +252,12 @@ struct LandingResource: Decodable {
         let original = WebAddress.media(disk["originUrl"]?.text) ?? outerOriginal
         let originals = WebAddress.originalFiles([original, file, outerOriginal, outerFile])
         let stream = WebAddress.media(disk["m3u8Url"]?.text) ?? WebAddress.media(fields["m3u8Url"]?.text)
+        let playlist = WebAddress.downloadPlaylist([original, file, outerOriginal, outerFile, stream])
         let preview = WebAddress.media(disk["previewUrl"]?.text)
         let bytes = listedBytes
         let movie = ["1", "2", "4"].contains(disk["videoType"]?.text ?? "") || disk["videoId"] != nil
         let kind = Self.mediaKind(mime: disk["mimeType"]?.text ?? fields["mimeType"]?.text, name: name,
-                                  file: file ?? original, stream: stream, preview: preview) ?? (movie ? .video : nil)
+                                  file: file ?? original, stream: stream ?? playlist, preview: preview) ?? (movie ? .video : nil)
         let thumbnail = cover ?? WebAddress.cover(disk["previewUrl"]?.text) ?? (kind == .image ? file ?? original : nil)
         let channel = extra["externalLinks"]?.text.nilIfBlank
             ?? fields["advertisementInfo"]?.object["externalLinks"]?.text.nilIfBlank
@@ -270,8 +275,9 @@ struct LandingResource: Decodable {
                                externalLinks: sourceLink, mediaKind: kind,
                                previewImageURL: kind == .image ? preview ?? file ?? original : nil,
                                fileURL: originals.first, alternateFileURL: originals.dropFirst().first,
-                               downloadPlaylist: folder ? nil : WebAddress.downloadPlaylist([original, file, outerOriginal, outerFile, stream]),
-                               byteCount: bytes, openingLink: openingLink, previewFileURL: preview, shareChannel: channel)
+                               downloadPlaylist: folder ? nil : playlist,
+                               byteCount: bytes, openingLink: openingLink, previewFileURL: preview, shareChannel: channel,
+                               sharer: fields["shareUserName"]?.text.nilIfBlank ?? fields["sharerName"]?.text.nilIfBlank ?? extra["channelName"]?.text.nilIfBlank)
     }
 
     private static func mediaKind(mime: String?, name: String, file: URL?, stream: URL?, preview: URL?) -> DriveCollection.MediaKind? {

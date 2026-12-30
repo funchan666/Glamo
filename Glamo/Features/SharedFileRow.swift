@@ -11,7 +11,7 @@ struct CloudResourceFileRow: View {
                                         folder: item.isFolder, hint: item.isSharedVideo ? .film : nil)
                     .frame(maxWidth: item.isFolder ? 36 : 40)
                     .frame(width: 40, height: 40)
-                Text(verbatim: item.title).driveFont(15, relativeTo: .subheadline)
+                Text(verbatim: item.isFolder ? item.title : item.title.driveTitle).driveFont(15, relativeTo: .subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -52,15 +52,15 @@ struct CloudResourcePreview: View {
     var body: some View {
         Group {
             if allowed, locked != true, let resource = resolved, resource.isImage, let url = resource.previewImageURL {
-                CloudPhotoPreview(url: url, title: item.title, owner: owner)
+                CloudPhotoPreview(url: url, title: item.title.driveTitle, owner: owner)
             } else if allowed, locked != true, let clip = resolved?.clip {
                 LinkedVideoView(search: "", initialClips: [clip], selectedClipID: clip.id, onPlaybackStarted: onPlaybackStarted)
                     .environment(\.sharedPreviewOwner, owner)
                     .environment(\.ownedCloudPlayback, owned)
             } else if allowed, locked != true, let resource = resolved, let url = resource.documentURL {
-                CloudFilePreview(url: url, title: item.title, audio: resource.mediaKind == .audio)
+                CloudFilePreview(url: url, title: item.title.driveTitle, audio: resource.mediaKind == .audio)
             } else {
-                CloudMediaStatus(title: item.title, loading: "Preparing file…", error: error,
+                CloudMediaStatus(title: item.title.driveTitle, loading: "Preparing file…", error: error,
                                 retry: resolved == nil ? { attempt += 1 } : nil)
             }
         }
@@ -281,6 +281,19 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
                 let item = items[index]
                 page(item)
                     .id(item.id)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if items.count > 1 {
+                            HStack(spacing: 22) {
+                                IconButton(symbol: .back, label: "Previous", tint: .white) { move(-1) }
+                                    .disabled(index == 0)
+                                Text(verbatim: "\(index + 1) / \(items.count)").monospacedDigit()
+                                    .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(.white)
+                                IconButton(symbol: .back, label: "Next", tint: .white) { move(1) }
+                                    .rotationEffect(.degrees(180)).disabled(index == items.count - 1)
+                            }.padding(.horizontal, 12).background(Color.black.opacity(0.6), in: Capsule())
+                                .padding(.bottom, 8)
+                        }
+                    }
                     .overlay(alignment: .bottom) {
                         if showHint && items.count > 1 && !interacting {
                             LocalizedText("Swipe left or right for another file").font(.glam(.footnote))
@@ -320,7 +333,8 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
 
     private func move(_ offset: Int) {
         let target = index + offset
-        guard !interacting, items.indices.contains(target) else { return }
+        guard items.indices.contains(target) else { return }
+        interacting = false
         showHint = false
         current = items[target].id
     }
@@ -341,9 +355,9 @@ struct OwnedPreviewPage: View {
         Group {
             if let verified, capacity.isLocked(verified) == false, api.session?.userId == owner {
                 if let image = verified.photoURL {
-                    CloudPhotoPreview(url: image, title: verified.name, owner: owner.value)
+                    CloudPhotoPreview(url: image, title: verified.displayTitle, owner: owner.value)
                 } else if let source = verified.playbackURL {
-                    let clip = LessonClip(id: "cloud-\(verified.id)", title: verified.name, playbackURL: source,
+                    let clip = LessonClip(id: "cloud-\(verified.id)", title: verified.displayTitle, playbackURL: source,
                                           coverURL: verified.coverURL, shortLink: verified.externalLinks, channel: "",
                                           duration: verified.flowDetail?.clip?.duration, byteCount: verified.displayFileSize)
                     LinkedVideoView(search: "", initialClips: [clip], selectedClipID: clip.id, onPlaybackStarted: started,
@@ -352,7 +366,7 @@ struct OwnedPreviewPage: View {
                                         return clip
                                     })
                 } else if let url = verified.documentURL {
-                    CloudFilePreview(url: url, title: verified.name, audio: verified.isAudio)
+                    CloudFilePreview(url: url, title: verified.displayTitle, audio: verified.isAudio)
                 }
             } else {
                 CloudMediaStatus(title: node.name, loading: "Preparing file…", error: error, retry: { attempt += 1 })

@@ -192,7 +192,7 @@ struct VideoSearchResultsView: View {
             ErrorNote(message: error)
             ActionButton(title: "Try again", primary: false) { loadMore() }
         } else if results.loading {
-            AccountLoadingIndicator(title: "Loading files…").frame(maxWidth: .infinity)
+            FileSkeleton(grid: UserDefaults.standard.bool(forKey: "Ecloud.sharedGrid"))
         } else if results.hasMore {
             ActionButton(title: "Load more", primary: false) { loadMore() }
         }
@@ -263,13 +263,18 @@ struct VideoSearchResultsView: View {
     private var header: some View {
         let count = max(results.resources.count, results.entries.count)
         let subtitle = count == 0 ? nil : L10n.format(count == 1 ? "%@ item" : "%@ items", [count.formatted(.number.locale(locale))])
-        return AppNavigationHeader(title: "Search results", subtitle: subtitle, back: goBack)
+        return VStack(spacing: 2) {
+            AppNavigationHeader(title: "Search results", subtitle: results.resources.first?.sourceTitle ?? subtitle, back: goBack)
+            if !results.resources.isEmpty {
+                FolderTrail(labels: [L10n.text("Shared files")]) { _ in }.padding(.horizontal, DriveStyle.pageInset)
+            }
+        }
     }
 
     @ViewBuilder private func emptyResults(in space: CGSize) -> some View {
         let artworkWidth = min(space.width * 0.56, space.height * 0.40, 240)
         if loadedOwner != api.session?.userId.value || results.loading {
-            AccountLoadingIndicator(title: "Loading files…").frame(maxWidth: .infinity)
+            FileSkeleton(grid: UserDefaults.standard.bool(forKey: "Ecloud.sharedGrid"))
         } else if let error = results.error {
             DriveWorkspaceEmpty(artwork: "DriveConnectionArtwork", artworkWidth: artworkWidth,
                                 title: "Couldn’t load files", message: error) {
@@ -302,6 +307,7 @@ struct VideoSearchResultsView: View {
 }
 
 struct LinkedVideoView: View {
+    @EnvironmentObject private var mini: CloudMiniSession
     @Environment(\.dismiss) private var dismiss
     @Environment(\.pauseLocalPlayback) private var pauseLocalPlayback
     @Environment(\.sharedPreviewOwner) private var sharedOwner
@@ -328,6 +334,7 @@ struct LinkedVideoView: View {
     @State private var loadedFeedOwner: String?
     @State private var watchOptionsPresented = false
     @State private var nestedPresentationActive = false
+    @State private var episodeIndex: Int?
     @State private var activeID: String?
     @State private var authorizedEntry: PlaybackQueueEntry?
     @State private var authorizationError: String?
@@ -382,6 +389,7 @@ struct LinkedVideoView: View {
                                                          playNext: activeID == entry.id ? nextClipAction(after: entry.id) : nil,
                                                          queue: activeID == entry.id ? feed.entries : [],
                                                          queueEntryID: entry.id,
+                                                         minimize: ownedCloudPlayback ? { minimize(entry, clip: clip) } : nil,
                                                          chooseQueueEntry: { chosen in
                                                              guard activeID == entry.id else { return }
                                                              activeID = chosen
@@ -476,7 +484,23 @@ struct LinkedVideoView: View {
                 activeID = feed.entries.first?.id
                 loadedFeedOwner = owner
             }
-            .onChange(of: activeID) { _, id in
+            .overlay {
+                if let episodeIndex, feed.entries.indices.contains(episodeIndex) {
+                    Text(verbatim: "\(episodeIndex + 1) / \(feed.entries.count)")
+                        .font(.glam(.headline)).monospacedDigit().foregroundStyle(.white)
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(.black.opacity(0.60), in: Capsule()).allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .bottom) { DriveFeedbackBar().padding(.bottom, 72) }
+            .task(id: episodeIndex) {
+                guard episodeIndex != nil else { return }
+                do { try await Task.sleep(for: .milliseconds(760)); episodeIndex = nil } catch {}
+            }
+            .onChange(of: activeID) { previous, id in
+                if previous != nil, visible, feed.entries.count > 1 {
+                    episodeIndex = feed.entries.firstIndex { $0.id == id }
+                }
                 guard canPlay, initialClips == nil || initialCollection != nil || initialSearchPage != nil, visible, api.session != nil,
                       id == morePageID || feed.isNearEnd(id) else { return }
                 Task { guard visible else { return }; await loadMore() }
@@ -552,7 +576,7 @@ struct LinkedVideoView: View {
                         .scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center)
                         .padding(.horizontal, 20).padding(.top, 58).padding(safeInsets)
                     } else {
-                        ProgressView().tint(.white).accessibilityLabel("Loading…")
+                        Image("GlamoLaunchMark").resizable().frame(width: 32, height: 32).clipShape(Circle()).accessibilityLabel("Loading…")
                     }
                 }
             }
@@ -663,6 +687,15 @@ struct LinkedVideoView: View {
             PlayerExitButton(overVideo: false, action: exitPlayer)
         }.environment(\.layoutDirection, .leftToRight)
             .padding(.horizontal, 12).padding(.top, 8)
+    }
+    private func minimize(_ entry: PlaybackQueueEntry, clip: LessonClip) {
+        guard let authorizeCloudClip, let owner = api.session?.userId, owner.value == sharedOwner,
+              activeID == entry.id, let player = players.detach(entry.id) else { return }
+        let clips = feed.entries.map(\.clip)
+        player.onEnd = nil
+        mini.receive(.init(clip: clip, owner: owner, player: player, clips: clips, authorize: authorizeCloudClip), library: library)
+        visible = false
+        dismiss()
     }
     private func exitPlayer() {
         visible = false
@@ -850,8 +883,16 @@ private struct ClipPage: View {
     var playNext: (() -> Void)?
     let queue: [PlaybackQueueEntry]
     let queueEntryID: String
+    var minimize: (() -> Void)? = nil
+    @EnvironmentObject private var mini: CloudMiniSession
+    @EnvironmentObject private var api: APIClient
+    @EnvironmentObject private var space: CloudSpaceStore
+    @EnvironmentObject private var transfers: DriveTransfers
+    @EnvironmentObject private var feedback: DriveFeedback
+    @ObservedObject private var preferences = PlaybackPreferences.shared
     let chooseQueueEntry: (String) -> Void
     @State private var visible = false
+    @State private var gestureWidth: CGFloat = 0
     @State private var firstFrameReady = false
     @State private var hasFinished = false
     @State private var accessChecked = false
@@ -868,11 +909,7 @@ private struct ClipPage: View {
     @State private var recorded = false
     @State private var allowed = false
     @State private var scrubbing = false
-    @State private var favoriteError: String?
-    @State private var collectOptions = false
-    @State private var collectMembership = false
     @State private var resumedURL: URL?
-    @State private var resumeAfterCollection = false
     @State private var controlsHidden = false
     @State private var controlActivity: UInt = 0
     private var currentClip: LessonClip {
@@ -884,10 +921,8 @@ private struct ClipPage: View {
     var body: some View {
         ZStack {
             Color.black
-            GeometryReader { picture in
-                VideoSurface(player: playback.player, onReadyForDisplay: { firstFrameReady = $0 },
-                             preferredGravity: (fitsVideo ?? (picture.size.width > picture.size.height)) ? .resizeAspect : .resizeAspectFill)
-            }
+            VideoSurface(player: playback.player, onReadyForDisplay: { firstFrameReady = $0 },
+                         preferredGravity: fitsVideo.map { $0 ? .resizeAspect : .resizeAspectFill })
             .clipped().allowsHitTesting(false)
             if !firstFrameReady {
                 PlayerPoster(url: clip.coverURL)
@@ -900,9 +935,11 @@ private struct ClipPage: View {
             .simultaneousGesture(DragGesture(minimumDistance: 32).onEnded { value in
                 guard active, visible, phase == .active, !ads.isPresenting,
                       !pagingGate, !options, !editor, !scrubbing,
-                      isPlayerExitSwipe(value.translation) else { return }
+                      gestureWidth > 0, value.startLocation.x >= gestureWidth - 42, isPlayerExitSwipe(value.translation) else { return }
                 onSwipeExit()
             })
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gestureWidth = $0 }
+            .modifier(PlayerGestureNotice(playback: playback, enabled: canControlPlayback && firstFrameReady && !scrubbing && !options, rightEdge: gestureWidth - 42))
             .accessibilityHidden(true)
             Group {
                 LinearGradient(stops: [.init(color: .black.opacity(0.65), location: 0),
@@ -931,7 +968,10 @@ private struct ClipPage: View {
             }
             .onAppear {
                 let completion = $hasFinished
-                playback.onEnd = { completion.wrappedValue = true }
+                playback.onEnd = {
+                    if PlaybackPreferences.shared.autoAdvance, let playNext { playNext() }
+                    else { completion.wrappedValue = true }
+                }
                 visible = true
                 if active { activate() }
             }
@@ -941,7 +981,6 @@ private struct ClipPage: View {
                     checkpoint()
                     accessChecked = false
                     hasFinished = false
-                    favoriteError = nil
                     resumeAfterSheet = false
                     options = false
                     playback.pause()
@@ -988,6 +1027,7 @@ private struct ClipPage: View {
                 }
             }
             .onDisappear {
+                guard mini.current?.player !== playback else { return }
                 checkpoint()
                 playback.onEnd = nil
                 hasFinished = false
@@ -1000,15 +1040,7 @@ private struct ClipPage: View {
             }
             .fullScreenCover(isPresented: $editor, onDismiss: resumeAfterControls) { RemoteVideoExportView(clip: currentClip) }
             .driveDialog(isPresented: $fileManagement, onDismiss: resumeAfterControls) { DriveRemoteVideoActions(clip: currentClip) }
-            .overlay {
-                if collectOptions {
-                    WatchLimitPrompt(showingMembership: $collectMembership, kind: .collect, finish: finishCollection)
-                }
-            }
-            .fullScreenCover(isPresented: $collectMembership, onDismiss: {
-                if commerce.premium { finishCollection() }
-            }) { MembershipView() }
-            .onChange(of: editor || fileManagement || collectMembership || collectOptions) { _, presented in
+            .onChange(of: editor || fileManagement) { _, presented in
                 nestedPresentationActive = presented
             }
     }
@@ -1027,9 +1059,6 @@ private struct ClipPage: View {
 
             VStack(spacing: compact ? 4 : 10) {
                 playerHeader
-                if active, let favoriteError {
-                    saveFeedback(favoriteError)
-                }
 
                 ZStack {
                     Group {
@@ -1084,27 +1113,20 @@ private struct ClipPage: View {
     private var playerHeader: some View {
         HStack(alignment: .center, spacing: 10) {
             PlayerExitButton(action: onSwipeExit)
-            DriveInlineTitle(text: currentClip.title)
+            DriveInlineTitle(text: currentClip.title.driveTitle)
                 .font(.glam(.footnote, weight: .medium))
                 .frame(maxWidth: .infinity)
                 .shadow(color: .black.opacity(0.65), radius: 3, y: 1)
                 .accessibilityLabel(currentClip.title)
-            if sharedOwner == nil {
-                Button {
-                    if options {
-                        closeOptions()
-                    } else {
-                        resumeAfterSheet = playback.intendsPlayback
-                        playback.pause()
-                        fileManagement = true
-                    }
-                } label: {
+            if let minimize, allowed && firstFrameReady {
+                Button(action: minimize) { PlayerFitIcon(inward: true) }
+                    .buttonStyle(DriveVideoButtonStyle()).accessibilityLabel("Mini player")
+            }
+            if sharedOwner == nil || ownedCloudPlayback {
+                Button { if options { closeOptions() } else { openOptions(.actions) } } label: {
                     Glyph(symbol: .driveMore, size: 19, tint: .white)
-                }
-                .buttonStyle(DriveVideoButtonStyle())
-                .accessibilityLabel("Playback options")
-                .accessibilityFocused($focusedAction, equals: .more)
-                .accessibilityIdentifier("player.options")
+                }.buttonStyle(DriveVideoButtonStyle()).accessibilityLabel("Playback options")
+                    .accessibilityFocused($focusedAction, equals: .more).accessibilityIdentifier("player.options")
             } else if let sharedOwner, !ownedCloudPlayback, let link = clip.shortLink?.nilIfBlank {
                 SharedCloudSaveButton(link: link, owner: sharedOwner) { nestedPresentationActive = $0 }
             } else {
@@ -1132,7 +1154,7 @@ private struct ClipPage: View {
                 } else if allowed, hasFinished, !playback.isLoading, !playback.intendsPlayback {
                     DrivePlaybackEndNotice(playback: playback,
                                            allowsReview: canControlPlayback && recorded && !scrubbing &&
-                                               !nestedPresentationActive && favoriteError == nil,
+                                               !nestedPresentationActive,
                                            playNext: playNext) {
                         guard canControlPlayback else { return }
                         playback.seek(0)
@@ -1153,14 +1175,15 @@ private struct ClipPage: View {
             DriveVideoControlGroup {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
-                    Button { openOptions(.actions) } label: {
-                        Glyph(symbol: .driveSettings, size: 17, tint: .white)
+                    if queue.count > 1 {
+                        Button { openOptions(.queue) } label: { Glyph(symbol: .driveList, size: 18, tint: .white) }
+                            .buttonStyle(DriveVideoButtonStyle()).accessibilityLabel("Play queue")
                     }
-                    .buttonStyle(DriveVideoButtonStyle())
-                    .accessibilityLabel("Playback options")
-                    .accessibilityFocused($focusedAction, equals: .quality)
-                    .accessibilityValue(Text(verbatim: driveRateText(playback.speed, locale: locale)))
-                    fitButton(fitsByDefault: fitsByDefault)
+                    speedButton
+                    if sharedOwner != nil && !ownedCloudPlayback {
+                        Button { openOptions(.actions) } label: { Glyph(symbol: .driveMore, size: 17, tint: .white) }
+                            .buttonStyle(DriveVideoButtonStyle()).accessibilityLabel("Playback options")
+                    }
                 }
             }
             if firstFrameReady && playback.timeline.duration > 0 {
@@ -1174,24 +1197,6 @@ private struct ClipPage: View {
             }
         }
         .frame(maxWidth: 1000).frame(maxWidth: .infinity)
-    }
-
-    private var saveButton: some View {
-        let saved = library.isBookmarked(clip)
-        return Button(action: save) {
-            HStack(spacing: 6) {
-                AssetMask(name: saved ? "PlayerSaved" : "PlayerSave", tint: .white)
-                    .frame(width: 16, height: 16)
-                LocalizedText(saved ? "Saved" : "Save")
-                    .font(.glam(.caption, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 4)
-        }
-        .buttonStyle(DriveVideoButtonStyle(prominent: saved))
-        .accessibilityLabel(LocalizedStringKey(saved ? "Remove bookmark" : "Bookmark"))
-        .accessibilityAddTraits(saved ? .isSelected : [])
-        .accessibilityIdentifier("player.save")
     }
 
     private var playbackSettings: some View {
@@ -1272,14 +1277,22 @@ private struct ClipPage: View {
             ? heightFormat.format(height) + "p"
             : L10n.text((playback.player.currentItem?.asset as? AVURLAsset)?.url.pathExtension.lowercased() == "m3u8" ? "Auto" : "Original")
         return VStack(spacing: 0) {
-            optionButton("Playback speed", symbol: .speed, color: Color(red: 0.0, green: 0.52, blue: 0.26),
-                         value: driveRateText(playback.speed, locale: locale)) { openOptions(.speed) }
-            Divider().overlay(.white.opacity(0.18)).padding(.leading, 42)
-            optionButton("Resolution", symbol: .feed, color: Color(red: 0.82, green: 0.19, blue: 0.25),
-                         value: quality) { openOptions(.quality) }
-            if queue.count > 1 {
-                Divider().overlay(.white.opacity(0.18)).padding(.leading, 42)
-                optionButton("Play queue", symbol: .driveList, color: DriveStyle.accent) { openOptions(.queue) }
+            if ownedCloudPlayback, let owner = api.session?.userId, let id = Int64(clip.id.dropFirst(6)),
+               let node = space.historyNode(id, owner: owner), let title = node.downloadActionTitle {
+                optionButton(title, symbol: .download, color: DriveStyle.link) {
+                    _ = transfers.submit(.download(node, owner: owner, api: api, capacity: space, commerce: commerce, library: library), feedback: feedback)
+                    closeOptions()
+                }
+            }
+            optionButton("Resolution", symbol: .feed, color: .red, value: quality) { openOptions(.quality) }
+            optionButton("Loop playback", symbol: .retry, color: .teal, value: L10n.text(preferences.loop ? "On" : "Off")) {
+                preferences.loop.toggle()
+            }
+            if sharedOwner == nil || ownedCloudPlayback {
+                optionButton("Export video", symbol: .exportFile, color: .indigo) { options = false; editor = true }
+            }
+            if sharedOwner == nil {
+                optionButton("File options", symbol: .driveMore, color: DriveStyle.link) { options = false; fileManagement = true }
             }
         }
     }
@@ -1331,23 +1344,6 @@ private struct ClipPage: View {
         .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 22), shade: 0.66, regular: true))
     }
 
-    private func saveFeedback(_ message: String) -> some View {
-        HStack(spacing: 10) {
-            LocalizedText(message).font(.glam(.caption))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { favoriteError = nil } label: {
-                Glyph(symbol: .close, size: 14, tint: .white)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel("Dismiss message")
-        }
-        .padding(10)
-        .modifier(DriveVideoGlass(shape: RoundedRectangle(cornerRadius: 18), shade: 0.66, regular: true))
-    }
-
     private var canControlPlayback: Bool {
         active && visible && allowed && phase == .active && !ads.isPresenting &&
             !pagingGate && !options && !editor && commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback)
@@ -1356,7 +1352,7 @@ private struct ClipPage: View {
     private var canHideControls: Bool {
         canControlPlayback && firstFrameReady && playback.isPlaying && playback.intendsPlayback
             && !playback.isLoading && playback.error == nil && !hasFinished && !scrubbing
-            && !fileManagement && !collectOptions && !collectMembership && favoriteError == nil && !voiceOverEnabled
+            && !fileManagement && !voiceOverEnabled
     }
 
     private var showsControls: Bool { !controlsHidden || !canHideControls }
@@ -1437,7 +1433,7 @@ private struct ClipPage: View {
     }
     private func activate(reload: Bool = false) {
         guard active, visible, phase == .active, !ads.isPresenting, !pagingGate,
-              !options, !editor, !fileManagement, !collectOptions else { return }
+              !options, !editor, !fileManagement else { return }
         guard commerce.canPlaySharedPreview(owner: sharedOwner, owned: ownedCloudPlayback) else { playback.pause(); return }
         recorded = false
         accessChecked = true
@@ -1449,8 +1445,8 @@ private struct ClipPage: View {
         let source = sharedOwner == nil ? library.playbackURL(for: clip) : clip.playbackURL
         if playback.loadedURL != source || reload {
             firstFrameReady = false
-            preferredResolution = .zero
             playback.load(source, autoplay: false)
+            preferredResolution = playback.player.currentItem?.preferredMaximumResolution ?? .zero
         }
         if resumedURL != source || reload {
             resumedURL = source
@@ -1463,7 +1459,7 @@ private struct ClipPage: View {
     }
     private func resumeAfterControls() {
         guard !accessChecked || resumeAfterSheet, active, visible, phase == .active,
-              !ads.isPresenting, !pagingGate, !options, !editor, !fileManagement, !collectOptions else { return }
+              !ads.isPresenting, !pagingGate, !options, !editor, !fileManagement else { return }
         resumeAfterSheet = false
         activate()
     }
@@ -1473,41 +1469,10 @@ private struct ClipPage: View {
     }
     private func resumeIfNeeded() {
         guard !accessChecked || resumeAfterInterruption || resumeAfterSheet, active, visible, phase == .active,
-              !ads.isPresenting, !pagingGate, !options, !editor, !fileManagement, !collectOptions else { return }
+              !ads.isPresenting, !pagingGate, !options, !editor, !fileManagement else { return }
         resumeAfterInterruption = false
         resumeAfterSheet = false
         activate()
-    }
-    private func save() {
-        guard sharedOwner == nil else { return }
-        favoriteError = nil
-        if !library.isSaved(clip), !quota.mayCollect(premium: commerce.premium) {
-            resumeAfterCollection = playback.intendsPlayback || resumeAfterSheet
-            playback.pause()
-            collectOptions = true
-            return
-        }
-        var charged = false
-        do {
-            if library.isSaved(clip) { try library.toggleBookmark(clip) }
-            else {
-                try quota.recordCollection(premium: commerce.premium)
-                charged = !commerce.premium
-                try library.saveVideo(clip)
-            }
-        } catch {
-            if charged { quota.refundCollection() }
-            favoriteError = error.localizedDescription
-        }
-    }
-    private func finishCollection() {
-        collectOptions = false
-        if !library.isSaved(clip), quota.mayCollect(premium: commerce.premium) { save() }
-        if resumeAfterCollection {
-            resumeAfterCollection = false
-            resumeAfterSheet = false
-            activate()
-        }
     }
     private func checkpoint() {
         guard recorded, playback.error == nil else { return }

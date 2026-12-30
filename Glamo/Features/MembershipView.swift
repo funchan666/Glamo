@@ -5,7 +5,7 @@ import UIKit
 struct MembershipView: View {
     enum RequiredBenefit: Equatable {
         case mediaExport
-        case unlimitedViewing
+        case unlimitedViewing, storage, transfers, sharing, preview, adFree
     }
 
     var requiredBenefit: RequiredBenefit? = nil
@@ -123,13 +123,23 @@ struct MembershipView: View {
             .disabled(purchasing || ads.isPresenting)
     }
 
+    private var focus: (String, String, GlamoGlyph?) {
+        switch requiredBenefit {
+        case .storage: ("More room for your files", "Up to 10 TB of cloud storage", .driveFolder)
+        case .transfers: ("Transfer larger files", "Faster transfers with Plus", .driveActivity)
+        case .sharing: ("Share more files", "Create more active links with Plus.", .driveFolder)
+        case .preview: ("Preview before saving", "Preview supported shared files before saving", .eye)
+        case .adFree, .unlimitedViewing: ("Watch without ads", "Ad-free", .adFree)
+        case .mediaExport: ("Export your video", "Save a video or its audio with Plus.", nil)
+        case nil: (commerce.premium && !commerce.hasPaidAccess ? "Keep your Plus benefits" : "Ecloud Plus", "", nil)
+        }
+    }
+
     private var membershipHeader: some View {
-        LocalizedText("Ecloud Plus")
-            .driveFont(30, relativeTo: .title, weight: .bold)
-            .accessibilityAddTraits(.isHeader)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
+        VStack(spacing: 6) {
+            LocalizedText(focus.0).driveFont(28, relativeTo: .title, weight: .bold).accessibilityAddTraits(.isHeader)
+            if !focus.1.isEmpty { LocalizedText(focus.1).font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary) }
+        }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
     }
 
     private var benefits: some View {
@@ -145,7 +155,7 @@ struct MembershipView: View {
 
     private func benefit(_ title: String, symbol: GlamoGlyph) -> some View {
         HStack(spacing: 10) {
-            Glyph(symbol: symbol, size: 17, tint: DriveStyle.ink)
+            Glyph(symbol: symbol, size: 17, tint: focus.2 == symbol ? DriveStyle.link : DriveStyle.ink)
                 .frame(width: 22, height: 22)
             LocalizedText(title)
                 .driveFont(14, relativeTo: .subheadline)
@@ -154,6 +164,8 @@ struct MembershipView: View {
         }
         .padding(.vertical, 3)
         .frame(minHeight: 32)
+        .padding(.horizontal,6)
+        .background(focus.2 == symbol ? DriveStyle.link.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func offerContent(compact: Bool) -> some View {
@@ -293,7 +305,7 @@ struct MembershipView: View {
                         .monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                     if plan.period == .year, let saving = annualSaving(product) {
-                        LocalizedText("Save %@ vs. monthly", "\(saving)%")
+                        LocalizedText("Save %@ vs. monthly", "\(saving)%").padding(.horizontal, 7).padding(.vertical, 4).background(DriveStyle.link.opacity(0.10), in: Capsule())
                             .font(.glam(.caption, weight: .semibold)).foregroundStyle(DriveStyle.link)
                     }
                     if plan.period == .year {
@@ -395,6 +407,8 @@ private var plusArtwork: some View {
 }
 
 struct AccountView: View {
+    @EnvironmentObject private var email: EmailAccount
+    @State private var showEmail = false
     @Environment(\.driveBottomOverlayInset) private var bottomOverlayInset
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
@@ -412,8 +426,7 @@ struct AccountView: View {
         VStack(alignment: .leading, spacing: 0) {
             DrivePageTitle(title: "Profile")
                 .padding(.horizontal, DriveStyle.pageInset + 4)
-                .frame(minHeight: 44, alignment: .leading)
-                .padding(.top, 4)
+                .frame(minHeight: 60, alignment: .leading)
                 .frame(maxWidth: 680, alignment: .leading)
                 .frame(maxWidth: .infinity)
 
@@ -449,8 +462,20 @@ struct AccountView: View {
     private var profileContent: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 14) {
                     identity
+                    plusEntry
+                    if email.owner == api.session?.userId, email.status == .unlinked {
+                        Button { showEmail = true } label: {
+                            HStack(spacing: 10) {
+                                Glyph(symbol: .mail, size: 18, tint: DriveStyle.link)
+                                LocalizedText("Guest account · Link email (optional)").font(.glam(.subheadline)).multilineTextAlignment(.leading)
+                                Spacer()
+                                disclosureChevron
+                            }.padding(.horizontal, 14).frame(minHeight: 48)
+                                .background(DriveStyle.link.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                        }.buttonStyle(PressStyle()).sheet(isPresented: $showEmail) { AccountEmailPage() }
+                    }
                     VStack(spacing: 0) {
                         Button { cloudSpacePresented = true } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -466,13 +491,11 @@ struct AccountView: View {
                         }.buttonStyle(PressStyle()).accessibilityElement(children: .combine)
                         Divider().overlay(GlamoStyle.line).padding(.horizontal, 16)
                         librarySummary
-                        Divider().overlay(GlamoStyle.line).padding(.horizontal, 16)
-                        plusEntry
                     }
                     .driveCard()
                     AccountSettingsSection(showActivity: showActivity, showShares: showShares, cacheMessage: $cacheMessage)
                 }
-                .padding(.horizontal, DriveStyle.pageInset).padding(.top, 24).padding(.bottom, 24 + bottomOverlayInset)
+                .padding(.horizontal, DriveStyle.pageInset).padding(.top, 6).padding(.bottom, 24 + bottomOverlayInset)
                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -575,38 +598,29 @@ struct AccountView: View {
     }
 
     private var plusEntry: some View {
-        let description = VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: "Ecloud Plus").driveFont(16, relativeTo: .subheadline, weight: .medium)
-            LocalizedText(commerce.premium ? "Plus is active" : (commerce.storageAccess == .free ? "Free plan" : "Plus benefits"))
-                .driveFont(12, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
-        }.fixedSize(horizontal: false, vertical: true)
-        let plansButton = Button { paywall = true } label: {
-            LocalizedText(commerce.premium ? "View Plus details" : "Upgrade")
-                .driveFont(14, relativeTo: .footnote, weight: .semibold)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .frame(minHeight: 26)
-                .glamoGlass(in: Capsule(), tint: DriveStyle.link, interactive: true, prominent: true)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }.buttonStyle(PressStyle()).accessibilityIdentifier("account.membership")
-
-        return ViewThatFits(in: .horizontal) {
+        let paid = commerce.hasPaidAccess
+        return Button { paywall = true } label: {
             HStack(spacing: 10) {
-                description.fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 0)
-                plansButton.fixedSize(horizontal: true, vertical: false)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                description
-                plansButton
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.vertical, 8)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: "Ecloud Plus").font(.glam(.title2, weight: .bold))
+                    if !paid, commerce.premium, let until = commerce.expiration {
+                        LocalizedText("Email reward · Ecloud Plus").font(.glam(.footnote))
+                        Text(timerInterval: Date()...max(Date(), until), countsDown: true).monospacedDigit()
+                    } else {
+                        LocalizedText(paid ? "Plus is active" : "Up to 10 TB of cloud storage").font(.glam(.footnote))
+                    }
+                    LocalizedText(paid ? "View Plus details" : commerce.premium ? "Subscribe" : "Upgrade")
+                        .font(.glam(.subheadline, weight: .semibold)).foregroundStyle(DriveStyle.link)
+                        .padding(.horizontal, 16).padding(.vertical, 7).background(Color.white, in: Capsule())
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                plusArtwork.frame(width: 84, height: 86)
+            }.foregroundStyle(.white).multilineTextAlignment(.leading).padding(18)
+                .background(LinearGradient(colors: paid ? [Color(red: 0.04, green: 0.12, blue: 0.34), DriveStyle.link] :
+                    [Color(red: 0.02, green: 0.20, blue: 0.65), DriveStyle.link], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: 22))
+        }.buttonStyle(PressStyle()).accessibilityIdentifier("account.membership")
     }
+
 }
 
 struct DeviceUsageSummary: View {
@@ -631,6 +645,52 @@ struct DeviceUsageSummary: View {
     }
 }
 
+private struct StorageBreakdown: View {
+    let used: Int64
+    let total: Int64
+    @EnvironmentObject private var capacity: CloudSpaceStore
+    private let types: [FileScope] = [.videos, .photos, .audio, .docs]
+    private let colors: [Color] = [DriveStyle.link, .teal, .orange, .indigo, DriveStyle.secondary]
+    private var parts: [Int64] {
+        var result = Array(repeating: Int64(0), count: 5)
+        var left = used
+        for (file, bytes) in capacity.usageFiles {
+            let n = types.firstIndex(of: file.scope) ?? 4
+            guard bytes <= left else { return [0,0,0,0,used] }
+            result[n] += bytes
+            left -= bytes
+        }
+        result[4] += left
+        return result
+    }
+    var body: some View {
+        let sizes = parts
+        VStack(alignment: .leading, spacing: 8) {
+            GeometryReader { track in
+                HStack(spacing: 0) {
+                    ForEach(sizes.indices, id: \.self) { i in
+                        colors[i].frame(width: track.size.width * CGFloat(sizes[i]) / CGFloat(max(total,used,1)))
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DriveStyle.link.opacity(0.10)).clipShape(Capsule())
+            }.frame(height: 7).accessibilityHidden(true)
+            if used > 0 {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 122), alignment: .leading)], alignment: .leading, spacing: 4) {
+                    ForEach(sizes.indices, id: \.self) { index in
+                        if sizes[index] > 0 {
+                            HStack(spacing: 5) {
+                                Circle().fill(colors[index]).frame(width: 7, height: 7)
+                                LocalizedText(index == 4 ? "Other" : types[index].rawValue)
+                                Text(verbatim: driveBytes(sizes[index]))
+                            }.font(.glam(.caption))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct CloudSpaceUsageSummary: View {
     @EnvironmentObject private var capacity: CloudSpaceStore
     @EnvironmentObject private var api: APIClient
@@ -650,17 +710,8 @@ private struct CloudSpaceUsageSummary: View {
                     let amount = used == 0 ? "0" : driveBytes(used)
                     Text(verbatim: "\(amount) / \(total)")
                     if bytes > 0 {
-                        DriveMeter(value: Double(used) / Double(bytes), tint: used >= bytes ? .red : DriveStyle.accent, thickness: 6)
-                            .overlay(alignment: .trailing) {
-                                if let base = capacity.baseCapacityBytes, base < bytes {
-                                    GeometryReader { track in
-                                        Color.teal.opacity(0.5)
-                                            .frame(width: track.size.width * CGFloat(bytes - base) / CGFloat(bytes))
-                                            .frame(maxWidth: .infinity, alignment: .trailing)
-                                    }.clipShape(Capsule())
-                                }
-                            }
-                        if let base = capacity.baseCapacityBytes, base < bytes {
+                        StorageBreakdown(used: used, total: bytes)
+                    if let base = capacity.baseCapacityBytes, base < bytes {
                             Text(verbatim: driveBytes(base) + " + " + driveBytes(bytes - base))
                         }
                     }
@@ -689,6 +740,11 @@ struct CloudSpaceNotice: View {
     @EnvironmentObject private var ads: RewardedAds
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @State private var checkedPlanOwner: ServiceID?
+    private var checkingPlan: Bool {
+        !insufficient && checkedPlanOwner != api.session?.userId &&
+            (!commerce.hasVerifiedRightsForCurrentAccount || capacity.capacityBytes == nil)
+    }
     @State private var claimedGB: Int?
     private var awardedGB: Int? {
         guard let total = capacity.capacityBytes, let base = capacity.baseCapacityBytes, total > base else { return nil }
@@ -728,10 +784,12 @@ struct CloudSpaceNotice: View {
                 LocalizedText("%@ GB added until %@.", awardedGB.formatted(.number.locale(locale)), resetTime)
                     .driveFont(16, relativeTo: .body)
                 balance
+                LocalizedText("When temporary space expires, existing files are not deleted. Free up space to add new files.")
+                    .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
                 Button { dismiss() } label: { LocalizedText("OK") }.buttonStyle(DriveDialogButtonStyle(primary: true))
             } else {
                 balance
-                if !capacity.isRefreshing && (!commerce.hasVerifiedRightsForCurrentAccount
+                if !checkingPlan && !capacity.isRefreshing && (!commerce.hasVerifiedRightsForCurrentAccount
                     || capacity.capacityBytes == nil || capacity.refreshError != nil) {
                     Button { pendingTask = Task { await reload() } } label: { LocalizedText("Retry") }
                         .buttonStyle(DriveDialogButtonStyle()).disabled(working)
@@ -750,6 +808,8 @@ struct CloudSpaceNotice: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let base = capacity.baseCapacityBytes, let total = capacity.capacityBytes, total > base {
+                        LocalizedText("When temporary space expires, existing files are not deleted. Free up space to add new files.")
+                            .font(.glam(.footnote)).padding(10).background(Color.teal.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                         LocalizedText("Temporary space resets at %@.", resetTime)
                             .driveFont(14, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
                     }
@@ -779,11 +839,13 @@ struct CloudSpaceNotice: View {
         }
         .padding(20).foregroundStyle(DriveStyle.ink)
         .task(id: api.session?.userId) {
+            checkedPlanOwner = nil
             guard !insufficient, let owner = api.session?.userId else { return }
             if capacity.capacityBytes != nil, commerce.storageAccess != .unknown {
                 await commerce.refreshCloudPolicy()
             }
             try? await capacity.ensurePlan(commerce: commerce, owner: owner)
+            if !Task.isCancelled, owner == api.session?.userId { checkedPlanOwner = owner }
         }
         .onDisappear {
             if !ads.isPresenting { pendingTask?.cancel() }
@@ -792,7 +854,7 @@ struct CloudSpaceNotice: View {
             if let owner = capacity.owner { CloudFolderPage(node: nil, owner: owner) }
         }
         .fullScreenCover(isPresented: $paywall) {
-            MembershipView()
+            MembershipView(requiredBenefit: .storage)
         }
         .onChange(of: api.session?.userId) { previous, current in
             if previous != nil, previous != current { dismiss() }
@@ -800,7 +862,15 @@ struct CloudSpaceNotice: View {
     }
 
     @ViewBuilder private var balance: some View {
-        CloudSpaceUsageSummary()
+        if checkingPlan {
+            if let usage = capacity.displayedUsage {
+                LocalizedText("Last confirmed usage: %@", driveBytes(usage))
+                    .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+            }
+            LocalizedText("Calculating…").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+        } else {
+            CloudSpaceUsageSummary()
+        }
         if let total = capacity.capacityBytes, let available = capacity.remainingBytes {
             LocalizedText("%@ available of %@", driveBytes(available),
                           total.formatted(.byteCount(style: .file).locale(locale)))
@@ -1008,7 +1078,7 @@ struct PlusInvitation: View {
         }
         .padding(20).foregroundStyle(DriveStyle.ink)
         .fullScreenCover(isPresented: $plans, onDismiss: { dismiss() }) {
-            MembershipView()
+            MembershipView(requiredBenefit: .adFree)
         }
         .onChange(of: commerce.hasVerifiedMembership) { _, active in if active && !plans { dismiss() } }
     }
@@ -1025,35 +1095,51 @@ struct DriveIntroduction: View {
             let pane = drivePaneMargins(in: geometry, includesHorizontalFold: true)
             let height = max(0, geometry.size.height - pane.top - pane.bottom)
             ScrollView {
-                VStack(spacing: 22) {
+                VStack(spacing: 16) {
                     HStack {
                         if benefits { IconButton(symbol: .back, label: "Back", glass: true) { benefits = false } }
                         Spacer()
-                        Text(verbatim: benefits ? "2 / 2" : "1 / 2").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                        HStack(spacing: 5) {
+                            ForEach([false, true], id: \.self) { value in
+                                Capsule().fill(value == benefits ? DriveStyle.link : DriveStyle.link.opacity(0.16))
+                                    .frame(width: value == benefits ? 22 : 7, height: 7)
+                            }
+                        }
+                        .driveAnimation(benefits, duration: 0.22)
+                        .accessibilityLabel(benefits ? "2 / 2" : "1 / 2")
                     }
                     Spacer(minLength: 0)
-                    Image(benefits ? "DriveCloudArtwork" : "DriveFolderArtwork").resizable().scaledToFit()
-                        .frame(height: min(220, height * 0.28)).accessibilityHidden(true)
+                    ZStack {
+                        Image(benefits ? "DrivePlusArtwork" : "DriveCloudArtwork").resizable().scaledToFit()
+                            .id(benefits)
+                            .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                    }
+                    .frame(height: min(184, height * (benefits ? 0.19 : 0.23)))
+                    .driveAnimation(benefits, duration: 0.24)
+                    .accessibilityHidden(true)
                     LocalizedText(benefits ? "Ecloud Plus" : "Ecloud")
                         .driveFont(32, relativeTo: .largeTitle, weight: .bold).accessibilityAddTraits(.isHeader)
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 10) {
                         if benefits {
-                            line(.driveFolder, "Up to 10 TB of cloud storage")
-                            line(.driveActivity, "Faster transfers with Plus")
-                            line(.play, "Preview supported shared files before saving")
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 122))], alignment: .leading, spacing: 16) {
+                        line(.driveFolder, "Up to 10 TB")
+                            line(.driveActivity, "Faster transfers")
+                            line(.eye, "Shared previews")
                             line(.adFree, "Ad-free")
-                        } else {
+                            }
+                    } else {
                             line(.link, "Save files here from a shared link.")
                             line(.search, "Search your files")
                             line(.driveRecent, "Continue from where you stopped.")
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(20).driveCard()
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                     Spacer(minLength: 0)
                     VStack(spacing: 10) {
                         if !commerce.hasVerifiedMembership {
                             ActionButton(title: benefits ? "Get Plus" : "Next") {
                                 if benefits { plans = true } else { benefits = true }
                             }
+                            .contentTransition(.identity)
                         }
                         Button(action: finish) {
                             LocalizedText(commerce.hasVerifiedMembership ? "Got it" : benefits ? "Use for free" : "Skip")
@@ -1070,9 +1156,12 @@ struct DriveIntroduction: View {
     }
 
     private func line(_ icon: GlamoGlyph, _ key: String) -> some View {
-        HStack(spacing: 14) {
+        let layout = benefits ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Glyph(symbol: icon, size: 20, tint: DriveStyle.link).frame(width: 26)
-            LocalizedText(key).font(.glam(.body)).fixedSize(horizontal: false, vertical: true)
-        }
+            LocalizedText(key).font(.glam(.subheadline, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: benefits ? 82 : 58, alignment: .leading)
+            .driveCard(radius: 16)
     }
 }

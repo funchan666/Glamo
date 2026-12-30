@@ -14,6 +14,9 @@ struct GlamoApp: App {
     @StateObject private var commerce: CommerceStore
     @StateObject private var ads: RewardedAds
     @StateObject private var accountAccess = AccountAccessFlow()
+    @StateObject private var mini = CloudMiniSession()
+    @StateObject private var transfers = DriveTransfers()
+    @StateObject private var feedback = DriveFeedback()
     @StateObject private var capacity = CloudSpaceStore()
     init() {
         let api = APIClient()
@@ -32,7 +35,8 @@ struct GlamoApp: App {
                 .modifier(WindowModalHost())
                 .environmentObject(quota).environmentObject(commerce).environmentObject(ads)
                 .environmentObject(accountAccess).environmentObject(capacity).environmentObject(api.emailAccount)
-                .environmentObject(api.shareSafety)
+                .environmentObject(api.shareSafety).environmentObject(feedback).environmentObject(transfers).environmentObject(mini)
+                .onChange(of: api.session?.userId) { _, owner in transfers.reset(owner: owner) }
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))
@@ -186,10 +190,18 @@ struct GlamoStartupHost: View {
         ZStack {
             GlamoRootView(incoming: incoming)
                 .environment(\.incomingShareID, incoming?.id)
-                .allowsHitTesting(finished)
-                .accessibilityHidden(!finished)
+                .allowsHitTesting(finished && !intro)
+                .accessibilityHidden(!finished || intro)
+            if intro {
+                DriveIntroduction {
+                    introComplete = true
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { intro = false }
+                }
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                .zIndex(1)
+            }
             if !finished {
-                GlamoStartupView().transition(.opacity)
+                GlamoStartupView().transition(.opacity).zIndex(2)
             }
         }
         .glamoScreenBackground(DriveStyle.background)
@@ -241,9 +253,6 @@ struct GlamoStartupHost: View {
             if ready { presentLaunchPrompt() }
         }
         .sheet(item: $emailInvite) { AccountEmailPage(invitation: $0) }
-        .fullScreenCover(isPresented: $intro) {
-            DriveIntroduction { introComplete = true; intro = false }
-        }
         .fullScreenCover(isPresented: $returningOffer) { MembershipView() }
         .onChange(of: consentPresentationBlocked) { _, blocked in
             guard !blocked, scenePhase == .active else { return }
@@ -253,31 +262,114 @@ struct GlamoStartupHost: View {
 }
 
 struct GlamoStartupView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var replay = 0
+    @State private var waiting = false
+
     var body: some View {
         GeometryReader { container in
             let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
             let width = max(0, container.size.width - pane.leading - pane.trailing)
             let height = max(0, container.size.height - pane.top - pane.bottom)
-            let iconSize = max(0, min(108, width - 16, (height - 108) / 2))
-            VStack(spacing: 18) {
-                Image("GlamoLaunchMark")
-                    .resizable().scaledToFit()
-                    .frame(width: iconSize, height: iconSize)
-                    .clipShape(RoundedRectangle(cornerRadius: min(22, iconSize * 0.215), style: .continuous))
-                    .accessibilityHidden(true)
-                Text(verbatim: "Ecloud").font(.glam(.title, weight: .bold))
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                ProgressView().tint(DriveStyle.accent)
+            let size = max(0, min(108, width - 24, height - 122))
+            KeyframeAnimator(initialValue: CGFloat.zero, trigger: replay) { time in
+                LaunchBrand(size: size, time: reduced ? 0.9 : time)
+                    .onTapGesture { if !reduced && time >= 0.9 { replay &+= 1 } }
+            } keyframes: { _ in
+                MoveKeyframe(0)
+                LinearKeyframe(0.9, duration: 0.9)
+            }
+            .overlay(alignment: .bottom) {
+                if waiting && height > size + 100 {
+                    LocalizedText("Loading…")
+                        .font(.glam(.footnote))
+                        .foregroundStyle(DriveStyle.secondary)
+                        .offset(y: 28)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .offset(y: min(45, max(0, (height - iconSize - 110) / 2)))
             .padding(pane)
+        }
+        .onAppear { replay &+= 1 }
+        .task {
+            do { try await Task.sleep(for: .milliseconds(1600)) } catch { return }
+            withAnimation(reduced ? nil : .easeOut(duration: 0.18)) { waiting = true }
         }
         .glamoScreenBackground(Color("LaunchBackground"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Opening Ecloud…")
     }
+}
 
+private struct LaunchBrand: View {
+    let size: CGFloat
+    let time: CGFloat
+
+    private func phase(_ start: CGFloat, _ end: CGFloat) -> CGFloat {
+        min(1, max(0, (time - start) / (end - start)))
+    }
+
+    private var revealMask: Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: x * size / 324, y: y * size / 324)
+        }
+        var trail = Path()
+        trail.move(to: point(134, 206))
+        trail.addLine(to: point(181, 158))
+        trail.addCurve(to: point(157, 134), control1: point(197, 142), control2: point(173, 118))
+        trail.addLine(to: point(110, 185))
+        trail.addCurve(to: point(155, 229), control1: point(82, 218), control2: point(122, 257))
+        trail.addLine(to: point(183, 202))
+        trail.addLine(to: point(215, 202))
+        trail.addCurve(to: point(211, 125), control1: point(268, 202), control2: point(266, 120))
+        trail.addCurve(to: point(114, 127), control1: point(202, 70), control2: point(125, 71))
+        trail.addCurve(to: point(98, 201), control1: point(65, 129), control2: point(55, 185))
+        return trail
+    }
+
+    var body: some View {
+        let lift = 1 - pow(1 - phase(0, 0.23), 3)
+        let trace = phase(0.16, 0.72)
+        let shine = phase(0.64, 0.9)
+        let title = 1 - pow(1 - phase(0.64, 0.9), 3)
+        let logo = Image("GlamoLaunchMark")
+        VStack(spacing: 18) {
+            ZStack {
+                if trace < 1 {
+                    logo.renderingMode(.template).resizable()
+                        .foregroundStyle(Color(red: 0, green: 0.278, blue: 0.99))
+                }
+                if trace > 0 && trace < 1 {
+                    logo.resizable()
+                        .mask {
+                            revealMask.trim(from: 0, to: trace)
+                                .stroke(style: StrokeStyle(lineWidth: size * 0.068, lineCap: .round, lineJoin: .round))
+                        }
+                } else if trace >= 1 {
+                    logo.resizable()
+                }
+                if shine > 0 && shine < 1 {
+                    LinearGradient(colors: [.white.opacity(0), .white.opacity(0.22), .white.opacity(0)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: size * 0.7, height: size * 1.5)
+                        .rotationEffect(.degrees(16))
+                        .offset(x: size * (2 * shine - 1))
+                        .frame(width: size, height: size)
+                        .mask(logo.resizable())
+                }
+            }
+            .frame(width: size, height: size)
+            .environment(\.layoutDirection, .leftToRight)
+            .scaleEffect(0.86 + 0.16 * lift - 0.02 * phase(0.23, 0.32))
+            .opacity(phase(0, 0.1))
+            Text(verbatim: "Ecloud").font(.glam(.title, weight: .bold))
+                .foregroundStyle(GlamoStyle.ink)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .opacity(title)
+                .offset(y: 7 * (1 - title))
+        }
+        .contentShape(Rectangle())
+    }
 }
 
 enum GlamoTab: Int, CaseIterable, Hashable {
@@ -302,6 +394,7 @@ enum GlamoTab: Int, CaseIterable, Hashable {
 }
 
 struct GlamoRootView: View {
+    @EnvironmentObject private var mini: CloudMiniSession
     private enum Destination: Hashable {
         case activity
         case sharedFiles
@@ -339,7 +432,9 @@ struct GlamoRootView: View {
             let editingSearch = isMainPage && tab == .home && searching
             let showsDock = isMainPage && !editingSearch
             let footer = VStack(spacing: 5) {
-                if let movie = dockedMovie, !editingSearch {
+                if let current = mini.current, !editingSearch {
+                    CloudMiniBar(item: current, player: current.player).pageHorizontalMargins()
+                } else if let movie = dockedMovie, !editingSearch {
                     DriveMiniPlayer(playback: player.playback, movie: movie, files: player.files(in: library),
                                     select: player.select, expand: { player.expanded = true }, close: stopPlayback)
                         .pageHorizontalMargins()
@@ -362,7 +457,7 @@ struct GlamoRootView: View {
                         .toolbar(.hidden, for: .navigationBar)
                 }
                 .environment(\.driveBottomOverlayInset, showsDock ? dockOverlayHeight + 24 : 0)
-                if !isMainPage, dockedMovie != nil {
+                if !isMainPage, dockedMovie != nil || mini.current != nil {
                     footer
                 }
             }
@@ -385,23 +480,33 @@ struct GlamoRootView: View {
                         }
                 }
             }
+            .overlay(alignment: .bottom) { DriveFeedbackBar().padding(.bottom, showsDock ? dockOverlayHeight + 8 : 14) }
             .padding(pane)
         }
         .driveScreenBackground()
-        .environment(\.pauseLocalPlayback, player.pause)
+        .environment(\.pauseLocalPlayback, { player.pause(); mini.close() })
+        .onChange(of: mini.current?.id) { _, id in
+            if id != nil { player.stop() }
+        }
+        .onChange(of: api.session?.userId) { _, _ in mini.close(); mini.expanded = nil }
+        .fullScreenCover(item: $mini.expanded) { item in
+            LinkedVideoView(search: "", initialClips: item.clips, selectedClipID: item.clip.id, authorizeCloudClip: item.authorize)
+                .environment(\.ownedCloudPlayback, true).environment(\.sharedPreviewOwner, item.owner.value)
+        }
         .interstitialGuide(isPresented: $adGuide, ads: ads)
         .onChange(of: incoming?.id) { _, _ in adGuide = false }
         .fullScreenCover(isPresented: $player.expanded) { DrivePlayerView(session: player) }
         .onChange(of: tab) { _, _ in ads.cancelForegroundOpportunity() }
         .onChange(of: destinations) { _, _ in ads.cancelForegroundOpportunity() }
         .onChange(of: ads.isPresenting) { _, presenting in
-            if presenting { player.pause() }
+            if presenting { player.pause(); mini.current?.player.pause() }
         }
         .onReceive(player.playback.$isPlaying.removeDuplicates()) { playing in
             if playing { player.markStarted() }
         }
         .onReceive(Timer.publish(every: 8, on: .main, in: .common).autoconnect()) { _ in
             player.checkpoint()
+            mini.checkpoint()
         }
         .task(id: api.session?.userId.value) {
             if api.needsNewVisitor {
@@ -418,7 +523,7 @@ struct GlamoRootView: View {
         }
         .onChange(of: phase) { _, value in
             if value == .active { quota.resetIfNeeded() }
-            else { player.pause() }
+            else { player.pause(); mini.current?.player.pause() }
         }
         .onChange(of: library.movies.map(\.id)) { _, ids in
             if let current = player.currentID, !ids.contains(current) { stopPlayback() }
@@ -531,6 +636,7 @@ struct GlamoRootView: View {
         let start = {
             guard library.movies.contains(where: { $0.id == file.id }) else { return }
             usesFilesVideoWindow = inWindow
+            mini.close()
             player.open(file, among: files, library: library, expanded: !inWindow)
         }
         guard !file.isAudio else { start(); return }

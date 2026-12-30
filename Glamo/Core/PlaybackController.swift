@@ -64,6 +64,10 @@ final class PlaybackController: ObservableObject {
     }
     func load(_ url: URL, autoplay: Bool) {
         let item = AVPlayerItem(asset: AVURLAsset(url: url))
+        if usesPlaybackPreferences, url.pathExtension.lowercased() == "m3u8" {
+            let height = CGFloat(PlaybackPreferences.shared.resolution)
+            if height > 0 { item.preferredMaximumResolution = CGSize(width: height * 16 / 9, height: height) }
+        }
         load(item, autoplay: autoplay)
         loadedURL = url
     }
@@ -381,6 +385,11 @@ final class PlaybackPool: ObservableObject {
         for (id, controller) in controllers where id != selectedID { controller.release() }
         controllers = controllers.filter { $0.key == selectedID }
     }
+    func detach(_ id: String) -> PlaybackController? {
+        cancelWarmup()
+        clipsByOccurrence.removeValue(forKey: id)
+        return controllers.removeValue(forKey: id)
+    }
     func releaseAll() {
         cancelWarmup()
         for (id, controller) in controllers where controller.error == nil && controller.intendsPlayback {
@@ -405,9 +414,10 @@ struct VideoSurface: UIViewRepresentable {
         let view = PlayerLayerView()
         let coordinator = context.coordinator
         coordinator.onReadyForDisplay = onReadyForDisplay
-        coordinator.observation = view.playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak coordinator] layer, _ in
-            Task { @MainActor [weak coordinator, weak layer] in
+        coordinator.observation = view.playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak coordinator, weak view] layer, _ in
+            Task { @MainActor [weak coordinator, weak layer, weak view] in
                 guard let layer else { return }
+                view?.setNeedsLayout()
                 coordinator?.onReadyForDisplay?(layer.isReadyForDisplay)
             }
         }
@@ -440,7 +450,8 @@ final class PlayerLayerView: UIView {
     }
     private func updateGravity() {
         let size = bounds.size
-        let tall = size.height > 0 && size.width / size.height < 0.8
+        let video = playerLayer.player?.currentItem?.presentationSize ?? .zero
+        let tall = size.height > 0 && size.width / size.height < 0.8 && video.height > video.width
         let gravity = preferredGravity ?? (prefersFill && tall ? .resizeAspectFill : .resizeAspect)
         if playerLayer.videoGravity != gravity { playerLayer.videoGravity = gravity }
     }

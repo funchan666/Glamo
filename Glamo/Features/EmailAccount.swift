@@ -111,6 +111,9 @@ struct EmailAccountSheet: View {
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var api: APIClient
     @State private var editing = false
+    @State private var recovery = false
+    @State private var mailUnavailable = false
+    @Environment(\.openURL) private var openURL
     @State private var address = ""
     @State private var sentTo: String?
     @State private var code = ""
@@ -148,7 +151,33 @@ struct EmailAccountSheet: View {
                 SheetHeading(title: ready && linked == nil ? "Link email (optional)" : "Account email",
                              inset: false) { dismiss() }.disabled(submitting)
             }
-            if let result {
+            if ready && linked == nil && result == nil && !confirming && sentTo == nil && (invitation == nil || editing) {
+                HStack(spacing: 4) {
+                    ForEach([false,true], id: \.self) { value in
+                        Button {
+                            recovery = value
+                            editing = true
+                            focus = nil
+                        } label: {
+                            LocalizedText(value ? "Recover account" : "Link email")
+                                .font(.glam(.subheadline, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(recovery == value ? DriveStyle.link : DriveStyle.secondary)
+                                .background(recovery == value ? GlamoStyle.surface : .clear, in: Capsule())
+                        }.buttonStyle(PressStyle()).disabled(blocked)
+                    }
+                }.padding(4).background(GlamoStyle.paperMuted, in: Capsule())
+            }
+            if recovery && ready && linked == nil && result == nil {
+                LocalizedText("Recover existing account").font(.glam(.headline))
+                LocalizedText("Contact Ecloud support for help with your original account. Do not send passwords or verification codes.")
+                if mailUnavailable { ErrorNote(message: "No email app is available. Use the support website.") }
+                Button {
+                    if let mail = URL(string: "mailto:" + ShareSafety.contact) {
+                        openURL(mail) { mailUnavailable = !$0 }
+                    }
+                } label: { LocalizedText("Contact Ecloud support") }.buttonStyle(DriveDialogButtonStyle(primary: true))
+                Button { dismiss() } label: { LocalizedText("Not now") }.buttonStyle(DriveDialogButtonStyle())
+            } else if let result {
                 VStack(spacing: 12) {
                     if retryBonusFor != nil {
                         Text(verbatim: "!").font(.glam(.title, weight: .bold)).foregroundStyle(.orange)
@@ -285,6 +314,13 @@ struct EmailAccountSheet: View {
                 .accessibilityIdentifier("email.startLink")
         }
         .buttonStyle(DriveDialogButtonStyle())
+        Button {
+            editing = true
+            recovery = true
+        } label: {
+            LocalizedText("Recover existing account")
+                .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(DriveStyle.link)
+        }.buttonStyle(PressStyle())
     }
 
     @ViewBuilder private var form: some View {

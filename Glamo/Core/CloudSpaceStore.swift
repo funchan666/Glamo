@@ -54,6 +54,24 @@ final class CloudSpaceStore: ObservableObject {
     var rewardGB: Int { policy.rewardGB }
     var capacityBytes: Int64? { policy.capacityBytes(isPlus: plus, rewardCount: dailyRewards.count) }
     var baseCapacityBytes: Int64? { policy.capacityBytes(isPlus: plus, rewardCount: 0) }
+    var usageFiles: [(CloudDriveNode, Int64)] {
+        guard let inventory = currentInventory else { return [] }
+        return inventory.nodes.values.compactMap { node -> (CloudDriveNode, Int64)? in
+            guard !node.isFolder, let bytes = inventory.subtreeBytes[node.id], bytes > 0 else { return nil }
+            return (node, bytes)
+        }
+    }
+    func location(of node: CloudDriveNode) -> [String] {
+        var current = node.parentId, names = [String](), seen = Set<Int64>()
+        while current != 0, seen.insert(current).inserted, let parent = currentInventory?.nodes[current] {
+            names.insert(parent.name, at: 0)
+            current = parent.parentId
+        }
+        return names
+    }
+    func storedSize(_ node: CloudDriveNode) -> Int64? {
+        currentInventory?.subtreeBytes[node.id] ?? node.displayFileSize
+    }
     var hasCurrentInventory: Bool { currentInventory != nil }
     var usedBytes: Int64? { currentInventory?.totalBytes }
     var displayedUsage: Int64? {
@@ -728,7 +746,21 @@ private struct CloudSpaceInventory {
             }
             return true
         }
-        let details = (try? await api.cloudResourceDetails(links: unresolved.map(\.link), owner: owner)) ?? [:]
+        var mediaLinks: [Int64: String] = [:]
+        for node in nodes.values where node.needsStorageMediaKind {
+            guard let link = node.externalLinks.map(DriveCollection.linkID)?.nilIfBlank else { continue }
+            if let old = previous?.nodes[node.id], old.externalLinks == node.externalLinks,
+               old.storageSourceID == node.storageSourceID, let kind = old.storageMediaKind {
+                nodes[node.id]?.storageMediaKind = kind
+            } else {
+                mediaLinks[node.id] = link
+            }
+        }
+        let links = Set(unresolved.map(\.link)).union(mediaLinks.values)
+        let details = (try? await api.cloudResourceDetails(links: Array(links), owner: owner)) ?? [:]
+        for (id, link) in mediaLinks {
+            nodes[id]?.storageMediaKind = details[link]?.mediaKind
+        }
         try Task.checkCancellation()
         guard api.session?.userId == owner else { throw GlamoError.unauthorized }
         var unmeasured: [(SizeSource, DriveCollection?)] = []

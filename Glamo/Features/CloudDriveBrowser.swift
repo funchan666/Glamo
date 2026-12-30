@@ -88,7 +88,7 @@ private struct CloudListVersion: Equatable {
     let historyLinks: [String]?
 }
 
-private extension IconButton {
+extension IconButton {
     func cloudToolbarBackground() -> some View {
         background {
             Circle().fill(GlamoStyle.surface)
@@ -99,6 +99,7 @@ private extension IconButton {
 }
 
 struct CloudDriveListing: View {
+    @EnvironmentObject private var mini: CloudMiniSession
     let owner: ServiceID
     let parentID: Int64?
     var keyword: String? = nil
@@ -107,6 +108,15 @@ struct CloudDriveListing: View {
     var refresh = 0
     var canUseGrid = false
     var path: [String] = []
+    var ascend: ((Int) -> Void)? = nil
+    @EnvironmentObject private var feedback: DriveFeedback
+    @AppStorage("drive.cloud.order") private var sorting = 0
+    @State private var scope = FileScope.all
+    @State private var selecting = false
+    @State private var picked = Set<Int64>()
+    @State private var deleting = false
+    @State private var batch = false
+    @State private var batchCompleted = false
     var emptyAction: (() -> Void)? = nil
     var folderUpload: (() -> Void)? = nil
     var browseDevice: (() -> Void)? = nil
@@ -122,6 +132,7 @@ struct CloudDriveListing: View {
     @StateObject private var pages = CloudDirectoryPages(loadsDetails: true)
     @EnvironmentObject private var library: LibraryStore
     var viewingHistory = false
+    var searchPaths = false
     @State private var historyDetails: [String: DriveCollection] = [:]
     private var displayNodes: [CloudDriveNode] {
         guard let history else { return pages.displayNodes }
@@ -151,8 +162,23 @@ struct CloudDriveListing: View {
         }
     }
 
+    private func finishBatch() {
+        guard batchCompleted else { return }
+        batchCompleted = false
+        selecting = false
+    }
+
     var body: some View {
-        let nodes = displayNodes
+        let browsing = history == nil && keyword == nil
+        let all = displayNodes.filter { !isHistoryHidden($0) && !feedback.hidden("cloud-\(owner.value)-\($0.id)") }
+        let nodes = browsing ? all.filter { scope == .all || (!$0.isFolder && scope.accepts($0.scope)) }.sorted {
+            if $0.isFolder != $1.isFolder { return $0.isFolder }
+            if sorting == 1 { return $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            if sorting == 2 { return (capacity.storedSize($0) ?? 0) > (capacity.storedSize($1) ?? 0) }
+            return ($0.createTime ?? "") > ($1.createTime ?? "")
+        } : all
+        let selected = nodes.filter { picked.contains($0.id) }
+        let grid = useGrid && canUseGrid && !typeSize.isAccessibilitySize
         return VStack(alignment: .leading, spacing: 8) {
             if history == nil, keyword == nil, let used = capacity.usedBytes, let limit = capacity.capacityBytes, used >= limit {
                 Button {
@@ -174,43 +200,32 @@ struct CloudDriveListing: View {
                 }.buttonStyle(PressStyle())
             }
             if let mediaError { ErrorNote(message: mediaError) }
+            if browsing && (!all.isEmpty || selecting || scope != .all) {
+                FileTools(scope: $scope, sorting: $sorting, selecting: $selecting, grid: grid,
+                          canGrid: canUseGrid && !typeSize.isAccessibilitySize) { useGrid.toggle() }
+            }
             if !nodes.isEmpty {
-                if keyword != nil {
-                    LocalizedText("Cloud drive").driveFont(17, relativeTo: .headline, weight: .semibold)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                if canUseGrid && !typeSize.isAccessibilitySize {
-                    HStack {
-                        Spacer(minLength: 0)
-                        IconButton(symbol: useGrid ? .driveList : .driveGrid, label: useGrid ? "List view" : "Grid view",
-                                   tint: DriveStyle.secondary, glyphSize: 17) { useGrid.toggle() }
-                            .cloudToolbarBackground()
-                    }
-                }
-                if useGrid && canUseGrid && !typeSize.isAccessibilitySize {
-                    LazyVGrid(columns: DriveStyle.fileColumns, spacing: 12) {
-                        ForEach(nodes) { node in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Button { open(node) } label: {
-                                    CloudNodeCover(node: node, owner: owner, wide: true, allowsPreview: capacity.isLocked(node) == false)
-                                }.buttonStyle(PressStyle()).accessibilityHidden(true)
-                                HStack(spacing: 0) {
-                                    Button { open(node) } label: { nodeLabel(node, withCover: false) }
-                                        .buttonStyle(PressStyle())
-                                    moreButton(node)
-                                }
-                            }.padding(8).driveCard(radius: 16)
+                if keyword != nil { LocalizedText("Cloud drive").font(.glam(.headline)) }
+                if grid && browsing {
+                    ForEach([true,false], id: \.self) { folders in
+                        let group = nodes.filter { $0.isFolder == folders }
+                        if !group.isEmpty {
+                            HStack {
+                                LocalizedText(folders ? "Folders" : "Files").font(.glam(.headline))
+                                Text(verbatim: "\(group.count)").foregroundStyle(DriveStyle.secondary)
+                            }
+                            LazyVGrid(columns: DriveStyle.fileColumns, spacing: 12) {
+                                ForEach(group) { node in cell(node, grid: true) }
+                            }
                         }
                     }
                 } else {
-                    DriveGroupedRows(items: nodes) { node in
-                        HStack(spacing: 4) {
-                            Button { open(node) } label: { nodeLabel(node, withCover: true) }
-                                .buttonStyle(PressStyle())
-                            moreButton(node)
-                        }
-                    }
+                    DriveGroupedRows(items: nodes) { node in cell(node, grid: false) }
                 }
+            } else if pages.loading {
+                FileSkeleton(grid: grid)
+            } else if scope != .all {
+                LocalizedText("No matching files").foregroundStyle(DriveStyle.secondary)
             } else if showsEmptyState, pages.hasLoaded, !pages.loading, !pages.loadFailed {
                 emptyState
             }
@@ -219,6 +234,18 @@ struct CloudDriveListing: View {
                     Task { await pages.load(api: api, owner: owner, parentID: parentID, keyword: keyword) }
                 }
             }
+        }
+        .selectionDock(selecting) {
+            let sizes = selected.compactMap { capacity.storedSize($0) }
+            SelectionBar(count: selected.count, total: nodes.count, size: sizes.count == selected.count ? sizes.reduce(0,+) : nil,
+                all: { picked = selected.count == nodes.count ? [] : Set(nodes.map(\.id)) },
+                move: { deleting = false; batch = true }, remove: { deleting = true; batch = true },
+                movable: selected.allSatisfy { capacity.canMove($0) }, allReady: !pages.loading && !pages.hasMore && !pages.loadFailed)
+        }
+        .onChange(of: scope) { _,_ in picked.removeAll() }
+        .onChange(of: selecting) { _,_ in picked.removeAll() }
+        .driveBatchDialog(isPresented: $batch, onDismiss: finishBatch) {
+            CloudBatchPanel(owner: owner, items: selected, deleting: deleting) { batchCompleted = true }
         }
         .task(id: CloudListVersion(revision: api.cloudDriveRevision, refresh: refresh, owner: owner,
                                    historyLinks: history?.compactMap(\.externalLinks))) {
@@ -234,10 +261,22 @@ struct CloudDriveListing: View {
             }
             await pages.refresh(api: api, owner: owner, parentID: parentID, keyword: keyword, refresh: refresh)
         }
+        .task(id: browsing && pages.hasLoaded && (selecting || scope != .all || sorting != 0)) {
+            guard browsing && pages.hasLoaded && (selecting || scope != .all || sorting != 0) else { return }
+            while !Task.isCancelled {
+                if pages.loading {
+                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                    continue
+                }
+                guard pages.hasMore, !pages.loadFailed,
+                      await pages.load(api: api, owner: owner, parentID: parentID, keyword: keyword) else { return }
+            }
+        }
         .task(id: resolving?.id) {
             guard let resolving else { return }
             await resolveMedia(resolving)
         }
+        .onChange(of: mini.current?.id) { _, id in if id != nil { folder = nil } }
         .onChange(of: incomingShareID) { _, _ in
             guide = false
             storagePlans = false
@@ -247,12 +286,15 @@ struct CloudDriveListing: View {
             folder = nil
         }
         .fullScreenCover(item: $folder) { node in
-            CloudFolderPage(node: node, owner: owner, parentPath: path)
+            CloudFolderPage(node: node, owner: owner, parentPath: path, ascend: { index in
+                folder = nil
+                if index < path.count { ascend?(index) }
+            })
         }
         .driveDialog(item: $options) { node in
             CloudDriveEditor(owner: owner, parentID: node.parentId, node: node)
         }
-        .fullScreenCover(isPresented: $storagePlans) { MembershipView() }
+        .fullScreenCover(isPresented: $storagePlans) { MembershipView(requiredBenefit: .storage) }
         .driveDialog(isPresented: $unlock) { CloudSpaceNotice(insufficient: true) }
         .interstitialGuide(isPresented: $guide, ads: ads)
         .fullScreenCover(item: $media, onDismiss: returnedFromMedia) { item in
@@ -294,12 +336,58 @@ struct CloudDriveListing: View {
         }
     }
 
+    @AppStorage("drive.savedHistory.hidden") private var hiddenSaves = Data()
+    private var hiddenKeys: [String] { (try? JSONDecoder().decode([String].self, from: hiddenSaves)) ?? [] }
+    private func historyKey(_ node: CloudDriveNode) -> String {
+        "\(viewingHistory ? "view" : "save")-\(owner.value)-\(node.id)"
+    }
+    private func isHistoryHidden(_ node: CloudDriveNode) -> Bool {
+        guard history != nil && !searchPaths else { return false }
+        return feedback.hidden(historyKey(node)) || (!viewingHistory && hiddenKeys.contains(historyKey(node)))
+    }
+    @ViewBuilder private func cell(_ node: CloudDriveNode, grid: Bool) -> some View {
+        if history != nil && !searchPaths {
+            DriveSwipe(remove: {
+                let key = historyKey(node)
+                feedback.schedule([key]) {
+                    if viewingHistory {
+                        try library.updateLibrary { data in
+                            data.remotePlayback?.removeAll { $0.owned == true && $0.owner == owner.value && $0.id == "cloud-\(node.id)" }
+                        }
+                    } else { hiddenSaves = try JSONEncoder().encode(Array((hiddenKeys + [key]).suffix(256))) }
+                }
+            }) { contentCell(node, grid: grid) }
+        } else { contentCell(node, grid: grid) }
+    }
+    private func contentCell(_ node: CloudDriveNode, grid: Bool) -> some View {
+        Pickable(active: selecting, selected: picked.contains(node.id), grid: grid, label: node.displayTitle, toggle: {
+            if !picked.insert(node.id).inserted { picked.remove(node.id) }
+        }) {
+            VStack(alignment: .leading, spacing: 2) {
+                if grid {
+                    Button { open(node) } label: {
+                        CloudNodeCover(node: node, owner: owner, wide: true, allowsPreview: capacity.isLocked(node) == false)
+                    }.buttonStyle(PressStyle()).accessibilityHidden(true)
+                }
+                HStack(alignment: grid ? .top : .center, spacing: 0) {
+                    Button { open(node) } label: { nodeLabel(node, withCover: !grid) }.buttonStyle(PressStyle())
+                    moreButton(node).opacity(selecting ? 0 : 1)
+                }
+                if keyword != nil || searchPaths {
+                    Text(verbatim: ([L10n.text("Cloud drive")] + capacity.location(of: node)).joined(separator: " / "))
+                        .font(.glam(.caption)).foregroundStyle(DriveStyle.secondary)
+                }
+            }.padding(grid ? 8 : 0)
+            .background { if grid { RoundedRectangle(cornerRadius: 16).fill(GlamoStyle.surface) } }
+        }
+    }
+
     private func moreButton(_ node: CloudDriveNode) -> some View {
         IconButton(symbol: .driveMore, label: node.isFolder ? "Folder options" : "File options",
                    tint: DriveStyle.secondary, glyphSize: 16) {
             resolving = nil
             options = node
-        }.accessibilityValue(Text(verbatim: node.name))
+        }.accessibilityValue(Text(verbatim: node.displayTitle))
     }
 
     private func nodeLabel(_ node: CloudDriveNode, withCover: Bool) -> some View {
@@ -317,10 +405,10 @@ struct CloudDriveListing: View {
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: node.name).driveFont(15, relativeTo: .subheadline)
-                    .lineLimit((withCover ? 1 : 2)...)
+                Text(verbatim: node.displayTitle).driveFont(15, relativeTo: .subheadline)
+                    .lineLimit(withCover ? 1 : 2, reservesSpace: !withCover)
                 if !detail.isEmpty {
-                    Text(verbatim: detail)
+                    Text(verbatim: detail).lineLimit(1)
                         .driveFont(12, relativeTo: .caption, weight: locked ? .semibold : .regular)
                         .foregroundStyle(locked ? GlamoStyle.danger : DriveStyle.secondary)
                 }
@@ -424,7 +512,7 @@ struct CloudDriveListing: View {
 
     private func openMixed(_ selected: CloudDriveNode) {
         let files = displayNodes.map { $0.id == selected.id ? selected : $0 }.filter {
-            !$0.isFolder && capacity.isLocked($0) != true
+            !$0.isFolder && capacity.isLocked($0) != true && $0.scope == selected.scope
         }
         guard files.contains(where: { $0.id == selected.id }) else { return }
         played = false
@@ -469,7 +557,7 @@ struct CloudDriveListing: View {
 
     private func returnedFromMedia() {
         defer { played = false; playingNode = nil }
-        guard played, parentID != nil, api.session?.userId == owner, phase == .active,
+        guard mini.current == nil, played, parentID != nil, api.session?.userId == owner, phase == .active,
               !capacity.isSaving else { return }
         ads.atContentBreak(.folderReturn, commerce: commerce, owner: owner.value, showGuide: { guide = true })
     }
@@ -555,13 +643,6 @@ private struct CloudNodeCover: View {
                 preview = (previewVideo, frame)
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(alignment: .bottomTrailing) {
-                if !node.isFolder, node.playbackURL != nil {
-                    Glyph(symbol: .play, size: 13, tint: .white).padding(7)
-                        .background(.black.opacity(0.46), in: Circle()).padding(7)
-                        .allowsHitTesting(false)
-                }
-            }
             .contentShape(.interaction, RoundedRectangle(cornerRadius: 10))
             .accessibilityHidden(true)
         } else if node.isFolder {
@@ -588,6 +669,7 @@ struct CloudFolderPage: View {
     let node: CloudDriveNode?
     let owner: ServiceID
     var parentPath: [String] = []
+    var ascend: ((Int) -> Void)? = nil
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var commerce: CommerceStore
     @EnvironmentObject private var capacity: CloudSpaceStore
@@ -623,23 +705,23 @@ struct CloudFolderPage: View {
                         .cloudToolbarBackground()
                         .disabled(locked)
                 }
-                ScrollView {
-                    if !parentPath.isEmpty {
-                        Text(verbatim: (parentPath + [title]).joined(separator: " / "))
-                            .driveFont(13, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.bottom, 8)
+                if node != nil {
+                    FolderTrail(labels: [L10n.text("Cloud drive")] + parentPath + [title]) { index in
+                        if let ascend { ascend(index) } else { dismiss() }
                     }
+                }
+                ScrollView {
                     let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
                     let width = container.size.width - pane.leading - pane.trailing
                     CloudDriveListing(owner: owner, parentID: folderID, refresh: refresh,
                                       canUseGrid: width >= 300 && !driveHasReservedRegion(container),
-                                      path: parentPath + [title],
+                                      path: node == nil ? [] : parentPath + [title], ascend: ascend,
                                       emptyAction: locked ? nil : { if node == nil { adding = true } else { creating = true } },
                                       folderUpload: locked ? nil : { adding = true })
                         .padding(.top, 12).padding(.bottom, 28)
                 }
+                .selectionHost()
+                .overlay(alignment: .bottom) { DriveFeedbackBar() }
                 .refreshable {
                     refresh &+= 1
                     try? await capacity.refreshPlanAndUsage(commerce: commerce, owner: owner)
@@ -699,9 +781,10 @@ struct CloudDriveEditor: View {
     @State private var mode: Mode
     private let suffix: String
     @State private var name: String
-    @State private var destinations: [CloudDriveNode] = []
     @State private var saving = false
-    @State private var downloading = false
+    @EnvironmentObject private var feedback: DriveFeedback
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var transfers: DriveTransfers
     @State private var sharing = false
     @State private var error: String?
 
@@ -720,21 +803,18 @@ struct CloudDriveEditor: View {
         _mode = State(initialValue: node == nil ? .name : .actions)
     }
 
-    private var destinationID: Int64 { destinations.last?.id ?? 0 }
     private var itemLocked: Bool? {
         if let node { return capacity.isLocked(node) }
         if let parentNode { return capacity.isLocked(parentNode) }
         return capacity.isLocked(id: parentID)
     }
 
-    private var destinationAccessible: Bool {
-        destinations.last.map { capacity.isLocked($0) == false } ?? true
-    }
-
     var body: some View {
         Group {
             if sharing, let node { CloudSharePanel(node: node, owner: owner) }
-            else { editor }
+            else if let node, mode == .move || mode == .delete {
+                CloudBatchPanel(owner: owner, items: [node], deleting: mode == .delete) {}
+            } else { editor }
         }
     }
 
@@ -743,7 +823,7 @@ struct CloudDriveEditor: View {
             HStack(spacing: 8) {
                 Group {
                     switch mode {
-                    case .actions: Text(verbatim: node?.name ?? "")
+                    case .actions: Text(verbatim: node?.displayTitle ?? "")
                     case .name: Text(LocalizedStringKey(node == nil ? "New folder" : "Rename"))
                     case .move: Text("Move to folder")
                     case .delete: Text("Delete")
@@ -761,7 +841,10 @@ struct CloudDriveEditor: View {
             case .actions:
                 if let node {
                     if itemLocked != true, let title = node.downloadActionTitle {
-                        menuButton(title, glyph: .download) { downloading = true }
+                        menuButton(title, glyph: .download) {
+                            _ = transfers.submit(.download(node, owner: owner, api: api, capacity: capacity, commerce: commerce, library: library), feedback: feedback)
+                            dismiss()
+                        }
                     }
                     if itemLocked == false {
                         menuButton("Create share link", glyph: .driveShare) { sharing = true }
@@ -783,7 +866,7 @@ struct CloudDriveEditor: View {
                 }
             case .name:
                 if itemLocked == nil { spaceCheckStatus }
-                FileNameField(title: node == nil ? "Enter folder name" : "New name", value: $name, suffix: suffix) {
+                FileNameField(title: node == nil ? "Enter folder name" : "New name", value: $name, suffix: "") {
                     if itemLocked == false, name.nilIfBlank != nil { saveName() }
                 }.onChange(of: name) { _, _ in error = nil }
                 if node?.customName?.nilIfBlank != nil, node?.flowNetDiskId != nil {
@@ -792,43 +875,8 @@ struct CloudDriveEditor: View {
                 }
                 actionButtons(node == nil ? "Create folder" : "Save name",
                               disabled: itemLocked != false || name.nilIfBlank == nil || node?.name == (name.nilIfBlank ?? "") + suffix) { saveName() }
-            case .delete:
-                if let node {
-                    Text(verbatim: node.name).driveFont(17, relativeTo: .subheadline, weight: .medium)
-                    LocalizedText(node.isFolder
-                                  ? "Remove this folder and everything inside it from your cloud drive?"
-                                  : "Remove this file from your cloud drive?")
-                        .driveFont(15, relativeTo: .body).foregroundStyle(DriveStyle.secondary)
-                    LocalizedText("This can’t be undone.").font(.glam(.footnote)).foregroundStyle(GlamoStyle.danger)
-                    actionButtons("Delete", destructive: true) {
-                        mutate { try await api.deleteCloudNode(id: node.id, owner: owner) }
-                    }
-                }
-            case .move:
-                if let node {
-                    LocalizedText("Moving: %@", node.name).driveFont(15, relativeTo: .body)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Divider().overlay(GlamoStyle.line)
-                    HStack(alignment: .center, spacing: 8) {
-                        if !destinations.isEmpty {
-                            IconButton(symbol: .back, label: "Parent folder", glass: true) { destinations.removeLast() }
-                        }
-                        Text(verbatim: ([L10n.text("Cloud drive")] + destinations.map(\.name)).joined(separator: " / "))
-                            .driveFont(15, relativeTo: .subheadline, weight: .semibold)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    CloudDestinationLevel(owner: owner, parentID: destinationID, excluded: node.id) { destinations.append($0) }
-                        .id(destinationID)
-                    actionButtons("Move here", disabled: !destinationAccessible || !capacity.canMove(node) || destinationID == node.parentId) {
-                        let id = destinationID
-                        mutate {
-                            try capacity.requireUnlocked(node)
-                            guard capacity.canMove(node) else { throw GlamoError.service("Some items in this folder can’t be moved.") }
-                            if let target = destinations.last { try capacity.requireUnlocked(target) }
-                            try await api.moveCloudNode(id: node.id, parentID: id, owner: owner)
-                        }
-                    }
-                }
+            case .delete, .move:
+                EmptyView()
             }
             if saving {
                 ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading…")
@@ -840,16 +888,13 @@ struct CloudDriveEditor: View {
         .task {
             if itemLocked == nil { try? await capacity.refresh(api: api, owner: owner, force: true) }
         }
-        .fullScreenCover(isPresented: $downloading) {
-            if let node { CloudFileDownloadView(node: node, owner: owner) }
-        }
         .onChange(of: api.session?.userId, initial: true) { _, value in
             if value != owner { dismiss() }
         }
         .onChange(of: itemLocked) { _, locked in
             guard locked == true else { return }
             if node == nil { dismiss() }
-            else if mode != .delete { mode = .actions; downloading = false; sharing = false }
+            else if mode != .delete { mode = .actions; sharing = false }
         }
     }
 
@@ -886,7 +931,7 @@ struct CloudDriveEditor: View {
     }
 
     private func saveName(restoringOriginal: Bool = false) {
-        let value = name.trimmingCharacters(in: .whitespacesAndNewlines) + suffix
+        let value = name.preservingSuffix(suffix)
         guard restoringOriginal || (name.nilIfBlank != nil && node?.name != value) else { return }
         mutate {
             if let node {
@@ -919,6 +964,8 @@ struct CloudDestinationLevel: View {
     let owner: ServiceID
     let parentID: Int64
     let excluded: Int64
+    var blocked = Set<Int64>()
+    var isSubmitting = false
     let open: (CloudDriveNode) -> Void
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var capacity: CloudSpaceStore
@@ -939,10 +986,12 @@ struct CloudDestinationLevel: View {
                             Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary).rotationEffect(.degrees(180))
                         }
                     }.frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(PressStyle()).disabled(capacity.isLocked(folder) != false)
+                }.buttonStyle(PressStyle()).disabled(blocked.contains(folder.id) || capacity.isLocked(folder) != false)
             }
-            CloudPageFooter(pages: pages) {
-                Task { await pages.load(api: api, owner: owner, parentID: parentID) }
+            if !isSubmitting || (pages.hasLoaded && !pages.loading) {
+                CloudPageFooter(pages: pages) {
+                    Task { await pages.load(api: api, owner: owner, parentID: parentID) }
+                }
             }
         }
         .task(id: api.cloudDriveRevision) {

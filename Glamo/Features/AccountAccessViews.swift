@@ -382,6 +382,7 @@ struct AccountSettingsSection: View {
     @State private var agreementsPresented = false
     @State private var deletingOwner: String?
     @State private var cacheBytes: Int64 = 0
+    @State private var confirmCache = false
     @State private var clearingCache = false
     @Binding var cacheMessage: String?
     @AppStorage(AppLanguage.preferenceKey) private var languageCode = AppLanguage.systemSelection
@@ -411,8 +412,9 @@ struct AccountSettingsSection: View {
                 Button(action: showShares) { AccountMenuRow(title: "My shares", symbol: .driveShare) }
                 rowDivider
                 AccountEmailEntry().disabled(unavailable || clearingCache)
-                rowDivider
-                Button { Task { await clearCache() } } label: {
+            }.padding(.vertical, 4).driveCard(radius: 18)
+            VStack(spacing: 0) {
+                Button { confirmCache = true } label: {
                     AccountMenuRow(title: clearingCache ? "Clearing cache…" : "Clear cache",
                                    detail: driveBytes(cacheBytes), symbol: .clean)
                 }
@@ -427,7 +429,8 @@ struct AccountSettingsSection: View {
                 Button { playbackSettings = true } label: {
                     AccountMenuRow(title: "Playback settings", symbol: .speed)
                 }
-                rowDivider
+            }.padding(.vertical, 4).driveCard(radius: 18)
+            VStack(spacing: 0) {
                 Button { helpPresented = true } label: {
                     AccountMenuRow(title: "Help & feedback", symbol: .help,
                                    tint: Color(red: 0.17, green: 0.78, blue: 0.34))
@@ -439,20 +442,29 @@ struct AccountSettingsSection: View {
                 }
                 .disabled(!hasAgreements)
                 .accessibilityIdentifier("account.agreements")
-                if let owner = api.session?.userId.value {
-                    rowDivider
+            }.padding(.vertical, 4).driveCard(radius: 18)
+            if let owner = api.session?.userId.value {
                     Button { deletingOwner = owner } label: {
                         AccountMenuRow(title: "Delete account", symbol: .trash, tint: GlamoStyle.danger)
                     }
                     .disabled(unavailable || clearingCache)
-                    .accessibilityIdentifier("account.delete")
-                }
+                    .accessibilityIdentifier("account.delete").padding(.vertical, 4).driveCard(radius: 18)
             }
-            .padding(.vertical, 4)
             if let cacheError { ErrorNote(message: cacheError) }
         }
         .buttonStyle(PressStyle())
         .task { await refreshCache() }
+        .driveDialog(isPresented: $confirmCache) {
+            VStack(alignment: .leading, spacing: 16) {
+                SheetHeading(title: "Clear cache", inset: false) { confirmCache = false }
+                LocalizedText("Only temporary data will be cleared. Your cloud and device files will stay in place.")
+                DriveDialogActions {
+                    Button { confirmCache = false } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                    Button { confirmCache = false; Task { await clearCache() } } label: { LocalizedText("Clear cache") }
+                        .buttonStyle(DriveDialogButtonStyle(primary: true))
+                }
+            }.padding(20)
+        }
         .driveDialog(isPresented: Binding(get: { deletingOwner != nil }, set: { if !$0 { deletingOwner = nil } })) {
             if let deletingOwner { DeleteAccountDialog(owner: ServiceID(deletingOwner)) }
         }
@@ -527,6 +539,7 @@ struct NewVisitorButton: View {
 }
 
 private struct DeleteAccountDialog: View {
+    @State private var understood = false
     let owner: ServiceID
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var api: APIClient
@@ -556,9 +569,15 @@ private struct DeleteAccountDialog: View {
                     .buttonStyle(DriveDialogButtonStyle(primary: true))
             } else {
                 VStack(spacing: 8) {
+                    Button { understood.toggle() } label: {
+                        HStack(spacing: 10) {
+                            PickMark(checked: understood)
+                            LocalizedText("I understand that account deletion is permanent.").multilineTextAlignment(.leading)
+                        }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(PressStyle()).accessibilityAddTraits(understood ? .isSelected : [])
                     Button(action: delete) {
                         if working { ProgressView() } else { LocalizedText("Delete account") }
-                    }.buttonStyle(DriveDialogButtonStyle(destructive: true))
+                    }.buttonStyle(DriveDialogButtonStyle(destructive: true)).disabled(!understood)
                     Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
                 }
             }
@@ -571,7 +590,7 @@ private struct DeleteAccountDialog: View {
     }
 
     private func delete() {
-        guard !working, api.session?.userId == owner else { return }
+        guard understood, !working, api.session?.userId == owner else { return }
         guard !commerce.busy, !commerce.preparingPurchase else {
             error = "A previous purchase is still pending. Wait for it to finish."
             return
@@ -699,16 +718,20 @@ private struct AccountHelpView: View {
     @State private var confirmReset = false
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded: String? = "Add files"
     @State private var websiteError: String?
     private let topics: [(String, String)] = [
         ("Add files", "In Files, choose Cloud drive to upload or On this device to import. Tap + and choose Files or Photos."),
+        ("Temporary space", "When temporary space expires, existing files are not deleted. Free up space to add new files."),
         ("Clear cache", "Clearing the cache removes temporary data and expired copies. Your files and folders stay where they are."),
         ("Ecloud Plus", "Plus includes up to 10 TB of cloud storage, faster transfers, larger uploads and no daily save limit. Enjoy ad-free playback, shared file previews and MP4 or M4A export.")
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            LocalizedText("FAQ").font(.glam(.headline))
+            VStack(spacing: 0) {
             ForEach(topics, id: \.0) { title, answer in
                 VStack(alignment: .leading, spacing: 0) {
                     Button {
@@ -719,7 +742,7 @@ private struct AccountHelpView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary)
-                                .rotationEffect(.degrees(expanded == title ? (layoutDirection == .rightToLeft ? 90 : -90) : 180))
+                                .rotationEffect(.degrees(expanded == title ? (layoutDirection == .rightToLeft ? 90 : 270) : 180))
                         }
                         .padding(14).frame(minHeight: 48).contentShape(Rectangle())
                     }.buttonStyle(PressStyle())
@@ -728,13 +751,19 @@ private struct AccountHelpView: View {
                             .foregroundStyle(GlamoStyle.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 14).padding(.bottom, 14)
+                            .transition(reduceMotion ? .identity : .asymmetric(
+                                insertion: .opacity.animation(.easeOut(duration: 0.12).delay(0.16)),
+                                removal: .identity
+                            ))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .bottom) { Divider() }
             }
-            LocalizedText("Need more help?").driveFont(17, relativeTo: .headline, weight: .semibold)
+            }.driveCard(radius: 18)
+            LocalizedText("Support & safety").driveFont(17, relativeTo: .headline, weight: .semibold)
                 .padding(.top, 10).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 10) {
             ActionButton(title: "Report an ad", primary: false) {
                 adReport = ads.beginAdReport()
             }
@@ -771,8 +800,10 @@ private struct AccountHelpView: View {
                         }
                     }
             }
+            }.padding(14).driveCard(radius: 18)
         }
         .foregroundStyle(DriveStyle.ink)
+        .driveAnimation(expanded, duration: 0.16)
         .sheet(item: $adReport) { draft in
             AdReportDialog(draft: draft)
         }

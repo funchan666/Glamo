@@ -73,7 +73,44 @@ struct WindowModalHost: ViewModifier {
     }
 }
 
+private struct DriveMotion<Value: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: Value
+    let duration: Double
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : .easeOut(duration: duration), value: value)
+    }
+}
+
+extension View {
+    func driveAnimation<Value: Equatable>(_ value: Value, duration: Double = 0.18) -> some View {
+        modifier(DriveMotion(value: value, duration: duration))
+    }
+}
+
+extension AnyTransition {
+    static var driveNotice: AnyTransition {
+        .opacity.combined(with: .offset(y: 8))
+    }
+}
+
+private struct DrivePress: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+    let pressed: Bool
+    var pressedOpacity: Double = 0.88
+    var disabledOpacity: Double = 1
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion || pressed ? nil : .easeOut(duration: 0.13)) {
+            $0.opacity(enabled ? (pressed ? pressedOpacity : 1) : disabledOpacity)
+        }
+    }
+}
+
 struct DriveFloatingDialog<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var host: AppModalHost
     @State private var modalID = UUID()
     var maxWidth: CGFloat = DriveStyle.dialogWidth
@@ -130,7 +167,10 @@ struct DriveFloatingDialog<Content: View>: View {
                 .background(Color.white.opacity(0.94), in: shape)
                 .environment(\.colorScheme, .light)
                 .shadow(color: .black.opacity(0.09), radius: 18, y: 6)
-                .opacity(contentHeight == nil ? 0 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.19)) { card in
+                    card.scaleEffect(contentHeight == nil && !reduceMotion ? 0.97 : 1)
+                        .opacity(contentHeight == nil ? 0 : 1)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(margins)
             }
@@ -230,7 +270,7 @@ struct DriveDialogButtonStyle: ButtonStyle {
             .foregroundStyle(!enabled ? GlamoStyle.secondary : destructive ? GlamoStyle.danger : isPrimary ? GlamoStyle.onAccent : GlamoStyle.ink)
             .glamoGlass(in: Capsule(), tint: isPrimary ? DriveStyle.link : GlamoStyle.raised,
                         interactive: enabled, prominent: isPrimary)
-            .opacity(enabled && configuration.isPressed ? 0.75 : 1)
+            .modifier(DrivePress(pressed: configuration.isPressed, pressedOpacity: 0.75))
             .contentShape(Capsule())
     }
 }
@@ -270,7 +310,7 @@ struct DrivePrimaryButtonStyle: ButtonStyle {
                     RoundedRectangle(cornerRadius: radius).fill(Color.black.opacity(0.085)).allowsHitTesting(false)
                 }
             }
-            .opacity(isEnabled && configuration.isPressed ? 0.8 : 1)
+            .modifier(DrivePress(pressed: configuration.isPressed, pressedOpacity: 0.8))
             .contentShape(Rectangle())
     }
 }
@@ -284,7 +324,7 @@ struct DriveEmptyActionStyle: ButtonStyle {
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
             .glamoGlass(in: Capsule(), interactive: enabled)
-            .opacity(enabled ? (configuration.isPressed ? 0.65 : 1) : 0.45)
+            .modifier(DrivePress(pressed: configuration.isPressed, pressedOpacity: 0.65, disabledOpacity: 0.45))
             .contentShape(Rectangle())
     }
 }
@@ -425,9 +465,8 @@ private struct GlamoGlass<S: InsettableShape>: ViewModifier {
 }
 
 struct PressStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(!isEnabled ? 0.75 : (configuration.isPressed ? 0.88 : 1))
+        configuration.label.modifier(DrivePress(pressed: configuration.isPressed, disabledOpacity: 0.75))
     }
 }
 
@@ -449,7 +488,7 @@ struct CompactActionStyle: ButtonStyle {
             }
         }
         .contentShape(.interaction, Rectangle())
-        .opacity(configuration.isPressed ? 0.88 : 1)
+        .modifier(DrivePress(pressed: configuration.isPressed))
     }
 }
 
@@ -476,7 +515,7 @@ struct GlamoActionStyle: ButtonStyle {
             }
         }
         .contentShape(.interaction, Capsule())
-        .opacity(configuration.isPressed ? 0.88 : 1)
+        .modifier(DrivePress(pressed: configuration.isPressed))
     }
 }
 
@@ -902,16 +941,20 @@ struct ToastOverlay: ViewModifier {
     @Environment(\.driveBottomOverlayInset) private var inset
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
-            if let message {
-                HStack(spacing: 8) {
-                    Glyph(symbol: .check, size: 17, tint: .green)
-                    LocalizedText(message).font(.glam(.footnote, weight: .medium)).foregroundStyle(.white)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                }.padding(.vertical, 12).padding(.horizontal, 20)
-                    .background(Color(white: 0.14), in: Capsule())
-                    .padding(.horizontal, 16).padding(.bottom, inset > 0 ? inset + 12 : 16)
-                    .allowsHitTesting(false)
+            ZStack {
+                if let message {
+                    HStack(spacing: 8) {
+                        Glyph(symbol: .check, size: 17, tint: .green)
+                        LocalizedText(message).font(.glam(.footnote, weight: .medium)).foregroundStyle(.white)
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }.padding(.vertical, 12).padding(.horizontal, 20)
+                        .background(Color(white: 0.14), in: Capsule())
+                        .padding(.horizontal, 16).padding(.bottom, inset > 0 ? inset + 12 : 16)
+                        .transition(.driveNotice)
+                }
             }
+            .driveAnimation(message != nil)
+            .allowsHitTesting(false)
         }
         .task(id: message) {
             guard let message else { return }

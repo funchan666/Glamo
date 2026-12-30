@@ -85,6 +85,12 @@ struct CloudDriveNode: Decodable, Hashable, Identifiable {
     private let mimeType: String?
     private let timestamp: ServiceID?
     private(set) var flowDetail: DriveCollection? = nil
+    var storageMediaKind: DriveCollection.MediaKind?
+    var needsStorageMediaKind: Bool {
+        guard !isFolder, externalLinks?.nilIfBlank != nil, storageMediaKind == nil,
+              playbackURL == nil, photoURL == nil, !isAudio else { return false }
+        return (name as NSString).pathExtension.isEmpty || fileType?.isDynamic != false || fileType == .data
+    }
 
     var flowNetDiskId: String? { sourceID?.value }
     var storageSourceID: String? {
