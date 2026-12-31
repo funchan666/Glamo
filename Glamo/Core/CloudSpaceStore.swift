@@ -69,6 +69,10 @@ final class CloudSpaceStore: ObservableObject {
         }
         return names
     }
+    func folderItemCount(_ node: CloudDriveNode) -> Int? {
+        guard node.isFolder, let inventory = currentInventory, inventory.expanded.contains(node.id) else { return nil }
+        return inventory.childCounts[node.id] ?? 0
+    }
     func storedSize(_ node: CloudDriveNode) -> Int64? {
         currentInventory?.subtreeBytes[node.id] ?? node.displayFileSize
     }
@@ -603,6 +607,7 @@ private struct CloudSpaceInventory {
         }
     }
     let expanded: Set<Int64>
+    let childCounts: [Int64: Int]
     private let groups: [(id: Int64, bytes: Int64?)]
     var recentSaves: [CloudDriveNode] {
         groups.suffix(10).reversed().compactMap { nodes[$0.id] }
@@ -900,6 +905,7 @@ private struct CloudSpaceInventory {
         self.shareSizes = shareSizes
         self.expanded = expanded
         let children = Dictionary(grouping: nodes.values, by: \.parentId)
+        childCounts = children.mapValues(\.count)
         var traversal: [(node: CloudDriveNode, group: Int64?)] = []
         var pending = (children[0] ?? []).map { (node: $0, group: Optional<Int64>.none) }
         var groupForNode: [Int64: Int64] = [:]

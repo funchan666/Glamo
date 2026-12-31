@@ -373,6 +373,7 @@ final class CommerceStore: NSObject, ObservableObject {
             try save(ledgerForDeletion(owner: owner).compactMap { $0.afterDeleting(ownerID: owner) })
         }
         UserDefaults.standard.removeObject(forKey: accessKey(owner))
+        UserDefaults.standard.removeObject(forKey: UploadReceipt.key(ServiceID(owner)))
         try SecureStorage.remove("visitor")
         try SecureStorage.remove("installation")
         try SecureStorage.remove("quota." + owner)

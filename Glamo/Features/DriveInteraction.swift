@@ -70,49 +70,97 @@ extension View {
     }
 }
 
+struct DriveSourceRow: View {
+    let title: String
+    let glyph: GlamoGlyph
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Glyph(symbol: glyph, size: 18, tint: DriveStyle.link).frame(width: 22)
+                LocalizedText(title).driveFont(16, relativeTo: .body).foregroundStyle(DriveStyle.ink)
+                    .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Glyph(symbol: .back, size: 11, tint: DriveStyle.secondary).rotationEffect(.degrees(180))
+            }.padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 60)
+                .background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: 16))
+                .contentShape(Rectangle())
+        }.buttonStyle(PressStyle())
+    }
+}
+
 struct FileTools: View {
     @Binding var scope: FileScope
     @Binding var sorting: Int
     @Binding var selecting: Bool
     let grid: Bool
     let canGrid: Bool
+    var empty = false
+    var loading = false
     let toggle: () -> Void
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Button { sorting = (sorting + 1) % 3 } label: {
-                    HStack(spacing: 6) {
-                        LocalizedText(["Newest first","Name A–Z","Size"][sorting]).font(.glam(.subheadline))
-                        Glyph(symbol: .back, size: 10, tint: DriveStyle.secondary).rotationEffect(.degrees(-90))
-                    }.padding(.horizontal, 12).frame(minHeight: 44).background(GlamoStyle.surface, in: Capsule())
-                }.buttonStyle(PressStyle())
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                if !selecting {
+                    Button { sorting = (sorting + 1) % 3 } label: {
+                        HStack(spacing: 4) {
+                            LocalizedText(["Newest first","Name A–Z","Size"][sorting])
+                            Glyph(symbol: .back, size: 13, tint: DriveStyle.secondary).rotationEffect(.degrees(-90))
+                        }.driveFont(15, relativeTo: .subheadline).foregroundStyle(DriveStyle.secondary)
+                            .padding(.horizontal, 16).frame(minHeight: 44).driveToolSurface(in: Capsule())
+                    }.buttonStyle(PressStyle())
+                }
+                if !selecting && !empty {
+                    Button { selecting = true } label: {
+                        LocalizedText("Select").driveFont(15, relativeTo: .subheadline, weight: .semibold)
+                            .padding(.horizontal, 16).frame(minHeight: 44).driveToolSurface(in: Capsule())
+                    }.buttonStyle(PressStyle()).foregroundStyle(DriveStyle.link).disabled(loading)
+                }
                 Spacer(minLength: 0)
-                Button { selecting.toggle() } label: {
-                    LocalizedText(selecting ? "Cancel" : "Select").font(.glam(.subheadline, weight: .semibold))
-                        .frame(minWidth: 48, minHeight: 44)
-                }.buttonStyle(PressStyle()).foregroundStyle(DriveStyle.link)
-                if canGrid { IconButton(symbol: grid ? .driveList : .driveGrid, label: grid ? "List view" : "Grid view",
-                                         tint: DriveStyle.secondary, glyphSize: 17, action: toggle).cloudToolbarBackground() }
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(FileScope.allCases, id: \.self) { value in
-                        Button { scope = value } label: {
-                            LocalizedText(value.rawValue).font(.glam(.subheadline, weight: scope == value ? .semibold : .regular))
-                                .foregroundStyle(scope == value ? DriveStyle.link : DriveStyle.secondary)
-                                .padding(.horizontal, 10).frame(minHeight: 44)
-                                .contentShape(Rectangle())
+                if canGrid {
+                    IconButton(symbol: grid ? .driveList : .driveGrid, label: grid ? "List view" : "Grid view",
+                               tint: DriveStyle.secondary, glyphSize: 20, action: toggle).driveToolSurface(in: Circle())
+                }
+            }.frame(minHeight: 44)
+            if !selecting && !empty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(FileScope.allCases, id: \.self) { value in
+                            Button { scope = value } label: {
+                                LocalizedText(value.rawValue).driveFont(13.12, relativeTo: .footnote, weight: .semibold)
+                                    .foregroundStyle(scope == value ? DriveStyle.link : Color(red: 90/255, green: 99/255, blue: 118/255))
+                                    .padding(.horizontal, 12).padding(.vertical, 5)
+                                    .background(scope == value ? Color(red: 218/255, green: 235/255, blue: 1) : .white.opacity(0.8), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(scope == value ? DriveStyle.link.opacity(0.16) : .black.opacity(0.07), lineWidth: 0.7))
+                                    .frame(minWidth: 41, minHeight: 44).contentShape(Rectangle().inset(by: -1.5))
+                            }.buttonStyle(PressStyle()).accessibilityAddTraits(scope == value ? .isSelected : [])
                         }
-                        .buttonStyle(PressStyle())
-                        .selectionTarget(scope == value)
-                        .accessibilityAddTraits(scope == value ? .isSelected : [])
                     }
-                }
-                .selectionIndicator(scope) {
-                    Capsule().fill(DriveStyle.link).frame(height: 2)
-                }
+                }.padding(.bottom, -7)
             }
         }
+    }
+}
+
+struct FolderHeading: View {
+    let location: String
+    let count: Int?
+    let bytes: Int64?
+
+    var body: some View {
+        VStack(spacing: 3) {
+            LocalizedText(location).driveFont(18, relativeTo: .headline, weight: .semibold)
+            if let count {
+                let items = L10n.format(count == 1 ? "%@ item" : "%@ items", [String(count)])
+                Text(verbatim: count > 0 ? [items, bytes.map(driveBytes)].compactMap { $0 }.joined(separator: " · ") : items)
+                    .driveFont(13, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .multilineTextAlignment(.center)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -145,12 +193,12 @@ struct PickMark: View {
         RoundedRectangle(cornerRadius: 7).fill(checked ? DriveStyle.link : GlamoStyle.surface)
             .overlay {
                 if checked {
-                    Glyph(symbol: .check, size: 17, tint: .white)
+                    Glyph(symbol: .check, size: 20, tint: .white)
                         .transition(.scale(scale: 0.65).combined(with: .opacity))
                 }
             }
             .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(DriveStyle.secondary.opacity(0.35)) }
-            .frame(width: 25, height: 25).frame(width: 44, height: 44)
+            .frame(width: 28, height: 28).frame(width: 44, height: 44)
             .driveAnimation(checked, duration: 0.14)
     }
 }
@@ -166,8 +214,15 @@ struct Pickable<Content: View>: View {
         if active {
             content().allowsHitTesting(false).accessibilityHidden(true)
                 .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: DriveStyle.cardRadius)
+                            .fill(DriveStyle.link.opacity(0.06))
+                            .strokeBorder(DriveStyle.link, lineWidth: grid ? 2 : 0).allowsHitTesting(false)
+                    }
+                }
+                .overlay {
                     Button(action: toggle) {
-                        PickMark(checked: selected).frame(maxWidth: .infinity, maxHeight: .infinity,
+                        PickMark(checked: selected).padding(grid ? 6 : 0).frame(maxWidth: .infinity, maxHeight: .infinity,
                             alignment: grid ? .topTrailing : .trailing).contentShape(Rectangle())
                     }.buttonStyle(PressStyle()).accessibilityLabel(Text(verbatim: label))
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -176,7 +231,27 @@ struct Pickable<Content: View>: View {
     }
 }
 
+struct AvailableSpaceBadge: View {
+    let remaining: Int64
+    let requested: Int64?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        let exceeded = (requested ?? 0) > remaining
+        LocalizedText("%@ left", driveBytes(max(0, remaining)))
+            .driveFont(12, relativeTo: .caption, weight: .semibold)
+            .foregroundStyle(exceeded ? GlamoStyle.danger : DriveStyle.secondary)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background((exceeded ? GlamoStyle.danger : DriveStyle.link).opacity(0.08), in: Capsule())
+            .fixedSize(horizontal: false, vertical: true).layoutPriority(typeSize.isAccessibilitySize ? 0 : 1)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var selectionBottomPadding: CGFloat = 10
+}
+
 struct SelectionBar: View {
+    @Environment(\.selectionBottomPadding) private var bottomPadding
     let count: Int
     let total: Int
     let size: Int64?
@@ -185,23 +260,71 @@ struct SelectionBar: View {
     let remove: () -> Void
     var movable = true
     var allReady = true
+    var cancel: () -> Void
+
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Button(action: all) { LocalizedText(count == total && total > 0 ? "Deselect all" : "Select all").frame(minHeight: 44) }
-                    .disabled(!allReady || total == 0).opacity(allReady ? 1 : 0.5)
-                    .buttonStyle(PressStyle()).foregroundStyle(DriveStyle.link)
-                Spacer()
-                Text(verbatim: "\(count) / \(total)" + (size.map { " · " + driveBytes($0) } ?? ""))
-                    .font(.glam(.footnote)).monospacedDigit()
-                    .contentTransition(.numericText(value: Double(count)))
-                    .driveAnimation(count, duration: 0.16)
+        DriveDialogActions {
+            Button(action: move) {
+                HStack(spacing: 10) {
+                    Glyph(symbol: .move, size: 18, tint: DriveStyle.ink)
+                    LocalizedText("Move")
+                }
+                .driveFont(15.36, relativeTo: .body, weight: .semibold).foregroundStyle(DriveStyle.ink)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(.white, in: Capsule())
+                .overlay(Capsule().strokeBorder(DriveStyle.dialogEdge, lineWidth: 0.7))
+            }.buttonStyle(PressStyle()).disabled(count == 0 || !movable).opacity(count == 0 || !movable ? 0.5 : 1)
+            Button(action: remove) {
+                HStack(spacing: 10) {
+                    Glyph(symbol: .trash, size: 18, tint: GlamoStyle.danger)
+                    LocalizedText("Delete")
+                }
+                .driveFont(15.36, relativeTo: .body, weight: .semibold).foregroundStyle(GlamoStyle.danger)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Color(red: 1, green: 0.94, blue: 0.95), in: Capsule())
+                .overlay(Capsule().strokeBorder(GlamoStyle.danger.opacity(0.22)))
+            }.buttonStyle(PressStyle()).disabled(count == 0).opacity(count == 0 ? 0.5 : 1)
+        }
+        .padding(.horizontal, DriveStyle.pageInset).padding(.top, 9).padding(.bottom, bottomPadding)
+        .background(DriveStyle.background)
+        .preference(key: SelectionTitle.self, value: AnyView(heading))
+    }
+
+    private var heading: some View {
+        HStack(spacing: 4) {
+            Button(action: cancel) {
+                LocalizedText("Cancel").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
-            DriveDialogActions {
-                Button(action: move) { LocalizedText("Move to folder") }.buttonStyle(DriveDialogButtonStyle()).disabled(count == 0 || !movable)
-                Button(action: remove) { LocalizedText("Delete") }.buttonStyle(DriveDialogButtonStyle(destructive: true)).disabled(count == 0)
-            }
-        }.padding(.horizontal, DriveStyle.pageInset).padding(.bottom, 8).background(.regularMaterial)
+            VStack(spacing: 3) {
+                LocalizedText("%@ selected", count.formatted()).driveFont(18, relativeTo: .headline, weight: .bold)
+                    .foregroundStyle(DriveStyle.ink)
+                if let size, count > 0 {
+                    Text(verbatim: driveBytes(size)).font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                }
+            }.frame(maxWidth: .infinity).multilineTextAlignment(.center)
+            Button(action: all) {
+                LocalizedText(count == total && total > 0 ? "Deselect all" : "Select all")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+            }.disabled(!allReady || total == 0).opacity(allReady ? 1 : 0.5)
+        }.buttonStyle(PressStyle()).foregroundStyle(DriveStyle.link).font(.glam(.subheadline, weight: .semibold))
+            .padding(.horizontal, DriveStyle.pageInset).frame(maxWidth: 680, minHeight: 60)
+            .frame(maxWidth: .infinity).background(DriveStyle.background)
+    }
+}
+
+private struct SelectionTitle: PreferenceKey {
+    static var defaultValue: AnyView? { nil }
+    static func reduce(value: inout AnyView?, nextValue: () -> AnyView?) { value = nextValue() ?? value }
+}
+
+struct FileSelectionActive: PreferenceKey {
+    static var defaultValue: Bool { false }
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = nextValue() || value }
+}
+
+extension View {
+    func selectionTitleHost() -> some View {
+        overlayPreferenceValue(SelectionTitle.self, alignment: .top) { view in view }
     }
 }
 
@@ -316,19 +439,66 @@ struct DriveSwipe<Content: View>: View {
 
 struct FileSkeleton: View {
     var grid = false
+    var home = false
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var pulse = false
-    var body: some View {
-        LazyVGrid(columns: grid ? DriveStyle.fileColumns : [GridItem(.flexible())], spacing: 12) {
-            ForEach(0..<6, id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 14).fill(DriveStyle.secondary.opacity(pulse ? 0.06 : 0.14))
-                    .frame(height: grid ? 160 : 60)
+    private let titles: [CGFloat] = [0.72, 0.84, 0.64, 0.78, 0.68, 0.80]
+    private let details: [CGFloat] = [0.42, 0.50, 0.38, 0.46, 0.44, 0.40]
+
+    private func bar(_ height: CGFloat, fraction: CGFloat = 1, radius: CGFloat = 8) -> some View {
+        GeometryReader { area in
+            RoundedRectangle(cornerRadius: radius)
+                .fill(Color(red: 229/255, green: 234/255, blue: 243/255))
+                .frame(width: area.size.width * fraction)
+                .opacity(pulse ? 0.58 : 1)
+        }.frame(height: height)
+    }
+
+    private func rows(_ count: Int, wide: Bool = false) -> some View {
+        VStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { index in
+                HStack(spacing: 8) {
+                    bar(wide ? 56 : 50, radius: 10).frame(width: wide ? 92 : 50)
+                    VStack(spacing: 7) {
+                        bar(13, fraction: titles[index])
+                        bar(10, fraction: details[index]).opacity(0.72)
+                    }
+                    bar(22, radius: 11).frame(width: 22)
+                }.frame(minHeight: 68)
+                if index + 1 < count { Divider() }
             }
-        }.accessibilityElement(children: .ignore).accessibilityLabel("Loading…")
-            .onAppear { if !reduce { withAnimation(.easeInOut(duration: 0.7).repeatForever()) { pulse = true } } }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if grid {
+                LazyVGrid(columns: DriveStyle.fileColumns, spacing: 12) {
+                    ForEach(0..<6, id: \.self) { index in
+                        VStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 11).fill(Color(red: 229/255, green: 234/255, blue: 243/255))
+                                .aspectRatio(1.6, contentMode: .fit).opacity(pulse ? 0.58 : 1)
+                            VStack(spacing: 6) {
+                                bar(13, fraction: titles[index])
+                                bar(10, fraction: details[index]).opacity(0.72)
+                            }.padding(2).padding(.top, 2)
+                        }.padding(8).driveCard()
+                    }
+                }
+            } else if home {
+                VStack(alignment: .leading, spacing: 10) {
+                    bar(18).frame(width: 128)
+                    rows(3)
+                    bar(18).frame(width: 112).padding(.top, 12)
+                    rows(2, wide: true)
+                }
+            } else { rows(6) }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Loading…")
+        .onAppear { if !reduce { withAnimation(.easeInOut(duration: 0.7).repeatForever()) { pulse = true } } }
     }
 }
-
 
 private struct SelectionPreference: PreferenceKey {
     static var defaultValue: AnyView? { nil }
@@ -336,7 +506,8 @@ private struct SelectionPreference: PreferenceKey {
 }
 extension View {
     func selectionDock(_ show: Bool, @ViewBuilder content: () -> some View) -> some View {
-        padding(.bottom, show ? 146 : 0)
+        padding(.bottom, show ? 84 : 0)
+            .preference(key: FileSelectionActive.self, value: show)
             .preference(key: SelectionPreference.self, value: show ? AnyView(content()) : nil)
     }
     func selectionHost(inset: CGFloat = 0) -> some View {
@@ -352,17 +523,115 @@ extension View {
 }
 
 extension View {
-    func driveBatchDialog<Panel: View>(isPresented: Binding<Bool>, onDismiss: @escaping () -> Void,
+    func driveBatchDialog<Panel: View>(isPresented: Binding<Bool>, bottom: Bool, onDismiss: @escaping () -> Void,
                                        @ViewBuilder content: @escaping () -> Panel) -> some View {
         background {
             Color.clear
                 .allowsHitTesting(false)
-                .driveDialog(isPresented: isPresented, onDismiss: onDismiss, content: content)
+                .driveDialog(isPresented: isPresented, bottom: bottom, onDismiss: onDismiss, content: content)
                 .transaction {
                     $0.animation = nil
                     $0.disablesAnimations = true
                 }
         }
+    }
+}
+
+private struct MoveSummary: View {
+    let name: String
+
+    var body: some View {
+        LocalizedText("Moving %@", name).driveFont(14, relativeTo: .subheadline)
+            .lineLimit(2).foregroundStyle(DriveStyle.link)
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .background(DriveStyle.link.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct MoveRootRow: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Glyph(symbol: .driveFolder, size: 20, tint: DriveStyle.secondary)
+                .frame(width: 23)
+            LocalizedText(name).driveFont(15.36, relativeTo: .body)
+            Spacer(minLength: 4)
+            LocalizedText("Current location").driveFont(12, relativeTo: .caption)
+        }
+        .padding(.horizontal, 5).frame(minHeight: 52)
+        .foregroundStyle(DriveStyle.secondary)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct RemovalWarning: View {
+    let message: String
+    var includesCloudFolders = false
+
+    var body: some View {
+        LocalizedText(message)
+            .driveFont(13.76, relativeTo: .footnote).lineSpacing(3.5)
+            .foregroundStyle(Color(red: 158 / 255, green: 35 / 255, blue: 48 / 255))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: includesCloudFolders ? 80 : 60, alignment: .leading)
+            .background(Color(red: 1, green: 243 / 255, blue: 244 / 255), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct BatchHeading: View {
+    var local = false
+    let deleting: Bool
+    let count: Int
+    let folders: Int
+    let bytes: Int64?
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                if count == 1 {
+                    LocalizedText(deleting ? "Delete" : "Move to folder")
+                } else {
+                    LocalizedText(deleting ? (local ? "Remove %@ items?" : "Delete %@ items?") : "Move %@ items", String(count))
+                }
+                Spacer()
+                ModalCloseButton(action: close)
+            }.driveFont(18, relativeTo: .headline, weight: .bold)
+            if count > 1 && deleting {
+                let counts = L10n.format("Folders: %@ · Files: %@", [String(folders), String(count - folders)])
+                let amount = bytes.map { " (" + driveBytes($0) + ")" } ?? ""
+                LocalizedText(local ? "%@ will be removed from this device." : "%@ will be deleted from your cloud drive.", counts + amount)
+                    .dialogMessageStyle().frame(minHeight: 45.8, alignment: .topLeading)
+            } else if count > 1 {
+                HStack {
+                    if let bytes {
+                        LocalizedText("Moving %@", L10n.format("%@ items", [String(count)]) + " (" + driveBytes(bytes) + ")")
+                            .driveFont(14, relativeTo: .subheadline).foregroundStyle(DriveStyle.link)
+                    }
+                    Spacer(minLength: 4)
+                    LocalizedText("Folders: %@ · Files: %@", String(folders), String(count - folders))
+                }.driveFont(11.4, relativeTo: .caption).foregroundStyle(DriveStyle.secondary)
+                    .padding(.horizontal, 12).padding(.vertical, 9).frame(minHeight: 36).background(DriveStyle.link.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+}
+
+struct BatchFolderButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Glyph(symbol: .driveAdd, size: 20, tint: DriveStyle.link)
+                LocalizedText("New folder").driveFont(15.36, relativeTo: .body, weight: .semibold).foregroundStyle(DriveStyle.link)
+                Spacer()
+                Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary).rotationEffect(.degrees(180))
+            }.padding(.horizontal, 5).frame(minHeight: 52).contentShape(Rectangle())
+        }.buttonStyle(PressStyle())
     }
 }
 
@@ -390,25 +659,33 @@ struct LocalBatchPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            LocalizedText(deleting ? "Delete" : "Move to folder").font(.glam(.title2, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
             let count = items.count + offline.count
+            let folderCount = items.filter { if case .folder = $0 { return true }; return false }.count
+            BatchHeading(local: true, deleting: deleting, count: count, folders: folderCount,
+                         bytes: library.batchSize(items, offline: Set(offline.map(\.id))), close: closePanel)
             if count == 1, let clip = offline.first {
-                Text(verbatim: clip.title.driveTitle).lineLimit(2)
+                if deleting { Text(verbatim: clip.title.driveTitle).lineLimit(2) }
+                else { MoveSummary(name: clip.title.driveTitle).padding(.top, 5) }
             } else if count == 1, let item = items.first {
-                switch item {
-                case .file(let file): Text(verbatim: file.displayName.driveTitle).lineLimit(2)
-                case .folder(let folder): Text(verbatim: folder.name).lineLimit(2)
+                let name = switch item {
+                case .file(let file): file.displayName.driveTitle
+                case .folder(let folder): folder.name
                 }
-            } else { LocalizedText("%@ items", String(count)).font(.glam(.subheadline)) }
+                if deleting { Text(verbatim: name).lineLimit(2) }
+                else { MoveSummary(name: name).padding(.top, 5) }
+            }
             if deleting {
-                let folderCount = items.filter { if case .folder = $0 { return true }; return false }.count
-                if folderCount == 0 {
-                    LocalizedText("Remove the selected files from this device? The originals in Photos or Files will not be deleted.")
-                } else if folderCount == count {
-                    LocalizedText("Files and subfolders will move up one level. No files will be deleted.")
+                let message = folderCount == 0
+                    ? "Remove the selected files from this device? The originals in Photos or Files will not be deleted."
+                    : folderCount == count
+                    ? "Files and subfolders will move up one level. No files will be deleted."
+                    : "Local files will be removed. Folder contents move to the parent folder."
+                if count > 1 {
+                    RemovalWarning(message: message)
                 } else {
-                    LocalizedText("Local files will be removed. Folder contents move to the parent folder.")
+                    LocalizedText(message).driveFont(16, relativeTo: .body).lineSpacing(3.5)
+                        .foregroundStyle(DriveStyle.secondary)
                 }
                 DriveDialogActions {
                     Button { closePanel() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
@@ -423,25 +700,42 @@ struct LocalBatchPanel: View {
                         }
                         finish()
                         closePanel()
-                    } label: { LocalizedText("Delete") }.buttonStyle(DriveDialogButtonStyle(destructive: true))
+                    } label: {
+                        if count > 1 { LocalizedText("Remove (%@)", String(count)) }
+                        else { LocalizedText("Delete") }
+                    }.buttonStyle(DriveDialogButtonStyle(destructive: true))
                 }
             } else {
-                FolderTrail(labels: [L10n.text("On this device")] + library.folderPath(to: target).map(\.name)) { i in
-                    let path = library.folderPath(to: target)
-                    guard i <= path.count else { return }
-                    target = i == 0 ? nil : path[i-1].id
+                if target != nil {
+                    FolderTrail(labels: [L10n.text("On this device")] + library.folderPath(to: target).map(\.name)) { i in
+                        let path = library.folderPath(to: target)
+                        guard i <= path.count else { return }
+                        target = i == 0 ? nil : path[i-1].id
+                    }
                 }
-                ForEach(library.folders.filter { $0.parentID == target }) { folder in
-                    let blocked = items.contains { $0.id == folder.id }
-                    Button { target = folder.id } label: {
-                        HStack {
-                            DriveFolderCover(url: library.folderCoverURL(folder.id)).frame(width: 38, height: 34)
-                            Text(verbatim: folder.name)
-                            Spacer()
-                            if folder.id == original { LocalizedText("Current location").font(.glam(.caption)) }
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(PressStyle()).disabled(blocked).opacity(blocked ? 0.38 : 1)
-                }
+                if !adding { BatchFolderButton { adding = true }.padding(.bottom, -10) }
+                VStack(spacing: 0) {
+                    if original == nil && target == nil { MoveRootRow(name: "On this device") }
+                    ForEach(library.folders.filter { $0.parentID == target }) { folder in
+                        let blocked = items.contains { $0.id == folder.id }
+                        Button { target = folder.id } label: {
+                            HStack {
+                                Glyph(symbol: .driveFolder, size: 18, tint: DriveStyle.link)
+                                Text(verbatim: folder.name)
+                                Spacer()
+                                if blocked { LocalizedText("Selected").font(.glam(.caption)) }
+                                else {
+                                    if folder.id == original { LocalizedText("Current location").font(.glam(.caption)) }
+                                    Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary).rotationEffect(.degrees(180))
+                                }
+                            }.padding(.horizontal, 5).frame(minHeight: 52).contentShape(Rectangle())
+                                .driveFont(15.36, relativeTo: .body)
+                                .overlay(alignment: .bottom) {
+                                    if folder.id != library.folders.last(where: { $0.parentID == target })?.id { Divider() }
+                                }
+                        }.buttonStyle(PressStyle()).disabled(blocked).opacity(blocked ? 0.38 : (folder.id == original ? 0.7 : 1))
+                    }
+                }.padding(.horizontal, 14).padding(.vertical, 4).driveCard()
                 if adding {
                     DriveNameForm(startingName: "", creatingFolder: true, cancel: { adding = false }) { value in
                         try library.createFolder(named: value, parentID: target)
@@ -449,19 +743,20 @@ struct LocalBatchPanel: View {
                         adding = false
                     }
                 } else {
-                    Button { adding = true } label: { LocalizedText("+ New folder") }.buttonStyle(DriveEmptyActionStyle())
-                    Button {
-                        do {
-                            try library.moveItems(items, into: target, offline: Set(offline.map(\.id)))
-                            finish()
-                            closePanel()
-                        } catch { self.error = error.localizedDescription }
-                    } label: { LocalizedText("Move here") }.buttonStyle(DrivePrimaryButtonStyle()).disabled(target == original || count == 0)
+                    if target != original && count > 0 {
+                        Button {
+                            do {
+                                try library.moveItems(items, into: target, offline: Set(offline.map(\.id)))
+                                finish()
+                                closePanel()
+                            } catch { self.error = error.localizedDescription }
+                        } label: { LocalizedText("Move here") }.buttonStyle(DrivePrimaryButtonStyle())
+                    }
                 }
-                Button { closePanel() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
                 if let error { ErrorNote(message: error) }
             }
-        }.padding(20)
+        }.preference(key: DriveDialogBottom.self, value: !deleting)
+            .padding(20)
     }
 }
 
@@ -524,20 +819,31 @@ struct CloudBatchPanel: View {
     private var destination: Int64 { path.last?.id ?? 0 }
     var body: some View {
         let pending = items.filter { !completed.contains($0.id) }
-        VStack(alignment: .leading, spacing: 14) {
-            LocalizedText(deleting ? "Delete" : "Move to folder").font(.glam(.title2, weight: .semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            let singleDeletion = deleting && pending.count == 1
+            if singleDeletion, let node = pending.first {
+                SheetHeading(title: node.isFolder ? "Delete folder?" : "Delete file?", inset: false) { dismiss() }.padding(.bottom, 5)
+            } else {
+                let sizes = pending.compactMap { capacity.storedSize($0) }
+                BatchHeading(deleting: deleting, count: pending.count, folders: pending.filter(\.isFolder).count,
+                             bytes: sizes.count == pending.count ? sizes.reduce(0, +) : nil) { dismiss() }
+            }
             if busy {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     LocalizedText("Please wait…")
                 }
-            } else if pending.count == 1, let file = pending.first {
-                Text(verbatim: file.displayTitle).lineLimit(2)
-            } else {
-                LocalizedText("%@ items", String(pending.count))
+            } else if !singleDeletion, pending.count == 1, let file = pending.first {
+                MoveSummary(name: file.displayTitle).padding(.top, 5)
             }
             if deleting {
-                LocalizedText("Remove selected items and their contents from your cloud drive?")
+                if singleDeletion, let node = pending.first {
+                    LocalizedText("%@ will be deleted from your cloud drive.", node.displayTitle).dialogMessageStyle()
+                } else {
+                    let includesFolders = pending.contains(where: \.isFolder)
+                    RemovalWarning(message: includesFolders ? "Selected folders and all files inside them will be deleted. Check the contents before continuing." : "Remove selected items and their contents from your cloud drive?",
+                                   includesCloudFolders: includesFolders)
+                }
                 DriveDialogActions {
                     Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
                     Button {
@@ -550,12 +856,22 @@ struct CloudBatchPanel: View {
                         }
                         finish()
                         dismiss()
-                    } label: { LocalizedText("Delete") }.buttonStyle(DriveDialogButtonStyle(destructive: true))
+                    } label: {
+                        if pending.count > 1 { LocalizedText("Delete (%@)", String(pending.count)) }
+                        else { LocalizedText("Delete") }
+                    }.buttonStyle(DriveDialogButtonStyle(destructive: true))
                 }
             } else {
-                FolderTrail(labels: [L10n.text("Cloud drive")] + path.map(\.name)) { index in path = Array(path.prefix(index)) }
-                CloudDestinationLevel(owner: owner, parentID: destination, excluded: -1,
-                                      blocked: Set(items.map(\.id)), isSubmitting: busy) { path.append($0) }.id(destination)
+                if !path.isEmpty {
+                    FolderTrail(labels: [L10n.text("Cloud drive")] + path.map(\.name)) { index in path = Array(path.prefix(index)) }
+                }
+                if !adding { BatchFolderButton { adding = true }.padding(.bottom, -10) }
+                VStack(spacing: 0) {
+                    if path.isEmpty && pending.first?.parentId == 0 { MoveRootRow(name: "Cloud drive") }
+                    CloudDestinationLevel(owner: owner, parentID: destination, excluded: -1,
+                                          blocked: Set(items.map(\.id)), currentLocation: pending.first?.parentId,
+                                          isSubmitting: busy) { path.append($0) }.id(destination)
+                }.padding(.horizontal, 12).padding(.vertical, 4).driveCard()
                 if adding {
                     DriveNameForm(startingName: "", creatingFolder: true, cancel: { adding = false }) { name in
                         update {
@@ -566,24 +882,25 @@ struct CloudBatchPanel: View {
                         }
                     }
                 } else {
-                    Button { adding = true } label: { LocalizedText("+ New folder") }.buttonStyle(DriveEmptyActionStyle())
-                    Button {
-                        update(finishesBatch: true) {
-                            let target = destination
-                            if let last = path.last { try capacity.requireUnlocked(last) }
-                            guard !pending.isEmpty, pending.allSatisfy({ capacity.canMove($0) && $0.parentId != target }) else { throw CloudSpaceError.unavailable }
-                            for node in pending {
-                                try await api.moveCloudNode(id: node.id, parentID: target, owner: owner)
-                                completed.insert(node.id)
+                    if !pending.isEmpty && !pending.contains(where: { $0.parentId == destination }) {
+                        Button {
+                            update(finishesBatch: true) {
+                                let target = destination
+                                if let last = path.last { try capacity.requireUnlocked(last) }
+                                guard !pending.isEmpty, pending.allSatisfy({ capacity.canMove($0) && $0.parentId != target }) else { throw CloudSpaceError.unavailable }
+                                for node in pending {
+                                    try await api.moveCloudNode(id: node.id, parentID: target, owner: owner)
+                                    completed.insert(node.id)
+                                }
                             }
-                        }
-                    } label: { LocalizedText("Move here") }.buttonStyle(DrivePrimaryButtonStyle())
-                        .disabled(pending.isEmpty || pending.contains { $0.parentId == destination } || capacity.isLocked(id: destination) != false)
+                        } label: { LocalizedText("Move here") }.buttonStyle(DrivePrimaryButtonStyle())
+                            .disabled(capacity.isLocked(id: destination) != false)
+                    }
                 }
-                Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
                 if let error { ErrorNote(message: error) }
             }
-        }.padding(20).disabled(busy || api.session?.userId != owner).interactiveDismissDisabled(busy)
+        }.preference(key: DriveDialogBottom.self, value: !deleting)
+            .padding(20).disabled(busy || api.session?.userId != owner).interactiveDismissDisabled(busy)
             .onChange(of: api.session?.userId) { _, value in if value != owner { dismiss() } }
     }
     private func update(finishesBatch: Bool = false, _ work: @escaping @MainActor () async throws -> Void) {
@@ -674,7 +991,7 @@ struct CloudMiniBar: View {
             IconButton(symbol: .close, label: "Close") { mini.close() }
         }.padding(8).frame(maxWidth: 560).background(.regularMaterial, in: Capsule())
         .onChange(of: canPlay, initial: true) { _, allowed in if !allowed { mini.close() } }
-        .driveDialog(isPresented: $queue) {
+        .driveDialog(isPresented: $queue, bottom: true) {
             VStack(alignment: .leading, spacing: 6) {
                 SheetHeading(title: "Play queue", inset: false) { queue = false }
                 if let notice { ErrorNote(message: notice) }

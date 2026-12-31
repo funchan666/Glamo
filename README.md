@@ -14,9 +14,11 @@ Open `Glamo.xcodeproj` and select the shared `Glamo` scheme. The minimum deploym
 
 - Imported videos are copied into the app's local library. Existing files are read from the same index. Folders, file names, and viewing positions live in that index.
 - Ecloud Plus removes ads. Plus also offers up to 10 TB of cloud storage and faster transfers. Cloud space uses the guest’s saved file sizes. The service sets the base storage, daily reward limit and space per reward for free accounts. The daily reset is 04:00 UTC. Local imports stay on the device. Uploading to the cloud requires a separate selection and confirmation. Open Plus to see available plans and restore purchases.
-- Both build configurations use the production bundle ID and the monthly and yearly Ecloud Plus products in `Glamo/Resources/Commerce.json`. StoreKit supplies the localized prices. The app reads the receipt verification setting from `getV2.ios.sandBoxTest`.
+- Both build configurations use the production monthly and yearly Ecloud Plus product IDs in `Glamo/Resources/Commerce.json`. StoreKit supplies the localized prices. The app reads the receipt verification setting from `getV2.ios.sandBoxTest`.
 
 ## Service configuration
+
+Debug and Release use `PRODUCT_BUNDLE_IDENTIFIER` from `Config/Glamo.xcconfig` for installation and signing. The 1.5.0 test build uses `im.seex.lobo`. The service package name stays `website.ecloudapp.drivefiles`. Restore the production bundle ID before running the App Store workflow.
 
 Both Debug and Release use `https://rnzxsw.ecloud.website` for the main API and `https://upload.ecloud.website` for upload requests. File parts go directly to the signed storage URLs returned by the upload service. The website, privacy policy, and terms point to `https://www.ecloud.website`.
 

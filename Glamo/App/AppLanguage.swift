@@ -127,13 +127,13 @@ struct LanguagePicker: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .padding(.vertical, 4).driveCard()
         .foregroundStyle(GlamoStyle.ink)
     }
 
     private func option<Label: View>(_ code: String, @ViewBuilder label: () -> Label) -> some View {
         let selected = languageCode == code
-        let name = label().font(.glam(.body, weight: .medium)).foregroundStyle(selected ? DriveStyle.link : DriveStyle.ink)
+        let name = label().driveFont(15, relativeTo: .body, weight: selected ? .semibold : .regular).foregroundStyle(selected ? DriveStyle.link : DriveStyle.ink)
         let selection = Glyph(symbol: .check, size: 22, tint: DriveStyle.link)
         return Button { languageCode = code } label: {
             Group {
@@ -146,7 +146,7 @@ struct LanguagePicker: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())

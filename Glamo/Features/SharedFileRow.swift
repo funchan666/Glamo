@@ -58,7 +58,7 @@ struct CloudResourcePreview: View {
                     .environment(\.sharedPreviewOwner, owner)
                     .environment(\.ownedCloudPlayback, owned)
             } else if allowed, locked != true, let resource = resolved, let url = resource.documentURL {
-                CloudFilePreview(url: url, title: item.title.driveTitle, audio: resource.mediaKind == .audio)
+                CloudFilePreview(url: url, title: item.title.driveTitle, audio: resource.mediaKind == .audio, cover: resource.coverURL)
             } else {
                 CloudMediaStatus(title: item.title.driveTitle, loading: "Preparing file…", error: error,
                                 retry: resolved == nil ? { attempt += 1 } : nil)
@@ -96,7 +96,25 @@ struct CloudResourcePreview: View {
     }
 }
 
+private struct PhotoNavigation {
+    let index: Int
+    let count: Int
+    let move: (Int) -> Void
+}
+
+private struct PhotoToolbarVisible: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 struct CloudPhotoPreview: View {
+    @Environment(\.photoNavigation) private var navigation
+    @Environment(\.previewActions) private var actions
+    @EnvironmentObject private var capacity: CloudSpaceStore
+    @EnvironmentObject private var commerce: CommerceStore
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var transfers: DriveTransfers
+    @EnvironmentObject private var feedback: DriveFeedback
     let url: URL
     let title: String
     let owner: String
@@ -109,8 +127,9 @@ struct CloudPhotoPreview: View {
 
     var body: some View {
         GeometryReader { container in
-            VStack(spacing: 8) {
-                CloudMediaHeader(title: title, showsActions: true)
+            let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
+            VStack(spacing: 0) {
+                CloudMediaHeader(title: title, showsActions: true, overPhoto: true, fileExtension: url.pathExtension)
                 if owner == api.session?.userId.value {
                     AsyncImage(url: url) { phase in
                         switch phase {
@@ -142,21 +161,61 @@ struct CloudPhotoPreview: View {
                         @unknown default: EmptyView()
                         }
                     }.id(attempt)
-                    Button {
-                        zoom = zoom == 1 ? 2 : 1
-                    } label: {
-                        HStack(spacing: 10) {
-                            Glyph(symbol: .driveExpand, size: 16, tint: .white)
-                            Text(zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-                        }.padding(.horizontal, 18).frame(minHeight: 44).background(.white.opacity(0.16), in: Capsule())
-                    }.buttonStyle(PressStyle()).accessibilityLabel("Zoom")
-                        .opacity(loaded ? 1 : 0).disabled(!loaded).accessibilityHidden(!loaded)
+                    .overlay(alignment: .bottom) {
+                        if let message = feedback.message {
+                            Text(verbatim: message).padding(12).background(.regularMaterial, in: Capsule())
+                                .padding(.bottom, 10).allowsHitTesting(false)
+                        }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { paging; Spacer(minLength: 0); tools }
+                        VStack(spacing: 4) { paging; HStack(spacing: 10) { tools } }
+                    }
+                    .padding(.horizontal, DriveStyle.pageInset).padding(.top, 9)
+                    .padding(.bottom, pane.bottom == 0 ? -DriveStyle.bottomOverlap(container.safeAreaInsets.bottom, inset: 20) : 0)
                 }
-            }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
+            }
+            .padding(.top, pane.top == 0 ? DriveStyle.headerClearance(container) : 0)
+            .padding(pane)
         }
-        .glamoScreenBackground(.black).foregroundStyle(.white).preferredColorScheme(.dark)
+        .preference(key: PhotoToolbarVisible.self, value: true)
+        .glamoScreenBackground(DriveStyle.mediaBackground).foregroundStyle(.white).preferredColorScheme(.dark)
         .onChange(of: url) { _, _ in loaded = false; zoom = 1 }
         .onChange(of: api.session?.userId.value) { _, value in if value != owner { dismiss() } }
+    }
+
+    @ViewBuilder private var paging: some View {
+        if let navigation {
+            HStack(spacing: 6) {
+                IconButton(symbol: .back, label: "Previous", tint: .white, glyphSize: 20) { navigation.move(-1) }
+                    .background(.white.opacity(0.16), in: Circle()).disabled(navigation.index == 0)
+                Text(verbatim: "\(navigation.index + 1) / \(navigation.count)").monospacedDigit()
+                    .driveFont(13.12, relativeTo: .caption, weight: .semibold)
+                    .fixedSize().frame(minWidth: 44)
+                IconButton(symbol: .back, label: "Next", tint: .white, glyphSize: 20) { navigation.move(1) }
+                    .background(.white.opacity(0.16), in: Circle()).rotationEffect(.degrees(180))
+                    .disabled(navigation.index + 1 == navigation.count)
+            }
+        }
+    }
+
+    @ViewBuilder private var tools: some View {
+        Button { zoom = zoom == 1 ? 2 : 1 } label: {
+            Text(zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                .driveFont(13.76, relativeTo: .footnote).fixedSize().padding(.horizontal, 11)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle()).accessibilityLabel("Zoom")
+        .accessibilityValue(Text(zoom, format: .percent.precision(.fractionLength(0))))
+        .opacity(loaded ? 1 : 0).disabled(!loaded).accessibilityHidden(!loaded)
+        if case let .owned(node, account) = actions, let label = node.downloadActionTitle,
+           api.session?.userId == account, capacity.isLocked(node) == false {
+            IconButton(symbol: .download, label: label, tint: .white, glyphSize: 20) {
+                guard api.session?.userId == account, capacity.isLocked(node) == false else { return }
+                _ = transfers.submit(.download(node, owner: account, api: api, capacity: capacity,
+                                               commerce: commerce, library: library), feedback: feedback)
+            }.background(.white.opacity(0.16), in: Circle())
+        }
     }
 }
 
@@ -170,48 +229,81 @@ private enum PreviewActionsKey: EnvironmentKey {
 }
 
 private extension EnvironmentValues {
+    @Entry var photoNavigation: PhotoNavigation? = nil
+    @Entry var previewPosition: String? = nil
     var previewActions: PreviewActions? {
         get { self[PreviewActionsKey.self] }
         set { self[PreviewActionsKey.self] = newValue }
     }
 }
 
+struct CloudPreviewDetails: View {
+    let title: String
+    let bytes: Int64?
+    let fileExtension: String
+    let photo: Bool
+    var audio = false
+    let close: () -> Void
+
+    private var kind: String {
+        let suffix = fileExtension.count <= 8 && fileExtension.allSatisfy { $0.isLetter || $0.isNumber }
+            ? fileExtension.uppercased() : ""
+        let category = photo ? L10n.text("Photo") : audio ? L10n.text("Audio") : ""
+        return [category, suffix].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeading(title: "File details", inset: false, close: close).padding(.bottom, 5)
+            Text(verbatim: title).driveFont(16, relativeTo: .body, weight: .bold)
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            if let bytes, bytes > 0 {
+                Text(verbatim: driveBytes(bytes)).driveFont(13, relativeTo: .footnote)
+                    .foregroundStyle(photo ? Color.white.opacity(0.76) : DriveStyle.secondary)
+            }
+            if !kind.isEmpty { Text(verbatim: kind).driveFont(16, relativeTo: .body) }
+            Button(action: close) { LocalizedText("Done") }.buttonStyle(DriveDialogButtonStyle(primary: true))
+        }.padding(20).preference(key: DriveMediaMenu.self, value: photo)
+    }
+}
+
 struct CloudMediaHeader: View {
     let title: String
     var showsActions = false
+    var overPhoto = false
+    var fileExtension = ""
+    var isAudio = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.previewActions) private var actions
+    @Environment(\.previewPosition) private var position
     @State private var options = false
-    @State private var toast: String?
 
     var body: some View {
         HStack(spacing: 12) {
             IconButton(symbol: .back, label: "Back", tint: .primary, glass: true) { dismiss() }
-            DriveInlineTitle(text: title).driveFont(18, relativeTo: .headline, weight: .semibold)
-                .frame(maxWidth: .infinity)
+            VStack(spacing: 3) {
+                DriveInlineTitle(text: isAudio ? L10n.text("Audio") : title)
+                    .driveFont(18, relativeTo: .headline, weight: .bold)
+                if let position {
+                    Text(verbatim: position).driveFont(13, relativeTo: .caption).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth: .infinity)
             if showsActions, let actions {
                 IconButton(symbol: .driveMore, label: "File options", tint: .primary, glass: true) { options = true }
-                    .driveDialog(isPresented: $options) {
+                    .driveDialog(isPresented: $options, bottom: true) {
                         switch actions {
                         case let .owned(node, owner):
-                            CloudDriveEditor(owner: owner, parentID: node.parentId, node: node)
+                            CloudDriveEditor(owner: owner, parentID: node.parentId, node: node, mediaPreview: overPhoto)
                         case .shared(let bytes):
-                            VStack(alignment: .leading, spacing: 14) {
-                                SheetHeading(title: "File details", inset: false) { options = false }
-                                Text(verbatim: title).font(.glam(.headline))
-                                if let bytes, bytes > 0 { Text(verbatim: driveBytes(bytes)).foregroundStyle(DriveStyle.secondary) }
-                                Button {
-                                    UIPasteboard.general.string = title
-                                    toast = "File name copied"
-                                } label: { LocalizedText("Copy file name") }
-                                .buttonStyle(DriveDialogButtonStyle(primary: true))
-                            }.padding(20).modifier(ToastOverlay(message: $toast))
+                            CloudPreviewDetails(title: title, bytes: bytes, fileExtension: fileExtension,
+                                                photo: overPhoto, audio: isAudio) { options = false }
                         }
                     }
             } else {
                 Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
-        }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, 6)
+        }.padding(.horizontal, DriveStyle.pageInset).frame(minHeight: 60)
     }
 }
 
@@ -268,6 +360,7 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
     @ViewBuilder let page: (Item) -> Page
     @State private var current: Item.ID?
     @State private var interacting = false
+    @State private var photoToolbar = false
     @Environment(\.layoutDirection) private var direction
     @GestureState private var drag: CGFloat = 0
     @State private var showHint = true
@@ -280,9 +373,12 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
             if items.indices.contains(index) {
                 let item = items[index]
                 page(item)
+                    .environment(\.previewPosition, items.count > 1 ? "\(index + 1) / \(items.count)" : nil)
+                    .environment(\.photoNavigation, items.count > 1 ? PhotoNavigation(index: index, count: items.count, move: move) : nil)
                     .id(item.id)
+                    .onPreferenceChange(PhotoToolbarVisible.self) { photoToolbar = $0 }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if items.count > 1 {
+                        if items.count > 1 && !photoToolbar {
                             HStack(spacing: 22) {
                                 IconButton(symbol: .back, label: "Previous", tint: .white) { move(-1) }
                                     .disabled(index == 0)
@@ -295,7 +391,7 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
                         }
                     }
                     .overlay(alignment: .bottom) {
-                        if showHint && items.count > 1 && !interacting {
+                        if showHint && items.count > 1 && !interacting && !photoToolbar {
                             LocalizedText("Swipe left or right for another file").font(.glam(.footnote))
                                 .foregroundStyle(.white).padding(12).background(.black.opacity(0.72), in: Capsule())
                                 .padding(.bottom, 66).padding(.horizontal, 20).allowsHitTesting(false)
@@ -328,7 +424,7 @@ struct FilePreviewPager<Item: Identifiable, Page: View>: View {
                         }
                     }
             }
-        }.glamoScreenBackground(.black)
+        }.glamoScreenBackground(DriveStyle.mediaBackground)
     }
 
     private func move(_ offset: Int) {
@@ -366,7 +462,7 @@ struct OwnedPreviewPage: View {
                                         return clip
                                     })
                 } else if let url = verified.documentURL {
-                    CloudFilePreview(url: url, title: verified.displayTitle, audio: verified.isAudio)
+                    CloudFilePreview(url: url, title: verified.displayTitle, audio: verified.isAudio, cover: verified.coverURL)
                 }
             } else {
                 CloudMediaStatus(title: node.name, loading: "Preparing file…", error: error, retry: { attempt += 1 })

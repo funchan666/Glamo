@@ -8,16 +8,13 @@ struct VideoSearchRequest: Identifiable {
 struct VideoSearchGuideSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 8) {
-                Glyph(symbol: .help, size: 22, tint: DriveStyle.link).accessibilityHidden(true)
-                LocalizedText("Search your files").font(.glam(.headline)).accessibilityAddTraits(.isHeader)
-            }
-            FeatureRow(symbol: .search, title: "Search files", detail: "Search by name across folders on this device and in your cloud drive.")
-            FeatureRow(symbol: .link, title: "Copy the URL", detail: "Copy the file link from the share menu or address bar.")
-            FeatureRow(symbol: .copy, title: "Paste it here", detail: "Paste an https:// share link to open its files.")
-            FeatureRow(symbol: .driveFolder, title: "Choose files", detail: "Save files to open them in Files, or preview them here with Ecloud Plus.")
-            ActionButton(title: "Got it") { dismiss() }
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeading(title: "How to search", inset: false) { dismiss() }.padding(.bottom, 5)
+            Text(verbatim: L10n.text("Paste an https:// share link to open its files.") + " " + L10n.text("Search by name across folders on this device and in your cloud drive."))
+                .driveFont(16, relativeTo: .body).lineSpacing(3.5).foregroundStyle(DriveStyle.secondary)
+                .fixedSize(horizontal: false, vertical: true).frame(minHeight: 91.5, alignment: .topLeading)
+            Button { dismiss() } label: { LocalizedText("Search files") }
+                .buttonStyle(DriveDialogButtonStyle(primary: true))
         }
         .padding(20).foregroundStyle(DriveStyle.ink)
     }

@@ -23,6 +23,7 @@ enum ModelContractChecks {
         try checkAdFrequencyLimits(decoder: decoder)
         try checkCloudPolicy(decoder: decoder)
         try checkUploadParts(decoder: decoder)
+        try checkFolderUploads(decoder: decoder)
         try checkCloudDownloadSources(decoder: decoder)
         try checkDownloadResponses()
         try checkCloudSizes(decoder: decoder)
@@ -54,6 +55,32 @@ enum ModelContractChecks {
         precondition(restoredBilling.verificationFields["iosVerifyShareKey"] as? String == "test-verification-key")
         precondition(restoredBilling.verificationFields["sandBoxTest"] as? Bool == true)
         print("PASS: URL schemes, entitlement timestamps, ad intervals, rolling ad limits, cloud uploads and downloads, optional billing configuration")
+    }
+
+    static func checkFolderUploads(decoder: JSONDecoder) throws {
+        let files = FileManager.default
+        let base = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? files.removeItem(at: base) }
+        let root = base.appendingPathComponent("Trip", isDirectory: true)
+        try files.createDirectory(at: root.appendingPathComponent("Sub/Empty"), withIntermediateDirectories: true)
+        for path in ["Day.txt", "Sub/Day.txt", ".hidden"] {
+            try Data(path.utf8).write(to: root.appendingPathComponent(path))
+        }
+        try files.createSymbolicLink(at: root.appendingPathComponent("Loop"), withDestinationURL: root)
+        let selection = try UploadFolder(root)
+        precondition(selection.files.map(selection.relativePath) == ["Trip/Day.txt", "Trip/Sub/Day.txt"])
+        precondition(selection.directories.map(selection.relativePath) == ["Trip", "Trip/Sub", "Trip/Sub/Empty"])
+        let empty = try UploadFolder(root.appendingPathComponent("Sub/Empty", isDirectory: true))
+        precondition(empty.files.isEmpty && empty.directories.count == 1)
+        let records = selection.files.map {
+            UploadReceipt(id: UUID(), name: selection.relativePath($0), date: Date(), status: .completed)
+        } + [UploadReceipt(id: UUID(), name: "Pending.txt", date: Date(), status: .interrupted)]
+        let encoded = try JSONEncoder().encode(records)
+        let restored = try decoder.decode([UploadReceipt].self, from: encoded)
+        precondition(restored.map(\.id) == records.map(\.id))
+        precondition(restored.map(\.name) == ["Trip/Day.txt", "Trip/Sub/Day.txt", "Pending.txt"])
+        precondition(restored.map(\.failed) == [false, false, true])
+        precondition(UploadReceipt.key(ServiceID("1")) != UploadReceipt.key(ServiceID("2")))
     }
 
     private static func checkUploadParts(decoder: JSONDecoder) throws {

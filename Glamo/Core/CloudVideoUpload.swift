@@ -1,6 +1,39 @@
 import CryptoKit
 import Foundation
 
+@MainActor final class TransferPause {
+    private(set) var paused = false
+    private weak var current: URLSessionTask?
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func attach(_ task: URLSessionTask) {
+        guard current !== task, task.state == .running || task.state == .suspended else { return }
+        current = task
+        if paused { task.suspend() }
+    }
+
+    func setPaused(_ value: Bool) {
+        guard value != paused else { return }
+        paused = value
+        if value {
+            current?.suspend()
+        } else {
+            if current?.state == .suspended { current?.resume() }
+            let pending = waiter
+            waiter = nil
+            pending?.resume()
+        }
+    }
+
+    func checkpoint() async throws {
+        while paused {
+            try Task.checkCancellation()
+            await withCheckedContinuation { waiter = $0 }
+        }
+        try Task.checkCancellation()
+    }
+}
+
 enum TransferRestriction: Error {
     case upload, sharing
 }
@@ -13,7 +46,7 @@ struct TransferLimits {
 
     init(plus: Bool, policy: CloudStoragePolicy?) {
         rate = plus ? nil : policy?.uploadBytesPerSecond ?? 37_500
-        maximum = plus ? nil : Int64(policy?.uploadMaxBytes ?? 100_000_000)
+        maximum = plus ? nil : Int64(policy?.uploadMaxBytes ?? 2_000_000_000)
         activeLinks = plus ? nil : policy?.maxActiveShareLinks ?? 3
     }
 
@@ -43,6 +76,75 @@ enum CloudVideoUploadError: LocalizedError {
     }
 }
 
+struct UploadReceipt: Codable, Identifiable {
+    enum Status: String, Codable {
+        case interrupted, failed, cancelled, uncertain, completed
+
+        var title: String {
+            switch self {
+            case .interrupted: "Upload interrupted. Select the file again."
+            case .failed: "Couldn’t upload to Ecloud"
+            case .cancelled: "Cancelled"
+            case .uncertain: "Ecloud couldn’t confirm this upload."
+            case .completed: "Uploaded to Ecloud"
+            }
+        }
+    }
+
+    let id: UUID
+    let name: String
+    let date: Date
+    let status: Status
+    var failed: Bool { status != .completed && status != .cancelled }
+
+    static func key(_ owner: ServiceID) -> String { "Ecloud.uploadHistory.v1." + owner.value }
+}
+
+final class UploadFolder: Sendable {
+    let root: URL
+    let directories: [URL]
+    let files: [URL]
+    private let scoped: Bool
+
+    init(_ root: URL) throws {
+        self.root = root
+        scoped = root.startAccessingSecurityScopedResource()
+        do {
+            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .isAliasFileKey]
+            let info = try root.resourceValues(forKeys: keys)
+            guard info.isDirectory == true, info.isSymbolicLink != true, info.isAliasFile != true,
+                  info.isPackage != true, root.lastPathComponent != "/" else { throw CloudVideoUploadError.invalidFile }
+            var directories = [root]
+            var files = [URL]()
+            var index = 0
+            while index < directories.count {
+                try Task.checkCancellation()
+                let entries = try FileManager.default.contentsOfDirectory(at: directories[index],
+                    includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+                for url in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                    try Task.checkCancellation()
+                    let values = try url.resourceValues(forKeys: keys)
+                    guard values.isSymbolicLink != true, values.isAliasFile != true, values.isPackage != true else { continue }
+                    if values.isDirectory == true { directories.append(url) }
+                    else if values.isRegularFile == true { files.append(url) }
+                }
+                index += 1
+            }
+            self.directories = directories
+            self.files = files
+        } catch {
+            if scoped { root.stopAccessingSecurityScopedResource() }
+            throw error
+        }
+    }
+
+    deinit { if scoped { root.stopAccessingSecurityScopedResource() } }
+
+    func relativePath(_ file: URL) -> String {
+        file.pathComponents.dropFirst(max(0, root.pathComponents.count - 1)).joined(separator: "/")
+    }
+}
+
 struct CloudUploadCheckpoint {
     let owner: ServiceID
     let name: String
@@ -53,7 +155,7 @@ struct CloudUploadCheckpoint {
 }
 
 extension APIClient {
-    func uploadCloudFile(file: URL, name: String, owner: ServiceID, parentID: Int64 = 0, limits: TransferLimits, available: Int64,
+    func uploadCloudFile(file: URL, name: String, owner: ServiceID, parentID: Int64 = 0, limits: TransferLimits, available: Int64, pause: TransferPause? = nil,
                          checkpoint: CloudUploadCheckpoint?, remember: (CloudUploadCheckpoint) -> Void,
                          preflight: (Int64) async throws -> Void,
                          transferred: @escaping @MainActor @Sendable (Int64) -> Void,
@@ -65,6 +167,7 @@ extension APIClient {
         try limits.checkUpload(size: size)
         guard size <= available else { throw CloudSpaceError.insufficientSpace }
         let md5 = try await input.checksum(progress: progress)
+        try await pause?.checkpoint()
         var state: CloudUploadCheckpoint
         if let checkpoint, checkpoint.owner == owner, checkpoint.name == name, checkpoint.md5 == md5 {
             state = checkpoint
@@ -81,13 +184,14 @@ extension APIClient {
                     throw CloudVideoUploadError.invalidStorageResponse
                 }
                 try await putCloudParts(input, md5: md5, key: key, url: url, owner: owner,
-                                        rate: limits.rate, transferred: transferred, progress: progress)
+                                        rate: limits.rate, pause: pause, transferred: transferred, progress: progress)
             }
             state = CloudUploadCheckpoint(owner: owner, name: name, md5: md5, sessionID: sessionID,
                                           fileKey: key, confirmed: initial.instantUpload)
             remember(state)
         }
         try Task.checkCancellation()
+        try await pause?.checkpoint()
         if !state.confirmed {
             let body = try JSONSerialization.data(withJSONObject: ["sessionId": state.sessionID, "fileKey": state.fileKey])
             let confirmed: String = try await cloudUploadRequest("/s3/tvm/complete", owner: owner, method: "POST", body: body)
@@ -121,12 +225,12 @@ extension APIClient {
     }
 
     private func putCloudParts(_ input: CloudUploadFile, md5: String, key: String, url: String,
-                               owner: ServiceID, rate: Int?, transferred: @escaping @MainActor @Sendable (Int64) -> Void,
+                               owner: ServiceID, rate: Int?, pause: TransferPause?, transferred: @escaping @MainActor @Sendable (Int64) -> Void,
                                progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
         try Task.checkCancellation()
         let size = input.size
         let count = Int((size - 1) / Int64(CloudUploadFile.partSize)) + 1
-        let storage = CloudUploadStorage(rate: rate)
+        let storage = CloudUploadStorage(rate: rate, pause: pause)
         let uploadID = try await storage.begin(at: url)
         let uploadQuery = ["uploadId": uploadID, "fileKey": key]
         var partQuery = uploadQuery
@@ -140,6 +244,7 @@ extension APIClient {
         var uploaded: Int64 = 0
         progress(0.20)
         for part in parts {
+            try await pause?.checkpoint()
             guard session?.userId == owner else { throw GlamoError.unauthorized }
             let bytes = try await input.readPart(min(CloudUploadFile.partSize, Int(size - uploaded)))
             let base = uploaded
@@ -147,6 +252,7 @@ extension APIClient {
                 transferred(min(base + sent, size))
                 progress(0.20 + 0.77 * Double(base + sent) / Double(size))
             }
+            try await pause?.checkpoint()
             tags.append(tag)
             uploaded += Int64(bytes.count)
             transferred(uploaded)
@@ -296,7 +402,10 @@ private final class CloudUploadStorage: Sendable {
     private let session: URLSession
     private let rate: Int?
 
-    init(rate: Int?) {
+    private let pause: TransferPause?
+
+    init(rate: Int?, pause: TransferPause?) {
+        self.pause = pause
         self.rate = rate
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
@@ -369,7 +478,7 @@ private final class CloudUploadStorage: Sendable {
         request.httpMethod = method
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         if method == "PUT", let body {
-            let pacer = UploadPacer(rate: rate, progress: progress)
+            let pacer = UploadPacer(rate: rate, pause: pause, progress: progress)
             if let rate {
                 request.timeoutInterval = max(60, Double(body.count) / Double(rate) + 60)
             }
@@ -401,7 +510,14 @@ private final class UploadPacer: NSObject, URLSessionTaskDelegate {
     let start = ContinuousClock.now
     let progress: (@MainActor @Sendable (Int64) -> Void)?
 
-    init(rate: Int?, progress: (@MainActor @Sendable (Int64) -> Void)?) {
+    let pause: TransferPause?
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        Task { @MainActor [pause] in pause?.attach(task) }
+    }
+
+    init(rate: Int?, pause: TransferPause?, progress: (@MainActor @Sendable (Int64) -> Void)?) {
+        self.pause = pause
         self.rate = rate
         self.progress = progress
     }

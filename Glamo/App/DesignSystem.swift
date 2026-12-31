@@ -19,22 +19,39 @@ enum GlamoStyle {
 }
 
 enum DriveStyle {
-    static let background = Color(red: 242 / 255, green: 241 / 255, blue: 247 / 255)
+    static let mediaBackground = Color(red: 17/255, green: 18/255, blue: 25/255)
+    static let background = Color(red: 242 / 255, green: 242 / 255, blue: 247 / 255)
     static let accent = Color(red: 0, green: 130 / 255, blue: 251 / 255)
-    static let link = Color(red: 0, green: 101 / 255, blue: 200 / 255)
-    static let ink = Color(red: 23 / 255, green: 23 / 255, blue: 23 / 255)
-    static let secondary = Color(red: 113 / 255, green: 112 / 255, blue: 120 / 255)
+    static let link = Color(red: 0, green: 102 / 255, blue: 200 / 255)
+    static let ink = Color(red: 25 / 255, green: 25 / 255, blue: 28 / 255)
+    static let secondary = Color(red: 115 / 255, green: 115 / 255, blue: 126 / 255)
+    static let dialogSecondary = Color(red: 104 / 255, green: 104 / 255, blue: 112 / 255)
+    static let dialogControl = Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255)
+    static let dialogEdge = Color(red: 34 / 255, green: 34 / 255, blue: 64 / 255).opacity(0.07)
+    static let dialogRed = Color(red: 198 / 255, green: 47 / 255, blue: 62 / 255)
     static let separator = Color.black.opacity(0.09)
     static let selectedTab = Color(red: 229 / 255, green: 229 / 255, blue: 233 / 255)
     static let pageInset: CGFloat = 18
-    static let cardRadius: CGFloat = 24
+    static let cardRadius: CGFloat = 16
+    static let buttonHeight: CGFloat = 52
     static var fileColumns: [GridItem] {
         Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: 2)
     }
-    static let tabWidth: CGFloat = 344
-    static let dialogWidth: CGFloat = 376
-    static let dialogRadius: CGFloat = 28
+    static let tabWidth: CGFloat = 435
+    static let dialogWidth: CGFloat = 455
+    static let dialogRadius: CGFloat = cardRadius + 11
     static let dialogInset: CGFloat = 20
+
+    static func headerClearance(_ proxy: GeometryProxy) -> CGFloat {
+        guard proxy.size.height > 580, proxy.size.height > proxy.size.width,
+              proxy.safeAreaInsets.top > 0 else { return 0 }
+        return max(0, (proxy.size.width <= 365 ? 38 : 57) - proxy.safeAreaInsets.top)
+    }
+
+    static func bottomOverlap(_ safeInset: CGFloat, inset: CGFloat = 18) -> CGFloat {
+        guard safeInset <= 60 else { return 0 }
+        return min(16, max(0, safeInset - inset))
+    }
 }
 
 private struct DriveBottomOverlayInsetKey: EnvironmentKey {
@@ -109,24 +126,69 @@ private struct DrivePress: ViewModifier {
     }
 }
 
+struct DriveDialogBottom: PreferenceKey {
+    static let defaultValue: Bool? = nil
+    static func reduce(value: inout Bool?, nextValue: () -> Bool?) {
+        if let flag = nextValue() { value = flag }
+    }
+}
+
+struct DriveMediaMenu: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        let enabled = nextValue()
+        value = value || enabled
+    }
+}
+
+struct DriveMenuLabel: View {
+    let title: String
+    let glyph: GlamoGlyph
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        let danger = dark ? Color(red: 1, green: 0.42, blue: 0.46) : GlamoStyle.danger
+        let ink = dark ? Color.white : DriveStyle.ink
+        HStack(spacing: 10) {
+            Glyph(symbol: glyph, size: 20, tint: glyph == .trash ? danger : dark ? .white : DriveStyle.link)
+                .frame(width: 23, height: 23)
+            LocalizedText(title).driveFont(15.36, relativeTo: .subheadline)
+                .foregroundStyle(glyph == .trash ? danger : ink)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if glyph != .trash {
+                Glyph(symbol: .back, size: 12, tint: dark ? Color.white.opacity(0.62) : DriveStyle.secondary)
+                    .rotationEffect(.degrees(180))
+            }
+        }.padding(.horizontal, 5).frame(minHeight: 52).contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                if glyph != .trash { (dark ? Color.white.opacity(0.11) : DriveStyle.separator).frame(height: 0.5) }
+            }
+    }
+}
+
 struct DriveFloatingDialog<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var host: AppModalHost
     @State private var modalID = UUID()
     var maxWidth: CGFloat = DriveStyle.dialogWidth
     var title: String? = nil
+    var bottom = false
     var overVideo = false
     var close: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
     @Environment(\.dismiss) private var dismiss
     @State private var headingHeight: CGFloat = 0
     @State private var contentHeight: CGFloat?
+    @State private var bottomOverride: Bool?
+    @State private var mediaMenu = false
 
     private var heading: some View {
         SheetHeading(title: title, inset: false) { if let close { close() } else { dismiss() } }
             .foregroundStyle(DriveStyle.ink)
             .padding(.horizontal, DriveStyle.dialogInset)
-            .padding(.top, 16).padding(.bottom, 8)
+            .padding(.top, 20).padding(.bottom, 15)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headingHeight = $0 }
     }
@@ -134,12 +196,17 @@ struct DriveFloatingDialog<Content: View>: View {
     var body: some View {
         GeometryReader { container in
             let margins = drivePaneMargins(in: container, includesHorizontalFold: true)
-            let width = max(0, min(maxWidth, container.size.width - margins.leading - margins.trailing - 48))
-            let capacity = max(0, container.size.height - margins.top - margins.bottom - 32)
+            let width = max(0, min(maxWidth, container.size.width - margins.leading - margins.trailing - 2 * DriveStyle.pageInset))
+            let lower = bottomOverride ?? (bottom || overVideo)
+            let safe = container.safeAreaInsets
+            let keyboard = safe.bottom > 60
+            let overlap = margins.bottom == 0 ? DriveStyle.bottomOverlap(safe.bottom) : 0
+            let centerShift = keyboard || margins.top > 0 || margins.bottom > 0 ? 0 : min(18, max(-18, (safe.top - safe.bottom) / 2))
+            let capacity = max(0, container.size.height - margins.top - margins.bottom - 36)
             let scrollHeading = headingHeight > capacity / 2
             let bodyLimit = max(0, capacity - (scrollHeading ? 0 : headingHeight))
             let inset = title == nil ? 0 : DriveStyle.dialogInset
-            let shape = RoundedRectangle(cornerRadius: DriveStyle.dialogRadius)
+            let shape = RoundedRectangle(cornerRadius: DriveStyle.dialogRadius, style: .circular)
             ZStack {
                 VStack(spacing: 0) {
                     if title != nil && !scrollHeading { heading }
@@ -161,27 +228,32 @@ struct DriveFloatingDialog<Content: View>: View {
                     .frame(height: min(contentHeight ?? bodyLimit, bodyLimit))
                 }
                 .frame(width: width)
-                .foregroundStyle(DriveStyle.ink)
+                .foregroundStyle(mediaMenu ? Color.white : DriveStyle.ink)
                 .clipShape(shape)
-                .background(.thickMaterial, in: shape)
-                .background(Color.white.opacity(0.94), in: shape)
-                .environment(\.colorScheme, .light)
-                .shadow(color: .black.opacity(0.09), radius: 18, y: 6)
+                .background(mediaMenu ? DriveStyle.mediaBackground : Color(red: 249/255, green: 249/255, blue: 252/255), in: shape)
+                .environment(\.colorScheme, mediaMenu ? .dark : .light)
+                .shadow(color: .black.opacity(0.133), radius: 20, y: 12)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.19)) { card in
                     card.scaleEffect(contentHeight == nil && !reduceMotion ? 0.97 : 1)
-                        .opacity(contentHeight == nil ? 0 : 1)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(contentHeight == nil ? 0 : 1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: lower ? .bottom : .center)
+                .padding(.bottom, lower ? (keyboard ? 10 : -overlap) : 0)
+                .offset(y: lower ? 0 : -centerShift)
+                .onPreferenceChange(DriveMediaMenu.self) { mediaMenu = $0 }
+                .onPreferenceChange(DriveDialogBottom.self) { bottomOverride = $0 }
                 .padding(margins)
             }
         }
         .background {
-            Color.black.opacity(0.42)
+            Color(red: 17/255, green: 19/255, blue: 29/255).opacity(0.38)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { close?() }
                 .accessibilityHidden(true)
         }
+        .preference(key: DriveMediaMenu.self, value: false)
+        .preference(key: DriveDialogBottom.self, value: nil)
         .presentationBackground(.clear)
         .opacity(host.activeModal == modalID ? 1 : 0)
         .accessibilityHidden(host.activeModal != modalID)
@@ -255,21 +327,26 @@ struct FittedSheet<Content: View>: View {
     }
 }
 
+private extension EnvironmentValues {
+    @Entry var pairedDialogActions = false
+}
+
 struct DriveDialogButtonStyle: ButtonStyle {
     var primary = false
     var destructive = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.pairedDialogActions) private var paired
 
     func makeBody(configuration: Configuration) -> some View {
-        let isPrimary = primary && !destructive && enabled
         return configuration.label
-            .driveFont(17, relativeTo: .body, weight: .semibold)
+            .driveFont(paired ? 14.88 : 16, relativeTo: .body, weight: .semibold)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(!enabled ? GlamoStyle.secondary : destructive ? GlamoStyle.danger : isPrimary ? GlamoStyle.onAccent : GlamoStyle.ink)
-            .glamoGlass(in: Capsule(), tint: isPrimary ? DriveStyle.link : GlamoStyle.raised,
-                        interactive: enabled, prominent: isPrimary)
+            .padding(.horizontal, paired ? 10 : 16).padding(.vertical, 10)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: DriveStyle.buttonHeight)
+            .foregroundStyle(!enabled && !destructive && !primary ? GlamoStyle.secondary : primary || destructive ? Color.white : GlamoStyle.ink)
+            .background(destructive ? DriveStyle.dialogRed.opacity(enabled ? 1 : 0.42) : primary ? DriveStyle.link.opacity(enabled ? 1 : 0.44) : .white, in: Capsule())
+            .overlay(Capsule().strokeBorder(DriveStyle.dialogEdge, lineWidth: 0.7).allowsHitTesting(false))
+            .shadow(color: .black.opacity(0.027), radius: 4, y: 2)
             .modifier(DrivePress(pressed: configuration.isPressed, pressedOpacity: 0.75))
             .contentShape(Capsule())
     }
@@ -281,7 +358,7 @@ struct DriveDialogActions<Content: View>: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             if !typeSize.isAccessibilitySize {
-                HStack(spacing: 16) { content() }
+                HStack(spacing: 10) { content() }.environment(\.pairedDialogActions, true)
             }
             VStack(spacing: 8) { content() }
         }
@@ -292,24 +369,19 @@ struct DriveDialogActions<Content: View>: View {
 struct DrivePrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     var fillsWidth = true
-    var radius: CGFloat = 24
+    var radius: CGFloat = 26
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .driveFont(17, relativeTo: .body, weight: .semibold)
+            .driveFont(16, relativeTo: .body, weight: .semibold)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16).padding(.vertical, 8)
-            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? 48 : 44)
-            .foregroundStyle(isEnabled ? GlamoStyle.onAccent : GlamoStyle.secondary)
-            .glamoGlass(in: RoundedRectangle(cornerRadius: radius),
-                        tint: isEnabled ? DriveStyle.link : GlamoStyle.raised,
-                        interactive: isEnabled, prominent: isEnabled)
-            .overlay {
-                if !isEnabled && fillsWidth {
-                    RoundedRectangle(cornerRadius: radius).fill(Color.black.opacity(0.085)).allowsHitTesting(false)
-                }
-            }
+            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? DriveStyle.buttonHeight : 44)
+            .foregroundStyle(.white)
+            .background(DriveStyle.link.opacity(isEnabled ? 1 : 0.44), in: RoundedRectangle(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(DriveStyle.dialogEdge, lineWidth: 0.7).allowsHitTesting(false))
+            .shadow(color: .black.opacity(0.027), radius: 4, y: 2)
             .modifier(DrivePress(pressed: configuration.isPressed, pressedOpacity: 0.8))
             .contentShape(Rectangle())
     }
@@ -498,24 +570,16 @@ struct GlamoActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let label = configuration.label
-            .font(.glam(.subheadline, weight: .semibold))
+        configuration.label
+            .driveFont(16, relativeTo: .body, weight: .semibold)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .frame(minWidth: 44, maxWidth: fillsWidth ? .infinity : nil, minHeight: 52)
-        Group {
-            if primary {
-                label.foregroundStyle(isEnabled ? GlamoStyle.onAccent : GlamoStyle.secondary)
-                    .glamoGlass(in: Capsule(), tint: isEnabled ? DriveStyle.link : GlamoStyle.raised,
-                                interactive: isEnabled, prominent: isEnabled)
-            } else {
-                label.foregroundStyle(isEnabled ? GlamoStyle.ink : GlamoStyle.secondary)
-                    .glamoGlass(in: Capsule(), tint: GlamoStyle.paper, interactive: isEnabled,
-                                mediaBackdrop: !fillsWidth)
-            }
-        }
-        .contentShape(.interaction, Capsule())
-        .modifier(DrivePress(pressed: configuration.isPressed))
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(minWidth: 44, maxWidth: fillsWidth ? .infinity : nil, minHeight: DriveStyle.buttonHeight)
+            .foregroundStyle(!isEnabled ? GlamoStyle.secondary : primary ? Color.white : GlamoStyle.ink)
+            .background(!isEnabled ? GlamoStyle.raised : primary ? DriveStyle.link : .white, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.black.opacity(0.07), lineWidth: 0.7).allowsHitTesting(false))
+            .contentShape(.interaction, Capsule())
+            .modifier(DrivePress(pressed: configuration.isPressed))
     }
 }
 
@@ -623,25 +687,30 @@ private struct OutsideInputTap: ViewModifier {
 
 extension View {
     func driveDialog<Content: View>(isPresented: Binding<Bool>, maxWidth: CGFloat = DriveStyle.dialogWidth,
-                                   title: String? = nil, onDismiss: (() -> Void)? = nil,
+                                   title: String? = nil, bottom: Bool = false, onDismiss: (() -> Void)? = nil,
                                    @ViewBuilder content: @escaping () -> Content) -> some View {
         fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
-            DriveFloatingDialog(maxWidth: maxWidth, title: title, content: content)
+            DriveFloatingDialog(maxWidth: maxWidth, title: title, bottom: bottom, content: content)
         }
         .transaction(value: isPresented.wrappedValue) { $0.disablesAnimations = true }
     }
 
-    func driveDialog<Item: Identifiable, Content: View>(item: Binding<Item?>, maxWidth: CGFloat = DriveStyle.dialogWidth,
+    func driveDialog<Item: Identifiable, Content: View>(item: Binding<Item?>, maxWidth: CGFloat = DriveStyle.dialogWidth, bottom: Bool = false,
                                                        onDismiss: (() -> Void)? = nil,
                                                        @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         fullScreenCover(item: item, onDismiss: onDismiss) { value in
-            DriveFloatingDialog(maxWidth: maxWidth) { content(value) }
+            DriveFloatingDialog(maxWidth: maxWidth, bottom: bottom) { content(value) }
         }
         .transaction(value: item.wrappedValue?.id) { $0.disablesAnimations = true }
     }
 
+    func driveToolSurface<S: InsettableShape>(in shape: S) -> some View {
+        background(.white.opacity(0.86), in: shape)
+            .overlay(shape.strokeBorder(Color.black.opacity(0.07), lineWidth: 0.6).allowsHitTesting(false))
+    }
+
     func driveCard(radius: CGFloat = DriveStyle.cardRadius) -> some View {
-        background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: radius))
+        background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: radius, style: .circular))
     }
 
     func driveScreenBackground() -> some View {
@@ -696,18 +765,30 @@ extension View {
     }
 }
 struct ModalCloseButton: View {
+    @Environment(\.colorScheme) private var scheme
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Glyph(symbol: .close, size: 15, tint: DriveStyle.secondary)
-                .frame(width: 36, height: 36)
-                .background(Color.black.opacity(0.07), in: Circle())
+            Glyph(symbol: .close, size: 16, tint: scheme == .dark ? Color.white : DriveStyle.dialogSecondary)
+                .frame(width: 34, height: 34)
+                .background(scheme == .dark ? Color.white.opacity(0.15) : DriveStyle.dialogControl.opacity(0.122), in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Close")
+        .padding(-5)
+    }
+}
+
+extension View {
+    func dialogMessageStyle() -> some View {
+        driveFont(16, relativeTo: .body)
+            .foregroundStyle(DriveStyle.secondary)
+            .lineSpacing(3.67)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 1.83)
     }
 }
 
@@ -725,9 +806,9 @@ struct SheetHeading: View {
     }
 
     private var heading: some View {
-        HStack {
+        HStack(spacing: 10) {
             if let title {
-                LocalizedText(title).font(.glam(.headline))
+                LocalizedText(title).driveFont(17.92, relativeTo: .headline, weight: .bold)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -916,6 +997,11 @@ struct FileThumbnailOrIconView: View {
 }
 
 enum UserFacingErrorMapper {
+    static func retryMessage(_ text: String) -> String {
+        let interrupted = "Your internet connection was interrupted. Reconnect and try again."
+        return text == interrupted || text == L10n.text(interrupted) ? "Your connection was interrupted." : text
+    }
+
     static func message(_ error: Error) -> String {
         if error is DecodingError { return "Couldn’t load files" }
         if error is URLError || (error as NSError).domain == NSURLErrorDomain {
@@ -1006,10 +1092,10 @@ struct FileNameField: View {
                     focused = true
                 }
             }
-        }.frame(minHeight: 48).padding(.leading, 12).padding(.trailing, 6)
-        .background(GlamoStyle.paper, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? DriveStyle.accent : GlamoStyle.line) }
-        .task { focused = true }
+        }.driveFont(16, relativeTo: .body).frame(minHeight: 46.5).padding(.leading, 14).padding(.trailing, 6)
+        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(focused ? DriveStyle.accent : GlamoStyle.line).allowsHitTesting(false) }
+        .contentShape(Rectangle()).onTapGesture { focused = true }
     }
 }
 

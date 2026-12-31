@@ -110,20 +110,24 @@ struct PolicyLinks: View {
     }
     private var linkLayout: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: compact ? 16 : 10) { links }
-            VStack(alignment: .leading, spacing: compact ? 0 : 10) { links }
-        }.font(.glam(.footnote, weight: .medium)).foregroundStyle(GlamoStyle.accent)
+            HStack(spacing: 10) { links(horizontal: true) }
+            VStack(alignment: .leading, spacing: compact ? 0 : 10) { links(horizontal: false) }
+        }.font(.glam(.footnote, weight: .medium))
+            .foregroundStyle(compact ? DriveStyle.secondary : GlamoStyle.accent)
     }
-    @ViewBuilder private var links: some View {
-        if let url = api.configuration.termsURL {
-            Button("Terms of Use") { document = PolicyDocument(title: "Terms of Use", url: url) }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minWidth: 44, minHeight: 44)
+    @ViewBuilder private func links(horizontal: Bool) -> some View {
+        if let url = api.configuration.termsURL { policyLink("Terms of Use", url: url) }
+        if compact && horizontal && api.configuration.termsURL != nil && api.configuration.privacyURL != nil {
+            Text(verbatim: "·").accessibilityHidden(true)
         }
-        if let url = api.configuration.privacyURL {
-            Button("Privacy Policy") { document = PolicyDocument(title: "Privacy Policy", url: url) }
+        if let url = api.configuration.privacyURL { policyLink("Privacy Policy", url: url) }
+    }
+
+    private func policyLink(_ title: String, url: URL) -> some View {
+        Button { document = PolicyDocument(title: title, url: url) } label: {
+            LocalizedText(title)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: 44, minHeight: compact ? 42.6 : 44).contentShape(Rectangle())
         }
     }
 }
@@ -148,11 +152,11 @@ struct AppNavigationHeader: View {
 
     var body: some View {
         HStack {
-            IconButton(symbol: .back, label: "Back", glass: true, glyphSize: 15, action: back)
-            VStack(spacing: 2) {
-                LocalizedText(title).driveFont(18, relativeTo: .headline, weight: .semibold)
+            IconButton(symbol: .back, label: "Back", glyphSize: 15, action: back).driveToolSurface(in: Circle())
+            VStack(spacing: 3) {
+                LocalizedText(title).driveFont(17.92, relativeTo: .headline, weight: .bold)
                     .accessibilityAddTraits(.isHeader)
-                if let subtitle { Text(verbatim: subtitle).font(.glam(.caption)).foregroundStyle(DriveStyle.secondary) }
+                if let subtitle { Text(verbatim: subtitle).driveFont(13, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary) }
             }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
             Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
@@ -170,17 +174,18 @@ private struct AccountSettingsPage<Content: View>: View {
             VStack(spacing: 0) {
                 AppNavigationHeader(title: title) { dismiss() }
                 ScrollView {
-                    content().padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity).padding(.bottom, 28)
+                    content().padding(.horizontal, DriveStyle.pageInset).frame(maxWidth: 560).frame(maxWidth: .infinity).padding(.bottom, 28)
                 }.scrollBounceBehavior(.basedOnSize)
-            }.padding(drivePaneMargins(in: container, includesHorizontalFold: true))
-        }.driveScreenBackground().presentationDragIndicator(.visible)
+            }.padding(.top, DriveStyle.headerClearance(container)).padding(drivePaneMargins(in: container, includesHorizontalFold: true))
+        }.driveScreenBackground()
     }
 }
 
 struct AccountEmailPage: View {
+    var startEditing = false
     var invitation: EmailInvite? = nil
     var body: some View {
-        FittedSheet { EmailAccountSheet(invitation: invitation) }
+        DriveFloatingDialog(bottom: true) { EmailAccountSheet(invitation: invitation, startEditing: startEditing) }
     }
 }
 
@@ -383,6 +388,7 @@ struct AccountSettingsSection: View {
     @State private var deletingOwner: String?
     @State private var cacheBytes: Int64 = 0
     @State private var confirmCache = false
+    @State private var helpConfirmCache = false
     @State private var clearingCache = false
     @Binding var cacheMessage: String?
     @AppStorage(AppLanguage.preferenceKey) private var languageCode = AppLanguage.systemSelection
@@ -400,19 +406,24 @@ struct AccountSettingsSection: View {
         api.configuration.privacyURL != nil || api.configuration.termsURL != nil || ads.privacyOptionsRequired
     }
 
+    @State private var shareCount: (owner: ServiceID, count: Int)?
+    private var shareSummary: String? {
+        guard let shareCount, shareCount.owner == api.session?.userId else { return nil }
+        let limit = TransferLimits(plus: commerce.hasVerifiedMembership, policy: commerce.release?.cloudStoragePolicy).activeLinks
+        return limit.map { "\(shareCount.count) / \($0)" } ?? String(shareCount.count)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(spacing: 0) {
                 Button(action: showActivity) {
-                    AccountMenuRow(title: "Transfers", detail: library.importingVideo ? "Importing videos…" : nil,
-                                   symbol: .driveActivity,
-                                   tint: Color(red: 0.08, green: 0.79, blue: 0.91))
+                    AccountMenuRow(title: "Transfers", symbol: .driveActivity)
                 }.accessibilityIdentifier("account.transfers")
                 rowDivider
-                Button(action: showShares) { AccountMenuRow(title: "My shares", symbol: .driveShare) }
+                Button(action: showShares) { AccountMenuRow(title: "My shares", detail: shareSummary, symbol: .driveShare) }
                 rowDivider
                 AccountEmailEntry().disabled(unavailable || clearingCache)
-            }.padding(.vertical, 4).driveCard(radius: 18)
+            }.padding(.vertical, 2).padding(.horizontal, 12).driveCard()
             VStack(spacing: 0) {
                 Button { confirmCache = true } label: {
                     AccountMenuRow(title: clearingCache ? "Clearing cache…" : "Clear cache",
@@ -425,53 +436,77 @@ struct AccountSettingsSection: View {
                     AccountMenuRow(title: "App language", detail: AppLanguage(rawValue: languageCode)?.nativeName ?? "Follow system",
                                    symbol: .globe)
                 }.accessibilityIdentifier("account.language")
-                Divider().overlay(DriveStyle.separator).padding(.leading, 60).padding(.trailing, 16)
+                rowDivider
                 Button { playbackSettings = true } label: {
                     AccountMenuRow(title: "Playback settings", symbol: .speed)
                 }
-            }.padding(.vertical, 4).driveCard(radius: 18)
+            }.padding(.vertical, 2).padding(.horizontal, 12).driveCard()
             VStack(spacing: 0) {
                 Button { helpPresented = true } label: {
-                    AccountMenuRow(title: "Help & feedback", symbol: .help,
-                                   tint: Color(red: 0.17, green: 0.78, blue: 0.34))
+                    AccountMenuRow(title: "Help & feedback", symbol: .help)
                 }.accessibilityIdentifier("account.help")
                 rowDivider
                 Button { agreementsPresented = true } label: {
-                    AccountMenuRow(title: "User Agreement", symbol: .legal,
-                                   tint: Color(red: 0.96, green: 0.31, blue: 0.33))
+                    AccountMenuRow(title: "User Agreement", symbol: .legal)
                 }
                 .disabled(!hasAgreements)
                 .accessibilityIdentifier("account.agreements")
-            }.padding(.vertical, 4).driveCard(radius: 18)
+            }.padding(.vertical, 2).padding(.horizontal, 12).driveCard()
             if let owner = api.session?.userId.value {
                     Button { deletingOwner = owner } label: {
                         AccountMenuRow(title: "Delete account", symbol: .trash, tint: GlamoStyle.danger)
                     }
                     .disabled(unavailable || clearingCache)
-                    .accessibilityIdentifier("account.delete").padding(.vertical, 4).driveCard(radius: 18)
+                    .accessibilityIdentifier("account.delete").padding(.vertical, 2).padding(.horizontal, 12).driveCard()
             }
             if let cacheError { ErrorNote(message: cacheError) }
         }
         .buttonStyle(PressStyle())
         .task { await refreshCache() }
-        .driveDialog(isPresented: $confirmCache) {
-            VStack(alignment: .leading, spacing: 16) {
-                SheetHeading(title: "Clear cache", inset: false) { confirmCache = false }
-                LocalizedText("Only temporary data will be cleared. Your cloud and device files will stay in place.")
-                DriveDialogActions {
-                    Button { confirmCache = false } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
-                    Button { confirmCache = false; Task { await clearCache() } } label: { LocalizedText("Clear cache") }
-                        .buttonStyle(DriveDialogButtonStyle(primary: true))
-                }
-            }.padding(20)
+        .task(id: api.session?.userId) {
+            guard let owner = api.session?.userId else { shareCount = nil; return }
+            if shareCount?.owner != owner { shareCount = nil }
+            let count = try? await api.activeShares(owner: owner).count
+            guard !Task.isCancelled, api.session?.userId == owner else { return }
+            shareCount = count.map { (owner, $0) }
         }
-        .driveDialog(isPresented: Binding(get: { deletingOwner != nil }, set: { if !$0 { deletingOwner = nil } })) {
+        .driveDialog(isPresented: $confirmCache) { cacheConfirmation($confirmCache) }
+        .driveDialog(isPresented: Binding(get: { deletingOwner != nil }, set: { if !$0 { deletingOwner = nil } }), bottom: true) {
             if let deletingOwner { DeleteAccountDialog(owner: ServiceID(deletingOwner)) }
         }
-        .sheet(isPresented: $languagePicker) { AccountSettingsPage(title: "Choose your language") { LanguagePicker() } }
-        .sheet(isPresented: $playbackSettings) { AccountSettingsPage(title: "Playback settings") { PlaybackSettingsSheet() } }
-        .sheet(isPresented: $helpPresented) { AccountSettingsPage(title: "Help & feedback") { AccountHelpView() } }
-        .sheet(isPresented: $agreementsPresented) { AccountSettingsPage(title: "User Agreement") { AccountAgreementView() } }
+        .fullScreenCover(isPresented: $languagePicker) { AccountSettingsPage(title: "Choose your language") { LanguagePicker() } }
+        .fullScreenCover(isPresented: $playbackSettings) { AccountSettingsPage(title: "Playback settings") { PlaybackSettingsSheet() } }
+        .fullScreenCover(isPresented: $helpPresented, onDismiss: { helpConfirmCache = false }) {
+            AccountSettingsPage(title: "Help & feedback") {
+                AccountHelpView(cacheDisabled: clearingCache || unavailable || library.importingVideo) {
+                    helpConfirmCache = true
+                }
+                if let cacheError { ErrorNote(message: cacheError) }
+            }
+            .driveDialog(isPresented: $helpConfirmCache) { cacheConfirmation($helpConfirmCache) }
+            .modifier(ToastOverlay(message: $cacheMessage))
+        }
+        .fullScreenCover(isPresented: $agreementsPresented) { AccountSettingsPage(title: "User agreements") { AccountAgreementView() } }
+    }
+
+    private func cacheConfirmation(_ presented: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeading(title: "Clear cache?", inset: false) { presented.wrappedValue = false }
+                .padding(.bottom, 5)
+            LocalizedText("Only temporary cache files (%@) will be cleared.", driveBytes(cacheBytes))
+                .dialogMessageStyle()
+            HStack(alignment: .top, spacing: 8) {
+                Glyph(symbol: .lock, size: 16, tint: DriveStyle.link)
+                LocalizedText("Your cloud files, local files, and offline videos will not be deleted.")
+                    .driveFont(13.28, relativeTo: .footnote).lineSpacing(3).foregroundStyle(Color(red: 27/255, green: 72/255, blue: 136/255))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(12).background(DriveStyle.link.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            DriveDialogActions {
+                Button { presented.wrappedValue = false } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                Button { presented.wrappedValue = false; Task { await clearCache() } } label: { LocalizedText("Confirm") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true))
+            }
+        }.padding(20)
     }
 
     private func refreshCache() async {
@@ -505,7 +540,7 @@ struct AccountSettingsSection: View {
     }
 
     private var rowDivider: some View {
-        Divider().overlay(GlamoStyle.line).padding(.leading, 64).padding(.trailing, 16)
+        Divider().overlay(GlamoStyle.line)
     }
 }
 
@@ -553,16 +588,16 @@ private struct DeleteAccountDialog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            LocalizedText("Delete account?").font(.glam(.title2, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            LocalizedText("Account ID · %@", owner.value).font(.glam(.footnote)).privacySensitive()
-            if pendingOrders.isEmpty {
-                LocalizedText("You’ll lose access to this account. If you want to delete cloud files or stop sharing, do so first.")
-            } else {
+            SheetHeading(title: "Delete account?", inset: false) { dismiss() }
+            LocalizedText("Your account, cloud files and shared links will be removed. Local files stay on this device. Cancel subscriptions separately in Apple settings.")
+                .driveFont(16, relativeTo: .body).foregroundStyle(DriveStyle.secondary)
+            if !pendingOrders.isEmpty {
                 LocalizedText("A purchase is pending. If you delete now, use Restore purchases with the same Apple Account once the purchase is complete.")
             }
-            LocalizedText("Apple subscriptions continue until you cancel them.")
-            Button { managing = true } label: { LocalizedText("Manage subscription") }
-                .buttonStyle(DriveDialogButtonStyle())
+            if commerce.hasPaidAccess || !pendingOrders.isEmpty {
+                Button { managing = true } label: { LocalizedText("Manage subscription") }
+                    .buttonStyle(DriveDialogButtonStyle())
+            }
             if let error { ErrorNote(message: error) }
             if api.needsNewVisitor {
                 Button { dismiss() } label: { LocalizedText("OK") }
@@ -572,13 +607,15 @@ private struct DeleteAccountDialog: View {
                     Button { understood.toggle() } label: {
                         HStack(spacing: 10) {
                             PickMark(checked: understood)
-                            LocalizedText("I understand that account deletion is permanent.").multilineTextAlignment(.leading)
-                        }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+                            LocalizedText("I understand my cloud files and active share links will be permanently deleted.").font(.glam(.footnote)).foregroundStyle(GlamoStyle.danger).multilineTextAlignment(.leading)
+                        }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(8).background(GlamoStyle.danger.opacity(0.06), in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle())
                     }.buttonStyle(PressStyle()).accessibilityAddTraits(understood ? .isSelected : [])
-                    Button(action: delete) {
-                        if working { ProgressView() } else { LocalizedText("Delete account") }
-                    }.buttonStyle(DriveDialogButtonStyle(destructive: true)).disabled(!understood)
-                    Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                    DriveDialogActions {
+                        Button { dismiss() } label: { LocalizedText("Cancel") }.buttonStyle(DriveDialogButtonStyle())
+                        Button(action: delete) {
+                            if working { ProgressView() } else { LocalizedText("Delete account") }
+                        }.buttonStyle(DriveDialogButtonStyle(destructive: true)).disabled(!understood)
+                    }
                 }
             }
         }
@@ -605,6 +642,7 @@ private struct DeleteAccountDialog: View {
                 }
                 dismiss()
             } catch DeletionPurchaseIssue.pending(let orders) {
+                understood = false
                 pendingOrders = orders
             } catch DeletionPurchaseIssue.processing {
                 self.error = "A previous purchase is still pending. Wait for it to finish."
@@ -629,7 +667,7 @@ private struct AccountAgreementView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(spacing: 0) { policyRows }
+            VStack(spacing: 0) { policyRows }.padding(.vertical, 4).driveCard()
                 .disabled(unavailable)
             if let error = ads.error { ErrorNote(message: error) }
         }
@@ -639,21 +677,26 @@ private struct AccountAgreementView: View {
     }
 
     @ViewBuilder private var policyRows: some View {
+        if let url = api.configuration.termsURL {
+            Button { document = PolicyDocument(title: "Terms of Use", url: url) } label: {
+                AccountMenuRow(title: "Terms of Use", symbol: .document)
+            }
+            rowDivider
+        }
         if let url = api.configuration.privacyURL {
             Button { document = PolicyDocument(title: "Privacy Policy", url: url) } label: {
-                AccountMenuRow(title: "Privacy Policy", symbol: .lock,
-                               tint: Color(red: 0.18, green: 0.67, blue: 0.40))
+                AccountMenuRow(title: "Privacy Policy", symbol: .lock)
             }
+            rowDivider
         }
-        if let url = api.configuration.termsURL {
-            if api.configuration.privacyURL != nil { rowDivider }
-            Button { document = PolicyDocument(title: "Terms of Use", url: url) } label: {
-                AccountMenuRow(title: "Terms of Use", symbol: .document,
-                               tint: Color(red: 0.90, green: 0.24, blue: 0.29))
+        if let url = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") {
+            Button { document = PolicyDocument(title: "Apple Standard EULA", url: url) } label: {
+                AccountMenuRow(title: "Apple Standard EULA", symbol: .legal)
             }
+            .accessibilityIdentifier("agreements.eula")
         }
         if ads.privacyOptionsRequired {
-            if api.configuration.privacyURL != nil || api.configuration.termsURL != nil { rowDivider }
+            rowDivider
             Button { Task { await ads.privacyOptions() } } label: {
                 AccountMenuRow(title: "Ad privacy choices", symbol: .driveSettings)
             }.disabled(!ads.canOpenPrivacyOptions)
@@ -711,26 +754,31 @@ private enum ProfileCache {
 }
 
 private struct AccountHelpView: View {
+    let cacheDisabled: Bool
+    let requestCacheClear: () -> Void
     @EnvironmentObject private var api: APIClient
     @EnvironmentObject private var safety: ShareSafety
     @EnvironmentObject private var ads: RewardedAds
     @State private var adReport: AdReportDraft?
+    @State private var reportSent = false
+    @State private var showingPlans = false
     @State private var confirmReset = false
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded: String? = "Add files"
     @State private var websiteError: String?
-    private let topics: [(String, String)] = [
+    @State private var showBlocked = false
+    private let topics: [(String, String?)] = [
         ("Add files", "In Files, choose Cloud drive to upload or On this device to import. Tap + and choose Files or Photos."),
-        ("Temporary space", "When temporary space expires, existing files are not deleted. Free up space to add new files."),
-        ("Clear cache", "Clearing the cache removes temporary data and expired copies. Your files and folders stay where they are."),
-        ("Ecloud Plus", "Plus includes up to 10 TB of cloud storage, faster transfers, larger uploads and no daily save limit. Enjoy ad-free playback, shared file previews and MP4 or M4A export.")
+        ("Clear cache", "Only temporary files are cleared. Your cloud files and offline videos stay available."),
+        ("Ecloud Plus", nil),
+        ("Temporary space", "When temporary space expires, existing files are not deleted. Free up space to add new files.")
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LocalizedText("FAQ").font(.glam(.headline))
+            LocalizedText("FAQ").driveFont(12, relativeTo: .caption, weight: .semibold).foregroundStyle(DriveStyle.secondary).padding(.leading, 16).padding(.top, 8)
             VStack(spacing: 0) {
             ForEach(topics, id: \.0) { title, answer in
                 VStack(alignment: .leading, spacing: 0) {
@@ -744,13 +792,29 @@ private struct AccountHelpView: View {
                             Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary)
                                 .rotationEffect(.degrees(expanded == title ? (layoutDirection == .rightToLeft ? 90 : 270) : 180))
                         }
-                        .padding(14).frame(minHeight: 48).contentShape(Rectangle())
+                        .padding(.horizontal, 17).frame(minHeight: 52).contentShape(Rectangle())
                     }.buttonStyle(PressStyle())
                     if expanded == title {
-                        LocalizedText(answer).driveFont(14, relativeTo: .subheadline)
-                            .foregroundStyle(GlamoStyle.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 14).padding(.bottom, 14)
+                        Group {
+                            if let answer {
+                                VStack(alignment: .leading, spacing: 9) {
+                                    LocalizedText(answer).driveFont(14.4, relativeTo: .subheadline)
+                                        .foregroundStyle(GlamoStyle.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if title == "Clear cache" {
+                                        Button(action: requestCacheClear) {
+                                            LocalizedText("Clear cache")
+                                                .driveFont(13.76, relativeTo: .subheadline, weight: .semibold)
+                                                .foregroundStyle(DriveStyle.link).padding(.horizontal, 11)
+                                                .frame(minHeight: 44).contentShape(Rectangle())
+                                        }.buttonStyle(PressStyle()).disabled(cacheDisabled)
+                                            .accessibilityIdentifier("help.clearCache")
+                                    }
+                                }.padding(.horizontal, 12).padding(.bottom, title == "Clear cache" ? 0 : 12)
+                            } else {
+                                plusHelp
+                            }
+                        }
                             .transition(reduceMotion ? .identity : .asymmetric(
                                 insertion: .opacity.animation(.easeOut(duration: 0.12).delay(0.16)),
                                 removal: .identity
@@ -758,68 +822,135 @@ private struct AccountHelpView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .bottom) { Divider() }
+                .overlay(alignment: .bottom) { Divider().padding(.horizontal, 12) }
             }
             }.driveCard(radius: 18)
-            LocalizedText("Support & safety").driveFont(17, relativeTo: .headline, weight: .semibold)
-                .padding(.top, 10).accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: 10) {
-            ActionButton(title: "Report an ad", primary: false) {
-                adReport = ads.beginAdReport()
-            }
-            .accessibilityIdentifier("account.reportAd")
-            if let website = api.configuration.websiteURL {
-                ActionButton(title: "Support website", primary: false) {
-                    websiteError = nil
-                    openURL(website) { accepted in
-                        if !accepted { websiteError = "Couldn’t open the Ecloud website. Try again." }
+            LocalizedText("Support & safety").textCase(.uppercase)
+                .driveFont(12, relativeTo: .caption, weight: .semibold).foregroundStyle(DriveStyle.secondary)
+                .padding(.leading, 16).padding(.top, 10).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                if let website = api.configuration.websiteURL {
+                    Button {
+                        openURL(website) { accepted in
+                            if !accepted { websiteError = "Couldn’t open the Ecloud website. Try again." }
+                        }
+                    } label: { AccountMenuRow(title: "Support website", symbol: .help) }
+                    .accessibilityIdentifier("account.officialWebsite")
+                    Divider()
+                }
+                Button {
+                    guard let address = URL(string: "mailto:" + ShareSafety.contact) else { return }
+                    openURL(address) { opened in
+                        if !opened { websiteError = "No email app is available. Use the support website." }
                     }
-                }.accessibilityIdentifier("account.officialWebsite")
+                } label: { AccountMenuRow(title: "Contact Ecloud support", symbol: .mail) }
+                Divider()
+                Button { reportSent = false; adReport = ads.beginAdReport() } label: { AccountMenuRow(title: "Report an ad", symbol: .adFree) }
+                    .accessibilityIdentifier("account.reportAd")
+                Divider()
+                Button { showBlocked.toggle() } label: {
+                    AccountMenuRow(title: "Blocked shares", detail: String(safety.blockCount), symbol: .lock)
+                }
+                if showBlocked {
+                    HStack(spacing: 8) {
+                        LocalizedText("%@ hidden on this device.", String(safety.blockCount))
+                            .driveFont(13, relativeTo: .footnote).foregroundStyle(DriveStyle.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button { confirmReset = true } label: {
+                            LocalizedText("Unblock all").driveFont(14, relativeTo: .subheadline, weight: .medium)
+                                .foregroundStyle(DriveStyle.link).frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(Text(verbatim: L10n.text("Unblock all shares")))
+                        .disabled(safety.blocked.isEmpty).opacity(safety.blocked.isEmpty ? 0.45 : 1)
+                    }
+                    .padding(.horizontal, 4)
+                    .driveDialog(isPresented: $confirmReset) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            SheetHeading(title: "Unblock all shares?", inset: false) { confirmReset = false }
+                                .padding(.bottom, 5)
+                            LocalizedText("Previously hidden shares can appear again.")
+                                .driveFont(16, relativeTo: .body).foregroundStyle(DriveStyle.secondary)
+                                .lineSpacing(3.5).fixedSize(horizontal: false, vertical: true).frame(minHeight: 46, alignment: .topLeading)
+                            DriveDialogActions {
+                                Button { confirmReset = false } label: { LocalizedText("Cancel") }
+                                    .buttonStyle(DriveDialogButtonStyle())
+                                Button {
+                                    confirmReset = false
+                                    safety.reset()
+                                } label: { LocalizedText("Unblock") }
+                                    .buttonStyle(DriveDialogButtonStyle(primary: true))
+                            }
+                        }.padding(20).foregroundStyle(DriveStyle.ink)
+                    }
+                }
+            }.buttonStyle(PressStyle()).padding(.horizontal, 12).padding(.vertical, 2).driveCard()
+            if reportSent {
+                LocalizedText("Report sent to Ecloud")
+                    .driveFont(14.4, relativeTo: .subheadline, weight: .medium)
+                    .foregroundStyle(Color(red: 0.01, green: 0.43, blue: 0.25))
             }
             if let websiteError { ErrorNote(message: websiteError) }
-            LocalizedText("Report or block").font(.glam(.headline))
-            LocalizedText("Use the menu on a shared file to report it or hide it on this device.")
-                .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-            ActionButton(title: "Contact Ecloud support", primary: false) {
-                guard let address = URL(string: "mailto:" + ShareSafety.contact) else { return }
-                openURL(address) { opened in
-                    if !opened { websiteError = "No email app is available. Use the support website." }
-                }
-            }
-            if !safety.blocked.isEmpty {
-                if safety.blockCount > 0 {
-                    LocalizedText("Blocked: %@", safety.blockCount.formatted(.number.locale(AppLanguage.current.locale)))
-                        .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
-                }
-                ActionButton(title: "Unblock all shares", primary: false) { confirmReset = true }
-                    .fullScreenCover(isPresented: $confirmReset) {
-                        AccountDecisionDialog(title: "Unblock all shares?", message: "Hidden shares and sources will be visible again.",
-                                              confirmTitle: "Unblock all", cancel: { confirmReset = false }) {
-                            confirmReset = false
-                            safety.reset()
-                        }
-                    }
-            }
-            }.padding(14).driveCard(radius: 18)
         }
         .foregroundStyle(DriveStyle.ink)
         .driveAnimation(expanded, duration: 0.16)
-        .sheet(item: $adReport) { draft in
-            AdReportDialog(draft: draft)
+        .fullScreenCover(isPresented: $showingPlans) { MembershipView() }
+        .driveDialog(item: $adReport) { draft in
+            AdReportDialog(draft: draft) {
+                guard adReport?.id == draft.id else { return }
+                reportSent = true
+                adReport = nil
+            }
         }
-        .onChange(of: api.session?.userId) { _, _ in adReport = nil }
+        .onChange(of: api.session?.userId) { _, _ in
+            adReport = nil
+            confirmReset = false
+            showBlocked = false
+            reportSent = false
+            showingPlans = false
+        }
+    }
+
+    private var plusHelp: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            perk(.driveFolder, "Up to 10 TB of cloud storage")
+            perk(.adFree, "Ad-free")
+            perk(.driveActivity, "Faster transfers with Plus")
+            perk(.eye, "Preview supported shared files before saving")
+            Button { showingPlans = true } label: {
+                LocalizedText("View plans").driveFont(13.76, relativeTo: .subheadline, weight: .semibold)
+                    .foregroundStyle(DriveStyle.link).padding(.horizontal, 11)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(PressStyle())
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+    }
+
+    private func perk(_ glyph: GlamoGlyph, _ title: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Glyph(symbol: glyph, size: 18, tint: DriveStyle.secondary).accessibilityHidden(true)
+            LocalizedText(title).driveFont(13, relativeTo: .footnote)
+                .foregroundStyle(DriveStyle.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 11)
     }
 }
 
 private struct AdReportDialog: View {
     let draft: AdReportDraft
+    let onSent: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var reason = "Not appropriate for my age"
+    @State private var category: String?
+    @State private var reason = ""
     @State private var includeDetails = false
-    @State private var sent = false
 
-    private let reasons = ["Not appropriate for my age", "Harmful or explicit content",
-                           "Spam or fraud", "Can’t close the ad", "Other"]
+    private func reasons(for category: String) -> [String] {
+        switch category {
+        case "Inappropriate content": return ["Not appropriate for my age", "Harmful or explicit content"]
+        case "Misleading ad": return ["Misleading ad", "Spam or fraud"]
+        default: return ["Other", "Can’t close the ad"]
+        }
+    }
 
     private var report: String {
         var lines = [L10n.text("Report an ad"), L10n.text(reason)]
@@ -834,25 +965,40 @@ private struct AdReportDialog: View {
     }
 
     var body: some View {
-        FittedSheet {
-            VStack(alignment: .leading, spacing: 12) {
-                SheetHeading(title: "Report an ad", inset: false) { dismiss() }
-                if sent {
-                    LocalizedText("Report sent to Ecloud").font(.glam(.headline))
-                        .accessibilityAddTraits(.isHeader)
-                    Button { dismiss() } label: { LocalizedText("Done") }
-                        .buttonStyle(DriveDialogButtonStyle(primary: true))
-                } else {
-                    ReportReasonPicker(reasons: reasons, reason: $reason)
-                    if let ad = draft.lastAd { details(ad) }
-                    LocalizedText("Describe the ad in your email and review the report before sending.")
-                        .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ReportEmailActions(subject: "Ecloud · " + L10n.text("Report an ad"),
-                                       report: report, onSent: { sent = true })
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeading(title: "Report an ad", inset: false) { dismiss() }
+                .padding(.bottom, 5)
+            if let category {
+                Button {
+                    self.category = nil
+                    includeDetails = false
+                } label: {
+                    HStack(spacing: 8) {
+                        Glyph(symbol: .back, size: 13, tint: DriveStyle.link)
+                        LocalizedText(category)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(PressStyle()).foregroundStyle(DriveStyle.link)
+                    .accessibilityLabel(Text(verbatim: L10n.text("Back")))
+                ReportReasonPicker(reasons: reasons(for: category), reason: $reason)
+                if let ad = draft.lastAd { details(ad) }
+                LocalizedText("Describe the ad in your email and review the report before sending.")
+                    .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ReportEmailActions(subject: "Ecloud · " + L10n.text("Report an ad"),
+                                   report: report, onSent: onSent)
+            } else {
+                LocalizedText("Choose a reason for your report.").driveFont(16, relativeTo: .body)
+                    .foregroundStyle(DriveStyle.secondary).frame(minHeight: 23)
+                ForEach(["Inappropriate content", "Misleading ad", "Other"], id: \.self) { title in
+                    Button {
+                        reason = reasons(for: title)[0]
+                        category = title
+                    } label: {
+                        AccountMenuRow(title: title, symbol: .mail)
+                    }.buttonStyle(PressStyle())
                 }
-            }.padding(20).foregroundStyle(DriveStyle.ink)
-        }
+            }
+        }.padding(20).foregroundStyle(DriveStyle.ink)
     }
 
     private func details(_ ad: DisplayedAd) -> some View {
@@ -896,11 +1042,11 @@ private struct AccountEmailEntry: View {
 
     var body: some View {
         Button { presented = true } label: {
-            AccountMenuRow(title: "Account email", detail: maskedEmail ?? (account.status == .unlinked && commerce.canOfferEmailBonus ? "1 free day of Plus" : nil), symbol: .mail, tint: DriveStyle.link)
+            AccountMenuRow(title: "Account email", detail: maskedEmail ?? (account.status == .unlinked && commerce.canOfferEmailBonus ? "+1d Plus" : nil), symbol: .mail, tint: DriveStyle.link)
                 .privacySensitive(maskedEmail != nil)
         }
         .accessibilityIdentifier("account.email")
-        .sheet(isPresented: $presented) { AccountEmailPage() }
+        .fullScreenCover(isPresented: $presented) { AccountEmailPage() }
     }
 }
 
@@ -908,16 +1054,16 @@ private struct AccountMenuRow: View {
     let title: String
     var detail: String? = nil
     let symbol: GlamoGlyph
-    var tint = DriveStyle.accent
+    var tint = DriveStyle.link
     var body: some View {
-        let rowTitle = LocalizedText(title).driveFont(14, relativeTo: .subheadline)
-            .foregroundStyle(DriveStyle.ink)
+        let rowTitle = LocalizedText(title).driveFont(15.4, relativeTo: .subheadline)
+            .foregroundStyle(symbol == .trash ? GlamoStyle.danger : DriveStyle.ink)
             .fixedSize(horizontal: false, vertical: true)
-        return HStack(spacing: 14) {
-            Glyph(symbol: symbol, size: 24, tint: tint).frame(width: 30, height: 32)
+        return HStack(spacing: 10) {
+            Glyph(symbol: symbol, size: 23, tint: tint).frame(width: 23, height: 32)
             if let detail {
-                let reward = detail == "1 free day of Plus"
-                let value = LocalizedText(detail).driveFont(14, relativeTo: .footnote, weight: reward ? .semibold : .regular)
+                let reward = detail == "+1d Plus"
+                let value = LocalizedText(detail).driveFont(13, relativeTo: .footnote, weight: reward ? .semibold : .regular)
                     .foregroundStyle(reward ? DriveStyle.link : DriveStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, reward ? 8 : 0).padding(.vertical, reward ? 5 : 0)
@@ -926,12 +1072,15 @@ private struct AccountMenuRow: View {
             } else {
                 rowTitle.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Glyph(symbol: .back, size: 10, tint: DriveStyle.secondary)
+            if symbol == .driveActivity { TransferBadge() }
+            if symbol != .trash {
+                Glyph(symbol: .back, size: 12, tint: DriveStyle.secondary)
                 .rotationEffect(.degrees(180))
-                .frame(width: 20, height: 24)
+                .frame(width: 13, height: 24)
                 .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
-            .padding(.horizontal, 2).padding(.vertical, 8)
+            .padding(.horizontal, 5).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .contentShape(.interaction, Rectangle())
     }

@@ -192,7 +192,7 @@ struct VideoSearchResultsView: View {
             ErrorNote(message: error)
             ActionButton(title: "Try again", primary: false) { loadMore() }
         } else if results.loading {
-            FileSkeleton(grid: UserDefaults.standard.bool(forKey: "Ecloud.sharedGrid"))
+            FileSkeleton(grid: UserDefaults.standard.object(forKey: "Ecloud.sharedGrid") as? Bool ?? true)
         } else if results.hasMore {
             ActionButton(title: "Load more", primary: false) { loadMore() }
         }
@@ -218,13 +218,15 @@ struct VideoSearchResultsView: View {
                                         AccountLoadingIndicator(title: "Opening link…")
                                     } else if results.entries.isEmpty && results.resources.isEmpty {
                                         emptyResults(in: contentSpace.size)
-                                            .frame(minHeight: max(0, contentSpace.size.height - 36))
+                                            .padding(.horizontal, results.loading || loadedOwner != api.session?.userId.value ? 0 : DriveStyle.pageInset)
                                     } else {
                                         DriveRemoteVideoRows(clips: results.entries.map(\.clip),
                                                              searchContinuation: results.playbackContinuation, fileListStyle: true)
                                         pageFooter
                                     }
-                                }.padding(.horizontal, DriveStyle.pageInset).padding(.top, 12).padding(.bottom, 28)
+                                }.padding(.horizontal, DriveStyle.pageInset)
+                                .padding(.top, results.entries.isEmpty && results.resources.isEmpty ? 0 : 12)
+                                .padding(.bottom, 28)
                                 .frame(maxWidth: 680).frame(maxWidth: .infinity)
                             }
                         }
@@ -236,6 +238,7 @@ struct VideoSearchResultsView: View {
                     }
                 }
             }
+            .padding(.top, DriveStyle.headerClearance(container))
             .padding(drivePaneMargins(in: container, includesHorizontalFold: true))
         }
         .driveScreenBackground()
@@ -262,11 +265,16 @@ struct VideoSearchResultsView: View {
 
     private var header: some View {
         let count = max(results.resources.count, results.entries.count)
-        let subtitle = count == 0 ? nil : L10n.format(count == 1 ? "%@ item" : "%@ items", [count.formatted(.number.locale(locale))])
-        return VStack(spacing: 2) {
-            AppNavigationHeader(title: "Search results", subtitle: results.resources.first?.sourceTitle ?? subtitle, back: goBack)
+        let bytes = results.resources.reduce(Optional<Int64>(0)) { total, item -> Int64? in
+            guard let total, let size = item.byteCount, size > 0, size <= Int64.max - total else { return nil }
+            return total + size
+        }
+        let detail = bytes.flatMap { $0 > 0 && results.resources.count == count ? " · " + driveBytes($0) : nil } ?? ""
+        let subtitle = count == 0 ? nil : L10n.format(count == 1 ? "%@ item" : "%@ items", [count.formatted(.number.locale(locale))]) + detail
+        return VStack(spacing: 0) {
+            AppNavigationHeader(title: results.resources.first?.sourceTitle ?? "Search results", subtitle: subtitle, back: goBack)
             if !results.resources.isEmpty {
-                FolderTrail(labels: [L10n.text("Shared files")]) { _ in }.padding(.horizontal, DriveStyle.pageInset)
+                FolderTrail(labels: [L10n.text("Shared files")]) { _ in }.padding(.horizontal, DriveStyle.pageInset).padding(.vertical, -7.25)
             }
         }
     }
@@ -274,25 +282,27 @@ struct VideoSearchResultsView: View {
     @ViewBuilder private func emptyResults(in space: CGSize) -> some View {
         let artworkWidth = min(space.width * 0.56, space.height * 0.40, 240)
         if loadedOwner != api.session?.userId.value || results.loading {
-            FileSkeleton(grid: UserDefaults.standard.bool(forKey: "Ecloud.sharedGrid"))
+            FileSkeleton(grid: UserDefaults.standard.object(forKey: "Ecloud.sharedGrid") as? Bool ?? true)
         } else if let error = results.error {
             DriveWorkspaceEmpty(artwork: "DriveConnectionArtwork", artworkWidth: artworkWidth,
-                                title: "Couldn’t load files", message: error) {
+                                title: "Couldn’t load results", message: error) {
                 Button(action: refresh) { LocalizedText("Try again") }
-                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                    .buttonStyle(DrivePrimaryButtonStyle())
             }
         } else {
             DriveWorkspaceEmpty(artwork: "DriveSearchEmptyArtwork", artworkWidth: artworkWidth,
-                                title: "No results", message: "Try a different search.") {
+                                title: "No results found", message: "Try a different link or code.") {
                 Button {
                     returnToSearch(true)
                     dismiss()
-                } label: { LocalizedText("Clear search") }
-                    .buttonStyle(DrivePrimaryButtonStyle(fillsWidth: false))
+                } label: { LocalizedText("Search again") }
+                    .buttonStyle(DrivePrimaryButtonStyle())
                 Button {
                     if let url = BrowserLessonSearch(query: search).url { browserSearch = PolicyDocument(title: "Web search", url: url) }
-                } label: { LocalizedText("Search the web") }
-                    .buttonStyle(DriveEmptyActionStyle())
+                } label: {
+                    LocalizedText("Search the web").font(.glam(.subheadline, weight: .medium))
+                        .foregroundStyle(DriveStyle.link).frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(PressStyle())
             }
         }
     }
@@ -1142,7 +1152,7 @@ private struct ClipPage: View {
         if active, visible, !pagingGate, !editor {
             VStack(spacing: 16) {
                 if !accessChecked {
-                    ProgressView().tint(.white).padding(20).background(.black.opacity(0.52), in: Circle())
+                    DrivePlaybackActivityNotice(title: currentClip.title, buffering: false, playback: playback, inlineBuffer: false)
                 } else if !allowed {
                     playerNotice(title: quota.canRequestReward(for: .watch, premium: commerce.premium)
                                  ? "Daily preview limit reached" : "Playback unavailable",
@@ -1186,14 +1196,22 @@ private struct ClipPage: View {
                     }
                 }
             }
-            if firstFrameReady && playback.timeline.duration > 0 {
-            PlayerProgressControl(playback: playback, timeline: playback.timeline,
-                                  enabled: allowed && firstFrameReady,
-                                  canResume: canControlPlayback,
-                                  scrubbing: $scrubbing, tint: DriveStyle.accent,
-                                  showsInlineTimes: true, overVideo: true)
-                .padding(.horizontal, 12)
-                .modifier(DriveVideoGlass(shape: Capsule().inset(by: 5), shade: 0.32, regular: true))
+            if !firstFrameReady && playback.error == nil && (!accessChecked || allowed) {
+                HStack(spacing: 10) {
+                    Text(verbatim: durationLabel(0))
+                    PlaybackBufferBar(playback: playback)
+                    Text(verbatim: playback.timeline.duration > 0 ? durationLabel(playback.timeline.duration) : "–:––")
+                }
+                .driveFont(12, relativeTo: .caption).monospacedDigit().foregroundStyle(.white)
+                .padding(.horizontal, 12).allowsHitTesting(false)
+            } else if firstFrameReady && playback.timeline.duration > 0 {
+                PlayerProgressControl(playback: playback, timeline: playback.timeline,
+                                      enabled: allowed && firstFrameReady,
+                                      canResume: canControlPlayback,
+                                      scrubbing: $scrubbing, tint: DriveStyle.accent,
+                                      showsInlineTimes: true, overVideo: true)
+                    .padding(.horizontal, 12)
+                    .modifier(DriveVideoGlass(shape: Capsule().inset(by: 5), shade: 0.32, regular: true))
             }
         }
         .frame(maxWidth: 1000).frame(maxWidth: .infinity)
@@ -1262,7 +1280,7 @@ private struct ClipPage: View {
             LinkedVideoQueue(entries: queue, currentID: queueEntryID, currentDuration: playback.timeline.duration,
                              back: backToPlaybackOptions, close: closeOptions, select: selectQueueEntry)
         case .actions:
-            DriveVideoBottomOverlay(title: "Playback options", landscape: landscape,
+            DriveVideoBottomOverlay(title: "More options", landscape: landscape,
                                     bottomClearance: bottomClearance, close: closeOptions) {
                 optionItems
             }
@@ -1279,32 +1297,31 @@ private struct ClipPage: View {
         return VStack(spacing: 0) {
             if ownedCloudPlayback, let owner = api.session?.userId, let id = Int64(clip.id.dropFirst(6)),
                let node = space.historyNode(id, owner: owner), let title = node.downloadActionTitle {
-                optionButton(title, symbol: .download, color: DriveStyle.link) {
+                optionButton(title, symbol: .download) {
                     _ = transfers.submit(.download(node, owner: owner, api: api, capacity: space, commerce: commerce, library: library), feedback: feedback)
                     closeOptions()
                 }
             }
-            optionButton("Resolution", symbol: .feed, color: .red, value: quality) { openOptions(.quality) }
-            optionButton("Loop playback", symbol: .retry, color: .teal, value: L10n.text(preferences.loop ? "On" : "Off")) {
+            optionButton("Resolution", symbol: .film, value: quality) { openOptions(.quality) }
+            if sharedOwner == nil || ownedCloudPlayback {
+                optionButton("Export", symbol: .exportFile) { options = false; editor = true }
+            }
+            optionButton("Loop playback", symbol: .retry, value: L10n.text(preferences.loop ? "On" : "Off")) {
                 preferences.loop.toggle()
             }
-            if sharedOwner == nil || ownedCloudPlayback {
-                optionButton("Export video", symbol: .exportFile, color: .indigo) { options = false; editor = true }
-            }
             if sharedOwner == nil {
-                optionButton("File options", symbol: .driveMore, color: DriveStyle.link) { options = false; fileManagement = true }
+                optionButton("File options", symbol: .driveMore) { options = false; fileManagement = true }
             }
         }
     }
 
-    private func optionButton(_ title: String, symbol: GlamoGlyph, color: Color, value: String? = nil,
+    private func optionButton(_ title: String, symbol: GlamoGlyph, value: String? = nil,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Glyph(symbol: symbol, size: 15, tint: .white)
-                    .frame(width: 28, height: 28)
-                    .background(color, in: RoundedRectangle(cornerRadius: 8))
-                let label = LocalizedText(title).font(.glam(.subheadline, weight: .medium))
+            HStack(spacing: 10) {
+                Glyph(symbol: symbol, size: 23, tint: .white)
+                    .frame(width: 23, height: 23)
+                let label = LocalizedText(title).driveFont(15.36, relativeTo: .subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 if let value {
                     DriveSettingLabel(label: label, value: Text(verbatim: value)
@@ -1312,10 +1329,11 @@ private struct ClipPage: View {
                 } else {
                     label.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Glyph(symbol: .back, size: 10, tint: .white.opacity(0.82)).rotationEffect(.degrees(180))
+                Glyph(symbol: .back, size: 13, tint: .white.opacity(0.82)).rotationEffect(.degrees(180))
             }
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .frame(minHeight: 44)
+            .padding(.horizontal, 5).padding(.vertical, 9)
+            .frame(minHeight: 52)
+            .overlay(alignment: .bottom) { Color.white.opacity(0.1).frame(height: 0.5) }
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -1489,33 +1507,20 @@ private struct LinkedVideoQueue: View {
     let close: () -> Void
     let select: (String) -> Void
     @EnvironmentObject private var library: LibraryStore
-    @Environment(\.locale) private var locale
     @Environment(\.sharedPreviewOwner) private var sharedOwner
 
     var body: some View {
         ScrollViewReader { scroll in
-            DriveVideoBottomOverlay(title: "Play queue", landscape: false, centered: true, back: back, close: close) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let index = entries.firstIndex(where: { $0.id == currentID }) {
-                        LocalizedText("File %@ of %@", (index + 1).formatted(.number.locale(locale)),
-                                      entries.count.formatted(.number.locale(locale)))
-                            .font(.glam(.caption)).foregroundStyle(.white.opacity(0.82))
-                        Button { scroll.scrollTo(currentID, anchor: .center) } label: {
-                            LocalizedText("Locate current file")
-                                .font(.glam(.footnote, weight: .semibold))
-                                .padding(.horizontal, 14).padding(.vertical, 8)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .background(.white.opacity(0.14), in: Capsule())
-                                .contentShape(Rectangle())
-                        }.buttonStyle(PressStyle())
+            DriveVideoBottomOverlay(title: "Up next", landscape: false, back: back, close: close) {
+                LazyVStack(spacing: 0) {
+                    ForEach(entries) { entry in
+                        row(entry).id(entry.id)
                     }
-                    LazyVStack(spacing: 4) {
-                        ForEach(entries) { entry in
-                            row(entry).id(entry.id)
-                        }
-                    }.padding(.bottom, 28)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .task(id: currentID) {
+                await Task.yield()
+                scroll.scrollTo(currentID, anchor: .center)
             }
         }
     }
@@ -1527,31 +1532,12 @@ private struct LinkedVideoQueue: View {
                         sharedOwner == nil ? library.viewingPosition(clip.id, owner: nil, owned: false)?.duration : nil]
             .compactMap { $0 }.first { $0.isFinite && $0 > 0 }
         return Button { select(entry.id) } label: {
-            HStack(spacing: 10) {
+            PlaybackQueueLine(title: clip.title, current: current, popup: true, dark: true) {
                 FileThumbnailOrIconView(name: clip.title, url: clip.coverURL, hint: .film, dark: true)
-                    .frame(width: 54, height: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: clip.title)
-                        .font(.glam(.subheadline, weight: current ? .semibold : .medium))
-                    if current {
-                        LocalizedText("Now playing").font(.glam(.caption, weight: .semibold)).foregroundStyle(.white)
-                    }
-                    if let duration {
-                        LocalizedText("Duration · %@", durationLabel(duration)).monospacedDigit()
-                            .font(.glam(.caption)).foregroundStyle(.white.opacity(0.82))
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .background(current ? Color.white.opacity(0.15) : .clear,
-                        in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
+        .accessibilityValue(Text(verbatim: duration.map { L10n.format("Duration · %@", [durationLabel($0)]) } ?? ""))
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 }
@@ -1710,6 +1696,7 @@ struct PlayerProgressControl: View {
     var tint: Color = .white
     var showsInlineTimes = false
     var overVideo = false
+    var compactTimeline = false
     @State private var scrubPosition: Double = 0
     @State private var resumeAfterScrub = false
     private var displayedPosition: Double { scrubbing ? scrubPosition : timeline.displayedElapsed }
@@ -1719,7 +1706,7 @@ struct PlayerProgressControl: View {
             if !overVideo {
                 ProgressView().tint(tint).frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Loading…")
             }
-        } else if overVideo {
+        } else if overVideo || compactTimeline {
             videoTimeline
         } else if showsInlineTimes {
             VStack(spacing: 0) {
@@ -1765,7 +1752,7 @@ struct PlayerProgressControl: View {
             if !stacksTimes { totalTime }
         }
         .font(.glam(.caption, weight: .semibold).monospacedDigit())
-        .foregroundStyle(.white)
+        .foregroundStyle(overVideo ? Color.white : DriveStyle.ink)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         .environment(\.layoutDirection, .leftToRight)
@@ -1841,7 +1828,7 @@ private struct PlayerPoster: View {
                 if let url {
                     AsyncImage(url: url) { phase in
                         if let image = phase.image {
-                            image.resizable().scaledToFill()
+                            image.resizable().scaledToFit()
                                 .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                         }
                     }

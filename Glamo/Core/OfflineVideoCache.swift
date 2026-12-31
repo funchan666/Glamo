@@ -74,6 +74,21 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDownloadDelegat
         guard let request = OfflineRequest(downloadTask), totalBytesExpectedToWrite > 0 else { return }
         send(.progress(request, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
     }
+    func urlSession(_ session: URLSession, assetDownloadTask: AVAssetDownloadTask, didLoad timeRange: CMTimeRange,
+                    totalTimeRangesLoaded loaded: [NSValue], timeRangeExpectedToLoad expected: CMTimeRange) {
+        let duration = expected.duration.seconds
+        guard let request = OfflineRequest(assetDownloadTask), duration.isFinite, duration > 0 else { return }
+        var end = expected.start.seconds
+        var covered = 0.0
+        for range in loaded.map(\.timeRangeValue).sorted(by: { $0.start < $1.start }) {
+            let start = range.start.seconds
+            let finish = range.end.seconds
+            guard start.isFinite, finish.isFinite else { continue }
+            covered += max(0, min(finish, expected.end.seconds) - max(start, end))
+            end = max(end, finish)
+        }
+        send(.progress(request, covered / duration))
+    }
     func urlSession(_ session: URLSession, assetDownloadTask: AVAssetDownloadTask, didFinishDownloadingTo location: URL) {
         guard let request = OfflineRequest(assetDownloadTask) else { return }
         send(.asset(request, location))
@@ -303,11 +318,11 @@ final class OfflineVideoCache: ObservableObject {
     }
 
     private func observe(_ task: URLSessionTask, request: OfflineRequest) {
-        progressObservers[request.videoID] = task.progress.observe(\.fractionCompleted, options: [.new]) { [weak self] progress, _ in
+        progressObservers[request.videoID] = task.progress.observe(\.fractionCompleted, options: [.initial, .new]) { [weak self, weak task] progress, _ in
             let amount = progress.fractionCompleted
-            Task { @MainActor [weak self] in
-                guard let self, self.isCurrent(request), amount.isFinite else { return }
-                self.progress[request.videoID] = min(0.99, max(0, amount))
+            Task { @MainActor [weak self, weak task] in
+                guard let self, let task, self.tasks[request.videoID] === task else { return }
+                self.receive(.progress(request, amount))
             }
         }
     }
@@ -330,10 +345,11 @@ final class OfflineVideoCache: ObservableObject {
         case .finished(let id): OfflineBackgroundEvents.shared.finish(id)
         case .progress(let request, let amount):
             guard isCurrent(request), amount.isFinite else { return }
-            progress[request.videoID] = min(0.99, max(0, amount))
+            progress[request.videoID] = max(progress[request.videoID] ?? 0, min(0.99, amount))
         case .playlist(let request):
             guard isCurrent(request), let clip = library.favorites.first(where: { $0.id == request.videoID }) else { return }
             switchedToHLS.insert(request.generation)
+            progress[request.videoID] = 0
             startAsset(clip, request: request)
         case .asset(let request, let url), .file(let request, let url):
             guard isCurrent(request) else { discard(url); return }

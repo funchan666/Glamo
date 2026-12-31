@@ -105,6 +105,7 @@ struct EmailInvite: Identifiable {
 
 struct EmailAccountSheet: View {
     var invitation: EmailInvite? = nil
+    var startEditing = false
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var account: EmailAccount
     @EnvironmentObject private var access: AccountAccessFlow
@@ -141,17 +142,26 @@ struct EmailAccountSheet: View {
         guard let owner = api.session?.userId, owner == account.owner else { return false }
         return account.status == .unlinked || linked != nil
     }
+    private var sheetTitle: String {
+        if sentTo != nil { return "Verify email" }
+        guard ready, linked == nil else { return "Account email" }
+        return startEditing || editing ? "Link email" : "Link email (optional)"
+    }
+
     private var blocked: Bool {
         submitting || access.isBusy || account.saving || commerce.busy || commerce.preparingPurchase
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if result == nil {
-                SheetHeading(title: ready && linked == nil ? "Link email (optional)" : "Account email",
-                             inset: false) { dismiss() }.disabled(submitting)
+        VStack(alignment: .leading, spacing: 10) {
+            if confirming {
+                SheetHeading(title: linked == nil ? "Link this email?" : "Change email", inset: false) { dismiss() }
+                    .padding(.bottom, 5).disabled(submitting)
+            } else if result == nil {
+                SheetHeading(title: sheetTitle,
+                             inset: false) { dismiss() }.padding(.bottom, 5).disabled(submitting)
             }
-            if ready && linked == nil && result == nil && !confirming && sentTo == nil && (invitation == nil || editing) {
+            if ready && linked == nil && result == nil && !confirming && sentTo == nil && (startEditing || editing) {
                 HStack(spacing: 4) {
                     ForEach([false,true], id: \.self) { value in
                         Button {
@@ -162,10 +172,10 @@ struct EmailAccountSheet: View {
                             LocalizedText(value ? "Recover account" : "Link email")
                                 .font(.glam(.subheadline, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
                                 .foregroundStyle(recovery == value ? DriveStyle.link : DriveStyle.secondary)
-                                .background(recovery == value ? GlamoStyle.surface : .clear, in: Capsule())
+                                .background(recovery == value ? DriveStyle.link.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 14))
                         }.buttonStyle(PressStyle()).disabled(blocked)
                     }
-                }.padding(4).background(GlamoStyle.paperMuted, in: Capsule())
+                }.padding(3).background(GlamoStyle.surface, in: RoundedRectangle(cornerRadius: 16))
             }
             if recovery && ready && linked == nil && result == nil {
                 LocalizedText("Recover existing account").font(.glam(.headline))
@@ -178,47 +188,42 @@ struct EmailAccountSheet: View {
                 } label: { LocalizedText("Contact Ecloud support") }.buttonStyle(DriveDialogButtonStyle(primary: true))
                 Button { dismiss() } label: { LocalizedText("Not now") }.buttonStyle(DriveDialogButtonStyle())
             } else if let result {
-                VStack(spacing: 12) {
-                    if retryBonusFor != nil {
-                        Text(verbatim: "!").font(.glam(.title, weight: .bold)).foregroundStyle(.orange)
-                            .frame(width: 46, height: 46).background(.orange.opacity(0.13), in: Circle())
-                            .accessibilityHidden(true)
-                    } else {
-                        Glyph(symbol: .check, size: 34, tint: .green)
-                    }
-                    Text(verbatim: L10n.text(result).trimmingCharacters(in: CharacterSet(charactersIn: ".。")))
-                        .font(.glam(.title3, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                    if let linked { maskedLabel(linked).foregroundStyle(DriveStyle.secondary) }
-                    if retryBonusFor != nil {
-                        LocalizedText("Your email is linked. Try again to activate your free day.")
-                            .font(.glam(.subheadline))
-                    }
-                }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                SheetHeading(title: result == "Email changed." ? "Email changed" : "Email linked", inset: false) { dismiss() }
+                    .padding(.bottom, 5)
+                let receipt = retryBonusFor == nil && result != "Email linked." && result != "Email changed." ? L10n.text(result) : nil
+                let summary = [linked, receipt].compactMap { $0 }.joined(separator: " · ")
+                if !summary.isEmpty { Text(verbatim: summary).privacySensitive().dialogMessageStyle() }
+                if retryBonusFor != nil {
+                    LocalizedText("Your email is linked. Try again to activate your free day.")
+                        .font(.glam(.subheadline))
+                }
                 if let owner = retryBonusFor {
                     Button { activateBonus(for: owner) } label: { LocalizedText("Try again") }
                         .buttonStyle(DriveDialogButtonStyle(primary: true))
                 }
                 Button { dismiss() } label: { LocalizedText("Done") }
                     .buttonStyle(DriveDialogButtonStyle(primary: retryBonusFor == nil))
-            } else if invitation != nil && !editing && ready && linked == nil {
+            } else if !startEditing && !editing && ready && linked == nil {
                 invitationContent
             } else if account.status == .checking || retryingLookup {
                 AccountLoadingIndicator(title: "Loading…").frame(maxWidth: .infinity)
             } else if confirming, let sentTo {
-                LocalizedText(linked == nil ? "Link email" : "Change email").font(.glam(.headline))
-                Text(verbatim: sentTo).privacySensitive().fixedSize(horizontal: false, vertical: true)
-                LocalizedText("If this email is linked to another account, it will be moved here. Files and subscriptions stay with their accounts.")
-                    .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-                Button { submit(binding: true) } label: { LocalizedText(linked == nil ? "Link email" : "Change email") }
-                    .buttonStyle(DriveDialogButtonStyle(primary: true)).disabled(blocked)
-                Button {
-                    confirming = false
-                    self.sentTo = nil
-                    code = ""
-                    focus = .address
-                } label: { LocalizedText("Edit email") }
-                .buttonStyle(DriveDialogButtonStyle()).disabled(blocked)
+                Text(verbatim: sentTo).privacySensitive().dialogMessageStyle()
+                DriveDialogActions {
+                    Button {
+                        confirming = false
+                        self.sentTo = nil
+                        code = ""
+                        focus = .address
+                    } label: { LocalizedText("Back") }.buttonStyle(DriveDialogButtonStyle())
+                    Button { submit(binding: true) } label: { LocalizedText("Confirm") }
+                        .buttonStyle(DriveDialogButtonStyle(primary: true))
+                }.disabled(blocked)
+            } else if ready, let linked, !editing && !startEditing {
+                LocalizedText("Linked email").font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
+                maskedLabel(linked)
+                Button { editing = true } label: { LocalizedText("Change email") }
+                    .buttonStyle(DriveDialogButtonStyle(primary: true))
             } else if ready {
                 form
             } else {
@@ -247,6 +252,7 @@ struct EmailAccountSheet: View {
         }
         .padding(20).foregroundStyle(DriveStyle.ink)
         .interactiveDismissDisabled(submitting)
+        .preference(key: DriveDialogBottom.self, value: confirming || result != nil ? false : nil)
         .onAppear {
             commerce.reloadEmailBonus()
             if let invitation {
@@ -270,22 +276,6 @@ struct EmailAccountSheet: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private var explanation: some View {
-        LocalizedText("You can save files, play videos and subscribe to Plus without linking an email.")
-            .font(.glam(.subheadline))
-            .fixedSize(horizontal: false, vertical: true)
-        if commerce.canOfferEmailBonus {
-            VStack(alignment: .leading, spacing: 6) {
-                LocalizedText("The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription.")
-                if commerce.hasPaidAccess {
-                    LocalizedText("Your free day starts after your paid access ends.")
-                }
-            }
-            .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     private func activateBonus(for owner: ServiceID) {
         guard api.session?.userId == owner else { return }
         do {
@@ -303,24 +293,19 @@ struct EmailAccountSheet: View {
     }
 
     @ViewBuilder private var invitationContent: some View {
-        explanation
-        LocalizedText("You can do this later in Profile under Account email.")
-            .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-        DriveDialogActions {
-            Button { dismiss() } label: { LocalizedText("Skip") }
-                .accessibilityIdentifier("email.skip")
-            Button { editing = true } label: { LocalizedText("Link email") }
-                .accessibilityIdentifier("email.startLink")
+        LocalizedText("Verify your email to link it to this Ecloud account.").foregroundStyle(DriveStyle.secondary)
+        if commerce.canOfferEmailBonus {
+            LocalizedText("Get 1 free day of Plus").font(.glam(.body, weight: .semibold)).foregroundStyle(DriveStyle.link)
+            if commerce.hasPaidAccess { LocalizedText("Your free day starts after your paid access ends.") }
         }
-        .buttonStyle(DriveDialogButtonStyle())
-        Button {
-            editing = true
-            recovery = true
-        } label: {
-            LocalizedText("Recover existing account")
-                .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(DriveStyle.link)
-        }.buttonStyle(PressStyle())
+        LocalizedText("You can save files, play videos and subscribe to Plus without linking an email.")
+            .foregroundStyle(DriveStyle.secondary).fixedSize(horizontal: false, vertical: true)
+        Button { editing = true } label: { LocalizedText("Link email") }
+            .buttonStyle(DriveDialogButtonStyle(primary: true)).accessibilityIdentifier("email.startLink")
+        Button { editing = true; recovery = true } label: { LocalizedText("Recover existing account") }
+            .buttonStyle(DriveDialogButtonStyle())
+        Button { dismiss() } label: { LocalizedText("Not now") }
+            .buttonStyle(DriveDialogButtonStyle()).accessibilityIdentifier("email.skip")
     }
 
     @ViewBuilder private var form: some View {
@@ -333,6 +318,9 @@ struct EmailAccountSheet: View {
                 LocalizedText("Enter the code sent to")
                     .font(.glam(.subheadline)).foregroundStyle(DriveStyle.secondary)
                 Text(verbatim: sentTo).font(.glam(.body, weight: .semibold)).privacySensitive()
+                    .fixedSize(horizontal: false, vertical: true)
+                LocalizedText("If this email is linked to another account, it will be moved here. Files and subscriptions stay with their accounts.")
+                    .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             TextField("", text: $code)
@@ -350,7 +338,7 @@ struct EmailAccountSheet: View {
                 .overlay { if error != nil { RoundedRectangle(cornerRadius: 14).strokeBorder(GlamoStyle.danger, lineWidth: 1.5).allowsHitTesting(false) } }
                 .accessibilityIdentifier("email.code")
             if let error { ErrorNote(message: error).privacySensitive() }
-            Button { focus = nil; confirming = true } label: { LocalizedText("Continue") }
+            Button { focus = nil; confirming = true } label: { LocalizedText("Verify") }
                 .buttonStyle(DrivePrimaryButtonStyle()).disabled(blocked || !(4...6).contains(code.count))
                 .accessibilityIdentifier("email.bind")
             DriveDialogActions {
@@ -360,10 +348,12 @@ struct EmailAccountSheet: View {
                     code = ""
                     error = nil
                     focus = .address
-                } label: { LocalizedText("Edit email") }
+                } label: { LocalizedText("Change email").frame(minHeight: 44).padding(.horizontal, 10).contentShape(Rectangle()) }
                 sendButton("Resend code")
             }
-            .buttonStyle(DriveDialogButtonStyle()).disabled(blocked)
+            .padding(.vertical, -5.5)
+            .driveFont(13.76, relativeTo: .footnote, weight: .medium)
+            .buttonStyle(PressStyle()).foregroundStyle(DriveStyle.link).disabled(blocked)
         } else {
             if let linked {
                 VStack(alignment: .leading, spacing: 5) {
@@ -374,10 +364,11 @@ struct EmailAccountSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                explanation
-                LocalizedText("Verify your email to link it to this Ecloud account.")
-                    .font(.glam(.footnote)).foregroundStyle(DriveStyle.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if commerce.canOfferEmailBonus {
+                    LocalizedText("The first time you link an email on this device, you get 24 hours of Plus. This won’t start a subscription.")
+                        .foregroundStyle(DriveStyle.secondary)
+                    if commerce.hasPaidAccess { LocalizedText("Your free day starts after your paid access ends.") }
+                } else { LocalizedText("Verify your email to link it to this Ecloud account.").foregroundStyle(DriveStyle.secondary) }
             }
             TextField("", text: $address)
                 .textContentType(.emailAddress).keyboardType(.emailAddress)
@@ -405,9 +396,12 @@ struct EmailAccountSheet: View {
         TimelineView(.periodic(from: .now, by: 1)) { time in
             let wait = max(0, Int(ceil(account.nextCodeAt.timeIntervalSince(time.date))))
             Button { submit(binding: false) } label: {
-                if wait > 0 { Text(verbatim: "\(L10n.text(key)) · \(wait)s").monospacedDigit() }
-                else { LocalizedText(submitting ? "Loading…" : key) }
-            }.disabled(wait > 0)
+                Group {
+                    if wait > 0 { Text(verbatim: "\(L10n.text(key)) · \(wait)s").monospacedDigit() }
+                    else { LocalizedText(submitting ? "Loading…" : key) }
+                }.frame(minHeight: key == "Resend code" ? 44 : nil).contentShape(Rectangle())
+            }.disabled(wait > 0).opacity(wait > 0 && key == "Resend code" ? 0.55 : 1)
+
         }
     }
 

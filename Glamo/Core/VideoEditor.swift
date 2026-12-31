@@ -156,7 +156,7 @@ final class VideoEditor: ObservableObject {
             try Task.checkCancellation()
             if cancelRequested { throw CancellationError() }
             if audioOnly, composition.tracks(withMediaType: .audio).isEmpty {
-                throw GlamoError.service("This clip has no audio. Turn off Mute if you want to extract its soundtrack.")
+                throw GlamoError.service(recipe.muted ? "This clip has no audio. Turn off Mute if you want to extract its soundtrack." : "This video has no audio track. Choose MP4 or another video.")
             }
             guard let session = AVAssetExportSession(asset: composition, presetName: audioOnly ? AVAssetExportPresetAppleM4A : AVAssetExportPresetHighestQuality) else { throw GlamoError.unsupportedMedia }
             exporter = session

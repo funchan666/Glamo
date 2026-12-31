@@ -39,7 +39,7 @@ struct GlamoConfiguration {
         let upload = uploadHost.isEmpty || uploadHost.contains("$(") ? base : URL(string: "https://" + uploadHost)
         return Self(apiBaseURL: base, uploadBaseURL: upload, bundleID: bundle.bundleIdentifier ?? "",
                     servicePackageName: (bundle.object(forInfoDictionaryKey: "GlamoServicePackageName") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                    version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0",
+                    version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.0",
                     privacyURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoPrivacyURL") as? String),
                     termsURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoTermsURL") as? String),
                     websiteURL: WebAddress.media(bundle.object(forInfoDictionaryKey: "GlamoWebsiteURL") as? String))
@@ -87,7 +87,9 @@ enum InstallationIdentity {
         let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try files.createDirectory(at: support, withIntermediateDirectories: true)
         var marker = support.appendingPathComponent("GlamoInstallation")
-        let existing = try? String(contentsOf: marker, encoding: .utf8)
+        let existing: String?
+        do { existing = try String(contentsOf: marker, encoding: .utf8) }
+        catch CocoaError.fileReadNoSuchFile { existing = nil }
         let defaults = UserDefaults.standard
         if defaults.object(forKey: "Ecloud.introComplete") == nil {
             let legacy = files.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("GlamoMedia")
@@ -99,7 +101,6 @@ enum InstallationIdentity {
         if existing == "reset" || !files.fileExists(atPath: legacyLibrary.path) {
             try Data("reset".utf8).write(to: marker, options: .atomic)
             try SecureStorage.remove("visitor")
-            try SecureStorage.remove("installation")
         }
         try Data("ready".utf8).write(to: marker, options: .atomic)
         var values = URLResourceValues()
@@ -171,15 +172,15 @@ final class APIClient: ObservableObject {
         let generation = sessionGeneration
         let task = Task<VisitorSession, Error> { [self] in
             let device: String
-            if let stored = try SecureStorage.read("installation"), let saved = String(data: stored, encoding: .utf8), !saved.isEmpty {
+            if let stored = try SecureStorage.read("installation") {
+                guard let saved = String(data: stored, encoding: .utf8)?.nilIfBlank else { throw GlamoError.storage }
                 device = saved
             } else {
                 device = UUID().uuidString
                 try SecureStorage.write(Data(device.utf8), key: "installation")
             }
-            let publicIPv4 = try await loginPublicIPv4()
             try Task.checkCancellation()
-            let body = try JSONSerialization.data(withJSONObject: ["deviceCode": device, "source": configuration.servicePackageName, "uniqueId": publicIPv4])
+            let body = try JSONSerialization.data(withJSONObject: ["deviceCode": device, "source": configuration.servicePackageName, "uniqueId": device])
             let result: VisitorSession = try await perform("/app-api/member/auth/app_tourist_login", method: "POST", body: body, authenticated: false)
             guard !result.accessToken.isEmpty, !result.userId.value.isEmpty else { throw GlamoError.invalidResponse }
             try Task.checkCancellation()
@@ -239,51 +240,6 @@ final class APIClient: ObservableObject {
         cloudDriveRevision &+= 1
     }
 
-    private func loginPublicIPv4() async throws -> String {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 2
-        config.timeoutIntervalForResource = 2
-        config.waitsForConnectivity = false
-        config.urlCache = nil
-        config.httpCookieStorage = nil
-        config.urlCredentialStorage = nil
-        let lookup = URLSession(configuration: config)
-        defer { lookup.invalidateAndCancel() }
-        return try await withThrowingTaskGroup(of: String.self) { group in
-            for address in ["https://ipv4.icanhazip.com", "https://api.ipify.org/"] {
-                group.addTask { try await Self.readPublicIPv4(address, using: lookup) }
-            }
-            for try await candidate in group where !candidate.isEmpty {
-                group.cancelAll()
-                return candidate
-            }
-            try Task.checkCancellation()
-            return ""
-        }
-    }
-
-    private nonisolated static func readPublicIPv4(_ address: String, using lookup: URLSession) async throws -> String {
-        guard let url = URL(string: address) else { return "" }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
-        request.httpMethod = "GET"
-        request.setValue("text/plain", forHTTPHeaderField: "Accept")
-        do {
-            let (data, response) = try await lookup.data(for: request)
-            try Task.checkCancellation()
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  data.count <= 64, let text = String(data: data, encoding: .utf8) else { return "" }
-            let candidate = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let octets = candidate.split(separator: ".", omittingEmptySubsequences: false)
-            guard octets.count == 4, octets.allSatisfy({ octet in
-                !octet.isEmpty && octet.utf8.allSatisfy { (48...57).contains($0) } && UInt8(octet) != nil
-            }) else { return "" }
-            return candidate
-        } catch {
-            try Task.checkCancellation()
-            return ""
-        }
-    }
-
     func releaseConfiguration() async throws -> ReleaseConfiguration {
         guard let session else { throw GlamoError.unauthorized }
         return try await perform("/app-api/ecloud/release-package/getV2", query: [
@@ -301,6 +257,18 @@ final class APIClient: ObservableObject {
         let page: LessonFeedPage = try await perform("/app-api/ecloud/search-check", query: queryItems,
                                                      emptyDataValue: LessonFeedPage.empty, scope: .drive(session.userId))
         guard let url = WebAddress.media(query), let parent = DriveCollection.incomingLinks(url).first else { return page }
+        if page.list.isEmpty, !page.hasMore, feedID == nil, cursor == nil,
+           url.scheme?.lowercased() == "https", url.host?.lowercased() == configuration.apiBaseURL?.host?.lowercased(),
+           url.user == nil, url.password == nil, url.port == configuration.apiBaseURL?.port,
+           url.path == "/\(parent)", parent.range(of: #"^[A-Za-z0-9_-]{1,128}$"#, options: .regularExpression) != nil,
+           !shareSafety.isBlocked(parent) {
+            let resource = try? await sharedResource(link: parent, owner: session.userId)
+            try Task.checkCancellation()
+            guard self.session?.userId == session.userId else { throw GlamoError.unauthorized }
+            guard var resource, shareSafety.allows(resource) else { return page }
+            if resource.isFolder { resource.openingLink = parent }
+            return LessonFeedPage(feedId: nil, nextCursor: nil, hasMore: false, list: [RecommendedLesson(resource: resource)])
+        }
         let links = Set(page.list.compactMap { $0.resource?.externalLinks?.nilIfBlank })
         guard !links.isEmpty else { return page }
         var matches: [String: DriveCollection] = [:]

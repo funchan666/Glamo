@@ -36,7 +36,7 @@ struct GlamoApp: App {
                 .environmentObject(quota).environmentObject(commerce).environmentObject(ads)
                 .environmentObject(accountAccess).environmentObject(capacity).environmentObject(api.emailAccount)
                 .environmentObject(api.shareSafety).environmentObject(feedback).environmentObject(transfers).environmentObject(mini)
-                .onChange(of: api.session?.userId) { _, owner in transfers.reset(owner: owner) }
+                .onChange(of: api.session?.userId, initial: true) { _, owner in transfers.reset(owner: owner) }
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
                 .font(.glam(.body))
@@ -252,7 +252,7 @@ struct GlamoStartupHost: View {
         .onChange(of: readyForLaunchPrompt, initial: true) { _, ready in
             if ready { presentLaunchPrompt() }
         }
-        .sheet(item: $emailInvite) { AccountEmailPage(invitation: $0) }
+        .fullScreenCover(item: $emailInvite) { AccountEmailPage(invitation: $0) }
         .fullScreenCover(isPresented: $returningOffer) { MembershipView() }
         .onChange(of: consentPresentationBlocked) { _, blocked in
             guard !blocked, scenePhase == .active else { return }
@@ -264,40 +264,56 @@ struct GlamoStartupHost: View {
 struct GlamoStartupView: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var replay = 0
-    @State private var waiting = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         GeometryReader { container in
             let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
             let width = max(0, container.size.width - pane.leading - pane.trailing)
             let height = max(0, container.size.height - pane.top - pane.bottom)
-            let size = max(0, min(108, width - 24, height - 122))
+            let size = max(0, min(104, width - 24, height - 126))
+            let hasRoom = height > 420 && width > 240 && !typeSize.isAccessibilitySize
             KeyframeAnimator(initialValue: CGFloat.zero, trigger: replay) { time in
                 LaunchBrand(size: size, time: reduced ? 0.9 : time)
-                    .onTapGesture { if !reduced && time >= 0.9 { replay &+= 1 } }
             } keyframes: { _ in
                 MoveKeyframe(0)
                 LinearKeyframe(0.9, duration: 0.9)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Opening Ecloud…")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, hasRoom ? max(0, container.safeAreaInsets.top - container.safeAreaInsets.bottom + 10) : 0)
             .overlay(alignment: .bottom) {
-                if waiting && height > size + 100 {
-                    LocalizedText("Loading…")
-                        .font(.glam(.footnote))
-                        .foregroundStyle(DriveStyle.secondary)
-                        .offset(y: 28)
+                if hasRoom {
+                    VStack(spacing: 7) {
+                        HStack(spacing: 7) {
+                            ForEach(0..<3, id: \.self) { index in
+                                Color(red: 0, green: 0.28, blue: 1).opacity(0.3 + 0.35 * Double(index))
+                                    .frame(width: 6, height: 6).clipShape(Circle())
+                            }
+                        }.accessibilityHidden(true)
+                        if !reduced {
+                            Button { replay &+= 1 } label: {
+                                HStack(spacing: 7) {
+                                    Glyph(symbol: .retry, size: 13, tint: DriveStyle.ink).accessibilityHidden(true)
+                                    LocalizedText("Replay").driveFont(13, relativeTo: .caption)
+                                }
+                                .foregroundStyle(DriveStyle.ink).padding(.horizontal, 13).frame(minHeight: 30)
+                                .background(.white.opacity(0.76), in: Capsule())
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                            }.buttonStyle(PressStyle())
+                        }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(pane)
         }
         .onAppear { replay &+= 1 }
-        .task {
-            do { try await Task.sleep(for: .milliseconds(1600)) } catch { return }
-            withAnimation(reduced ? nil : .easeOut(duration: 0.18)) { waiting = true }
+        .background {
+            LinearGradient(colors: [DriveStyle.background, Color(red: 0.89, green: 0.93, blue: 1), DriveStyle.background],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(.container).allowsHitTesting(false)
         }
-        .glamoScreenBackground(Color("LaunchBackground"))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Opening Ecloud…")
     }
 }
 
@@ -333,7 +349,7 @@ private struct LaunchBrand: View {
         let shine = phase(0.64, 0.9)
         let title = 1 - pow(1 - phase(0.64, 0.9), 3)
         let logo = Image("GlamoLaunchMark")
-        VStack(spacing: 18) {
+        VStack(spacing: 29) {
             ZStack {
                 if trace < 1 {
                     logo.renderingMode(.template).resizable()
@@ -361,10 +377,15 @@ private struct LaunchBrand: View {
             .frame(width: size, height: size)
             .environment(\.layoutDirection, .leftToRight)
             .scaleEffect(0.86 + 0.16 * lift - 0.02 * phase(0.23, 0.32))
+            .shadow(color: Color.blue.opacity(0.27 * lift), radius: 20, y: 10)
             .opacity(phase(0, 0.1))
-            Text(verbatim: "Ecloud").font(.glam(.title, weight: .bold))
-                .foregroundStyle(GlamoStyle.ink)
-                .lineLimit(1).minimumScaleFactor(0.7)
+            VStack(spacing: 6) {
+                Text(verbatim: "Ecloud").driveFont(32.8, relativeTo: .title, weight: .bold)
+                    .foregroundStyle(GlamoStyle.ink).lineLimit(1).minimumScaleFactor(0.65)
+                LocalizedText("Your files, linked.").driveFont(14.7, relativeTo: .subheadline)
+                    .foregroundStyle(DriveStyle.secondary).frame(minHeight: 21)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+            }
                 .opacity(title)
                 .offset(y: 7 * (1 - title))
         }
@@ -421,16 +442,20 @@ struct GlamoRootView: View {
     @State private var folderOpen = false
     @State private var activityFilter = DriveActivityFilter.all
     @State private var dockOverlayHeight: CGFloat = 0
+    @State private var batchSelecting = false
     @State private var usesFilesVideoWindow = false
 
     var body: some View {
         GeometryReader { container in
             let pane = drivePaneMargins(in: container, includesHorizontalFold: true)
             let paneHeight = container.size.height - pane.top - pane.bottom
+            let portrait = paneHeight > container.size.width && paneHeight > 580
+            let topGap = pane.top == 0 ? DriveStyle.headerClearance(container) : 0
+            let barOverlap = portrait && pane.bottom == 0 ? DriveStyle.bottomOverlap(container.safeAreaInsets.bottom) : 0
             let dockedMovie = player.expanded ? nil : library.movies.first { $0.id == player.currentID }
             let isMainPage = destinations.isEmpty && (tab != .files || !folderOpen)
             let editingSearch = isMainPage && tab == .home && searching
-            let showsDock = isMainPage && !editingSearch
+            let showsDock = isMainPage && !editingSearch && !(tab == .files && batchSelecting)
             let footer = VStack(spacing: 5) {
                 if let current = mini.current, !editingSearch {
                     CloudMiniBar(item: current, player: current.player).pageHorizontalMargins()
@@ -441,10 +466,11 @@ struct GlamoRootView: View {
                 }
                 if showsDock {
                     GlamoTabDock(selection: $tab, compact: paneHeight < 420)
-                        .padding(.horizontal, DriveStyle.pageInset)
+                        .padding(.horizontal, DriveStyle.pageInset + 10)
                 }
             }
-            .padding(.vertical, 5)
+            .padding(.top, 5)
+            .padding(.bottom, showsDock ? -barOverlap : 5)
             .padding(.bottom, dockClearance(in: container, pane: pane, includesPlayer: dockedMovie != nil))
 
             VStack(spacing: 0) {
@@ -456,7 +482,10 @@ struct GlamoRootView: View {
                         }
                         .toolbar(.hidden, for: .navigationBar)
                 }
-                .environment(\.driveBottomOverlayInset, showsDock ? dockOverlayHeight + 24 : 0)
+                .onPreferenceChange(FileSelectionActive.self) { batchSelecting = $0 }
+                .environment(\.selectionBottomPadding, portrait && pane.bottom == 0 && dockedMovie == nil && mini.current == nil
+                             ? 20 - min(34, container.safeAreaInsets.bottom) : 10)
+                .environment(\.driveBottomOverlayInset, showsDock ? dockOverlayHeight + 24 + barOverlap : 0)
                 if !isMainPage, dockedMovie != nil || mini.current != nil {
                     footer
                 }
@@ -464,23 +493,13 @@ struct GlamoRootView: View {
             .overlay(alignment: .bottom) {
                 if showsDock {
                     footer
-                        .background {
-                            VStack(spacing: 0) {
-                                LinearGradient(colors: [DriveStyle.background.opacity(0), DriveStyle.background],
-                                               startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 20)
-                                DriveStyle.background
-                            }
-                            .padding(.top, -20)
-                            .ignoresSafeArea(edges: .bottom)
-                            .allowsHitTesting(false)
-                        }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                             dockOverlayHeight = $0
                         }
                 }
             }
             .overlay(alignment: .bottom) { DriveFeedbackBar().padding(.bottom, showsDock ? dockOverlayHeight + 8 : 14) }
+            .padding(.top, topGap)
             .padding(pane)
         }
         .driveScreenBackground()
@@ -565,9 +584,9 @@ struct GlamoRootView: View {
 
     private var tabs: some View {
         TabView(selection: $tab) {
-            DriveBrowser(surface: .search(focusRequest: $focusRequest, browse: openFiles),
+            DriveBrowser(surface: .search(focusRequest: $focusRequest, browse: openFiles, profile: { tab = .profile }),
                          isSearching: $searching, play: open, pausePlayback: player.pause,
-                         showActivity: { openActivity(.imports) }, isActive: tab == .home && destinations.isEmpty)
+                         showActivity: { openActivity(.all) }, isActive: tab == .home && destinations.isEmpty)
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { tabLabel(.home) }.tag(GlamoTab.home)
             DriveBrowser(surface: .files(search: openFileSearch, profile: { tab = .profile }),
@@ -687,7 +706,7 @@ private struct GlamoTabDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.layoutDirection) private var layoutDirection
-    private let itemSpacing: CGFloat = 3
+    private let itemSpacing: CGFloat = 0
     private let slideDuration: TimeInterval = 0.34
 
     var body: some View {
@@ -707,10 +726,11 @@ private struct GlamoTabDock: View {
                 .environment(\.layoutDirection, .leftToRight)
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
-            .padding(4)
+            .padding(3)
             .frame(maxWidth: DriveStyle.tabWidth)
             .background {
-                Capsule().fill(.regularMaterial)
+                Capsule().fill(Color(red: 250/255, green: 250/255, blue: 252/255).opacity(reduceTransparency ? 1 : 0.99))
+                    .shadow(color: Color(red: 15/255, green: 36/255, blue: 77/255).opacity(0.12), radius: 13, y: 8)
                 dockOutline.allowsHitTesting(false).accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity)
@@ -724,14 +744,14 @@ private struct GlamoTabDock: View {
                     let icon = Image(item.symbol.assetName).renderingMode(.template).resizable().scaledToFit()
                         .frame(width: 20, height: 20)
                         .accessibilityHidden(true)
-                    let title = LocalizedText(item.name).driveFont(10, relativeTo: .caption2, weight: .medium)
+                    let title = LocalizedText(item.name).driveFont(11, relativeTo: .caption2, weight: selected ? .semibold : .regular)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                     ViewThatFits(in: .horizontal) {
                         if compact {
                             HStack(spacing: 6) { icon; title.fixedSize() }
                         }
-                        VStack(spacing: 2) { icon; title }
+                        VStack(spacing: 3) { icon; title }
                     }
                     .foregroundStyle(selected ? DriveStyle.link : DriveStyle.ink)
                     .shadow(color: selected ? .clear : .white.opacity(0.7), radius: 1)
@@ -770,26 +790,9 @@ private struct GlamoTabDock: View {
 
     @ViewBuilder
     private func selectionLens(width: CGFloat, height: CGFloat, emphasis: Double = 0) -> some View {
-        let shape = Capsule()
-        let surface = Color.clear.frame(width: width, height: height)
-        if reduceTransparency {
-            surface.background(GlamoStyle.paperMuted, in: shape)
-                .overlay { shape.strokeBorder(DriveStyle.link.opacity(0.28)) }
-        } else if #available(iOS 26.0, *) {
-            surface.glassEffect(.regular.tint(DriveStyle.accent.opacity(0.16 - 0.07 * emphasis)), in: shape)
-                .overlay {
-                    shape.strokeBorder(LinearGradient(
-                        colors: [.white.opacity(0.88 + 0.12 * emphasis), DriveStyle.link.opacity(0.26 + 0.13 * emphasis)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
-                    .shadow(color: DriveStyle.link.opacity(0.16), radius: 3, y: 2)
-                }
-        } else {
-            surface.background(.ultraThinMaterial, in: shape)
-                .overlay { shape.fill(DriveStyle.accent.opacity(0.12)) }
-                .overlay { shape.strokeBorder(.white.opacity(0.72)) }
-                .shadow(color: DriveStyle.ink.opacity(0.12), radius: 7, y: 3)
-        }
+        Capsule()
+            .fill(Color(red: 211/255, green: 231/255, blue: 251/255).opacity(1 - emphasis * 0.08))
+            .frame(width: width, height: height)
     }
 
     private var dockOutline: some View {
