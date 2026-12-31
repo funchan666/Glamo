@@ -1,4 +1,4 @@
-PRODUCT_BUNDLE_IDENTIFIER = im.seex.lobo
+PRODUCT_BUNDLE_IDENTIFIER = website.ecloudapp.drivefiles
 GLAMO_API_HOST = rnzxsw.ecloud.website
 GLAMO_UPLOAD_HOST = upload.ecloud.website
 GLAMO_SERVICE_PACKAGE_NAME = website.ecloudapp.drivefiles
